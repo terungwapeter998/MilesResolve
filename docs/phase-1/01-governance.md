@@ -223,7 +223,7 @@ As found while drafting. Owner approvals asked for below were given with the Pha
 
 ## 4. Decision register
 
-Approved with the Phase 1 baseline ([record](19-approval-record.md)): P1-DEC-01, 02, 04, 05, 06 and 07. **Still open:** P1-DEC-03 (reviewers), P1-DEC-08 (OD-01 to OD-11) and ADR-009.
+Approved with the Phase 1 baseline ([record](19-approval-record.md)): P1-DEC-01, 02, 04, 05, 06 and 07. **Later outcomes** for P1-DEC-08 and ADR-009, and what remains open, are in [20-blocker-resolution.md](20-blocker-resolution.md).
 
 | ID | Decision | Recommendation | Needed by |
 |---|---|---|---|

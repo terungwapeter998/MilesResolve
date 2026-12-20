@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D19 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,12 +12,12 @@
 | Last modified | 2026-12-20 |
 | Related requirements | MRS requirements in this document |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
 
 Deliverable 19. The specification is the set below; this page is its index and rules.
 
-- [Functional requirements](09-functional-requirements.md): 47
-- [Non-functional requirements](10-nonfunctional-requirements.md): 53
+- [Functional requirements](09-functional-requirements.md): 55
+- [Non-functional requirements](10-nonfunctional-requirements.md): 55
 - [Quality attributes](10a-quality-attributes.md), [acceptance and verification](12-acceptance-verification.md), [traceability](11-traceability.md), [conflicts and gaps](13-conflicts-gaps.md)
 
 ## Rules

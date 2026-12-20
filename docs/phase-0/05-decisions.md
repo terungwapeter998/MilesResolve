@@ -130,6 +130,8 @@ Deliverables 24 and 48. **No ADR is approved.** E-04 §14 approved a stack as a 
 
 ### ADR-009 Evidence immutability and erasure
 
+> Decided on 2026-12-20: see `docs/phase-1/20-blocker-resolution.md`. The record below is the earlier open state.
+
 - **Context:** Append-only ledger and privacy erasure requests
 - **Problem:** Personal data trapped in immutable records
 - **Constraints:** Jurisdiction duties unknown

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D25 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,11 +12,11 @@
 | Last modified | 2026-12-20 |
 | Related requirements | All |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
 
 Deliverable 25; directive §16.1.
 
-## Automated checks over 100 requirements
+## Automated checks over 110 requirements
 
 | Check | Result |
 |---|---|

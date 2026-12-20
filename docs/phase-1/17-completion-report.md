@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D05 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,7 +12,7 @@
 | Last modified | 2026-12-20 |
 | Related requirements | All |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
 
 Deliverable 5; directive §25. **Approved by the Project Owner** ([record](19-approval-record.md)). Independent review has not been performed.
 
@@ -66,11 +66,11 @@ Approved: the Phase 0 baseline, and the strategic direction and e-commerce wedge
 
 ## 13 Functional requirements
 
-47 (09). [approved]
+55 (09). [approved]
 
 ## 14 Non-functional requirements
 
-53 (10). [approved]
+55 (10). [approved]
 
 ## 15 Quality attributes
 
@@ -86,7 +86,7 @@ Approved: the Phase 0 baseline, and the strategic direction and e-commerce wedge
 
 ## 18 Traceability
 
-All 100 requirements mapped; 57 critical; components and cases unassigned (11). [verified by script]
+All 110 requirements mapped; 63 critical; components and cases unassigned (11). [verified by script]
 
 ## 19 Verification strategy
 

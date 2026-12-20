@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D21 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,9 +12,9 @@
 | Last modified | 2026-12-20 |
 | Related requirements | MRS requirements in this document |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
 
-Deliverable 21 and directive §11. 53 requirements. **No numeric performance target is set**: there are no workload assumptions.
+Deliverable 21 and directive §11. 55 requirements. **No numeric performance target is set**: there are no workload assumptions.
 
 ## Measurement and percentile method
 
@@ -770,3 +770,31 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Acceptance criteria:** Each request has outcome and date
 - **Status:** Approved
 - **Risk if unmet:** Missed duty
+
+### MRS-REL-018 — Backups
+
+- **Statement:** The system shall back up authoritative data and evidence to storage that production credentials cannot delete.
+- **Rationale:** Durability and drills do not survive deletion or ransomware
+- **Source:** AMD-001 (OBJ-15, SN-6)
+- **Priority:** Critical
+- **Category:** Non-functional: AMD-001
+- **Owner:** Operations
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** A production identity cannot delete a backup; restore succeeds
+- **Status:** Approved
+- **Risk if unmet:** Durability and drills do not survive deletion or ransomware
+
+### MRS-GOV-030 — Erasable evidence
+
+- **Statement:** The system shall keep personal data out of the evidence ledger except as ciphertext under a per-subject key or as a keyed reference.
+- **Rationale:** Erasure must not require rewriting evidence
+- **Source:** AMD-001 (OBJ-16, SN-2)
+- **Priority:** Critical
+- **Category:** Non-functional: AMD-001
+- **Owner:** Evidence authority
+- **Dependencies:** None
+- **Verification method:** Analysis
+- **Acceptance criteria:** Destroying a subject key leaves the chain verifiable and the data unreadable
+- **Status:** Approved
+- **Risk if unmet:** Erasure must not require rewriting evidence

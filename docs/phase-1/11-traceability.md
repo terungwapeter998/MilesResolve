@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D24 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,7 +12,7 @@
 | Last modified | 2026-12-20 |
 | Related requirements | All |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
 
 Deliverable 24; directive §16. Chain: objective → stakeholder need → requirement → program → phase → architecture responsibility → implementation component → verification case → evidence → acceptance decision. **Components and verification cases are unassigned**: no architecture is approved and no test exists. Acceptance criteria are stated with each requirement.
 
@@ -120,6 +120,16 @@ Deliverable 24; directive §16. Chain: objective → stakeholder need → requir
 | OBJ-16 | SN-2 | MRS-GOV-026 | II | 8 | S12 privacy controls | Privacy | INV-001 | Unassigned | Test | CI test report (none yet) | Not decided |
 | OBJ-17 | SN-5 | MRS-GOV-027 | VII | 29 | S12 privacy controls | Privacy | INV-001 | Unassigned | Inspection | signed inspection record (none yet) | Not decided |
 | OBJ-17 | SN-6 | MRS-GOV-028 | VI | 26 | S12 privacy controls | Privacy | INV-010 | Unassigned | Inspection | signed inspection record (none yet) | Not decided |
+| OBJ-08 | SN-4 | MRS-DEC-008 | IV | 16 | S7 | Authorization | INV-004 | Unassigned | Test | CI test report (none yet) | Not decided |
+| OBJ-08 | SN-4 | MRS-DEC-009 | IV | 16 | S7 | Authorization | INV-005 | Unassigned | Test | CI test report (none yet) | Not decided |
+| OBJ-12 | SN-2 | MRS-SEC-020 | II | 6 | platform security | Security | INV-001 | Unassigned | Test | CI test report (none yet) | Not decided |
+| OBJ-15 | SN-6 | MRS-REL-018 | VI | 27 | S12 | Operations | INV-011 | Unassigned | Test | CI test report (none yet) | Not decided |
+| OBJ-10 | SN-7 | MRS-EXE-005 | IV | 18 | S9 | Execution gateway | INV-008 | Unassigned | Test | CI test report (none yet) | Not decided |
+| OBJ-14 | SN-1 | MRS-MIS-004 | V | 20 | S8, case domain | Case | INV-009 | Unassigned | Test | CI test report (none yet) | Not decided |
+| OBJ-17 | SN-6 | MRS-GOV-029 | VI | 26 | S12 privacy controls | Privacy | INV-011 | Unassigned | Test | CI test report (none yet) | Not decided |
+| OBJ-16 | SN-2 | MRS-GOV-030 | II | 7 | S10 | Evidence authority | INV-011 | Unassigned | Analysis | analysis report (none yet) | Not decided |
+| OBJ-17 | SN-8 | MRS-TEN-011 | II | 5 | S12 | Platform control | INV-019 | Unassigned | Demonstration | demonstration record (none yet) | Not decided |
+| OBJ-18 | SN-8 | MRS-SYS-013 | VI | 28 | S12 | Platform control | INV-012 | Unassigned | Test | CI test report (none yet) | Not decided |
 
 ## Objective coverage
 
@@ -132,39 +142,39 @@ Deliverable 24; directive §16. Chain: objective → stakeholder need → requir
 | OBJ-05 | MRS-GOV-001, MRS-AI-001, MRS-OPS-013 |
 | OBJ-06 | MRS-AI-003, MRS-AI-004, MRS-AI-007 |
 | OBJ-07 | MRS-AI-005, MRS-DEC-001, MRS-DEC-002, MRS-DEC-003 |
-| OBJ-08 | MRS-MIS-002, MRS-DEC-004, MRS-DEC-005, MRS-DEC-006, MRS-SEC-012, MRS-SEC-013 |
+| OBJ-08 | MRS-MIS-002, MRS-DEC-004, MRS-DEC-005, MRS-DEC-006, MRS-SEC-012, MRS-SEC-013, MRS-DEC-008, MRS-DEC-009 |
 | OBJ-09 | MRS-EXE-001, MRS-EXE-002, MRS-REL-014, MRS-REL-016, MRS-OPS-014 |
-| OBJ-10 | MRS-EXE-003, MRS-EXE-004, MRS-UX-001, MRS-UX-013 |
+| OBJ-10 | MRS-EXE-003, MRS-EXE-004, MRS-UX-001, MRS-UX-013, MRS-EXE-005 |
 | OBJ-11 | MRS-SEC-001, MRS-EVD-001, MRS-EVD-002, MRS-EVD-003, MRS-EVD-004, MRS-SEC-016, MRS-UX-017 |
-| OBJ-12 | MRS-TEN-001, MRS-TEN-003, MRS-TEN-010 |
+| OBJ-12 | MRS-TEN-001, MRS-TEN-003, MRS-TEN-010, MRS-SEC-020 |
 | OBJ-13 | MRS-UX-002, MRS-OPS-011, MRS-OPS-012, MRS-UX-010, MRS-UX-011, MRS-UX-012, MRS-UX-014, MRS-UX-015, MRS-UX-016 |
-| OBJ-14 | MRS-MIS-001, MRS-MIS-003 |
-| OBJ-15 | MRS-DEC-007, MRS-REL-001, MRS-SEC-017, MRS-REL-010, MRS-REL-011, MRS-REL-012, MRS-REL-013, MRS-REL-015, MRS-REL-017, MRS-SYS-010, MRS-DAT-010, MRS-OPS-016, MRS-OPS-020, MRS-OPS-021 |
-| OBJ-16 | MRS-SEC-002, MRS-SEC-003, MRS-AI-002, MRS-AI-006, MRS-INT-002, MRS-SEC-004, MRS-SEC-010, MRS-SEC-011, MRS-SEC-014, MRS-INT-010, MRS-SEC-015, MRS-SEC-018, MRS-SEC-019, MRS-GOV-020, MRS-GOV-021, MRS-GOV-022, MRS-GOV-026 |
-| OBJ-17 | MRS-TEN-002, MRS-SYS-003, MRS-GOV-002, MRS-SYS-011, MRS-GOV-010, MRS-SYS-012, MRS-GOV-011, MRS-GOV-012, MRS-GOV-023, MRS-GOV-024, MRS-GOV-025, MRS-GOV-027, MRS-GOV-028 |
-| OBJ-18 | MRS-SYS-002, MRS-OPS-015 |
+| OBJ-14 | MRS-MIS-001, MRS-MIS-003, MRS-MIS-004 |
+| OBJ-15 | MRS-DEC-007, MRS-REL-001, MRS-SEC-017, MRS-REL-010, MRS-REL-011, MRS-REL-012, MRS-REL-013, MRS-REL-015, MRS-REL-017, MRS-SYS-010, MRS-DAT-010, MRS-OPS-016, MRS-OPS-020, MRS-OPS-021, MRS-REL-018 |
+| OBJ-16 | MRS-SEC-002, MRS-SEC-003, MRS-AI-002, MRS-AI-006, MRS-INT-002, MRS-SEC-004, MRS-SEC-010, MRS-SEC-011, MRS-SEC-014, MRS-INT-010, MRS-SEC-015, MRS-SEC-018, MRS-SEC-019, MRS-GOV-020, MRS-GOV-021, MRS-GOV-022, MRS-GOV-026, MRS-GOV-030 |
+| OBJ-17 | MRS-TEN-002, MRS-SYS-003, MRS-GOV-002, MRS-SYS-011, MRS-GOV-010, MRS-SYS-012, MRS-GOV-011, MRS-GOV-012, MRS-GOV-023, MRS-GOV-024, MRS-GOV-025, MRS-GOV-027, MRS-GOV-028, MRS-GOV-029, MRS-TEN-011 |
+| OBJ-18 | MRS-SYS-002, MRS-OPS-015, MRS-SYS-013 |
 
 ## Invariant coverage
 
 | Invariant | Requirements |
 |---|---|
-| INV-001 | MRS-TEN-001, MRS-SEC-004, MRS-SEC-010, MRS-TEN-010, MRS-OPS-021, MRS-SEC-019, MRS-UX-017, MRS-GOV-020, MRS-GOV-021, MRS-GOV-022, MRS-GOV-026, MRS-GOV-027 |
+| INV-001 | MRS-TEN-001, MRS-SEC-004, MRS-SEC-010, MRS-TEN-010, MRS-OPS-021, MRS-SEC-019, MRS-UX-017, MRS-GOV-020, MRS-GOV-021, MRS-GOV-022, MRS-GOV-026, MRS-GOV-027, MRS-SEC-020 |
 | INV-002 | MRS-SEC-002, MRS-SEC-003, MRS-SYS-003, MRS-SEC-011, MRS-SEC-013 |
 | INV-003 | MRS-AI-003, MRS-AI-004, MRS-AI-005, MRS-AI-007, MRS-AI-008, MRS-DEC-002, MRS-UX-002, MRS-SYS-011, MRS-UX-014 |
-| INV-004 | MRS-MIS-002, MRS-DEC-001, MRS-DEC-004, MRS-UX-011 |
-| INV-005 | MRS-DEC-005, MRS-SEC-012 |
+| INV-004 | MRS-MIS-002, MRS-DEC-001, MRS-DEC-004, MRS-UX-011, MRS-DEC-008 |
+| INV-005 | MRS-DEC-005, MRS-SEC-012, MRS-DEC-009 |
 | INV-006 | MRS-INT-001, MRS-EXE-001, MRS-REL-001, MRS-REL-012, MRS-REL-013, MRS-REL-016, MRS-OPS-010, MRS-OPS-014 |
 | INV-007 | MRS-EXE-002, MRS-INT-003, MRS-REL-014 |
-| INV-008 | MRS-MIS-003, MRS-EXE-003, MRS-UX-012 |
-| INV-009 | MRS-MIS-001, MRS-EXE-004 |
+| INV-008 | MRS-MIS-003, MRS-EXE-003, MRS-UX-012, MRS-EXE-005 |
+| INV-009 | MRS-MIS-001, MRS-EXE-004, MRS-MIS-004 |
 | INV-010 | MRS-SEC-001, MRS-EVD-001, MRS-EVD-004, MRS-GOV-002, MRS-SEC-016, MRS-GOV-010, MRS-GOV-011, MRS-OPS-020, MRS-GOV-028 |
-| INV-011 | MRS-EVD-002, MRS-GOV-023, MRS-GOV-024 |
-| INV-012 | MRS-SYS-001, MRS-DAT-003, MRS-SYS-002, MRS-REL-015, MRS-SYS-012, MRS-DAT-010 |
+| INV-011 | MRS-EVD-002, MRS-GOV-023, MRS-GOV-024, MRS-REL-018, MRS-GOV-029, MRS-GOV-030 |
+| INV-012 | MRS-SYS-001, MRS-DAT-003, MRS-SYS-002, MRS-REL-015, MRS-SYS-012, MRS-DAT-010, MRS-SYS-013 |
 | INV-013 | MRS-DAT-001, MRS-DAT-002 |
 | INV-014 | MRS-GOV-001, MRS-AI-001, MRS-OPS-013 |
 | INV-015 | MRS-AI-002, MRS-AI-006, MRS-INT-002, MRS-SEC-014, MRS-INT-010, MRS-SEC-015, MRS-SEC-018 |
 | INV-016 | MRS-DEC-007, MRS-EVD-003, MRS-SEC-017, MRS-REL-010, MRS-REL-011, MRS-REL-017, MRS-OPS-011, MRS-OPS-012, MRS-UX-010, MRS-OPS-015, MRS-SYS-010, MRS-OPS-016 |
 | INV-017 | MRS-DEC-003 |
 | INV-018 | MRS-DEC-006 |
-| INV-019 | MRS-TEN-002, MRS-TEN-003 |
+| INV-019 | MRS-TEN-002, MRS-TEN-003, MRS-TEN-011 |
 | INV-020 | MRS-UX-001, MRS-GOV-012, MRS-UX-013, MRS-UX-015, MRS-UX-016, MRS-GOV-025 |

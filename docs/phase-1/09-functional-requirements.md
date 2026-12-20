@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D20 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,16 +12,16 @@
 | Last modified | 2026-12-20 |
 | Related requirements | MRS requirements in this document |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
 
-Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domains. All are **Approved**; none is implemented or verified.
+Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domains. All are **Approved**; none is implemented or verified.
 
 ## Domain coverage
 
 | # | Domain | Requirements |
 |---|---|---|
 | 1 | Tenant identification | MRS-TEN-001 |
-| 2 | Tenant lifecycle | MRS-TEN-002, MRS-TEN-003 |
+| 2 | Tenant lifecycle | MRS-TEN-002, MRS-TEN-003, MRS-TEN-011 |
 | 3 | User identity | MRS-SEC-001 |
 | 4 | Authentication | MRS-SEC-002 |
 | 5 | Authorization | MRS-SEC-003 |
@@ -35,21 +35,21 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 | 13 | Structured AI outputs | MRS-AI-003, MRS-AI-006, MRS-AI-008 |
 | 14 | Recommendation generation | MRS-AI-004, MRS-AI-005 |
 | 15 | Deterministic policy evaluation | MRS-DEC-001, MRS-DEC-002, MRS-DEC-003 |
-| 16 | Action authorization | MRS-MIS-002, MRS-DEC-004 |
-| 17 | Human approval | MRS-DEC-005, MRS-DEC-006 |
+| 16 | Action authorization | MRS-MIS-002, MRS-DEC-004, MRS-DEC-008 |
+| 17 | Human approval | MRS-DEC-005, MRS-DEC-006, MRS-DEC-009 |
 | 18 | Durable workflow execution | MRS-EXE-001 |
 | 19 | External integration | MRS-INT-002 |
 | 20 | Idempotency and duplicate prevention | MRS-EXE-002, MRS-INT-003 |
 | 21 | Outcome verification | MRS-EXE-003, MRS-EXE-004 |
 | 22 | Evidence preservation | MRS-EVD-001, MRS-EVD-002, MRS-EVD-003 |
 | 23 | Audit and investigation | MRS-EVD-004 |
-| 24 | Customer communication | MRS-MIS-001, MRS-UX-001 |
+| 24 | Customer communication | MRS-MIS-001, MRS-UX-001, MRS-MIS-004 |
 | 25 | Human escalation | MRS-MIS-003, MRS-UX-002 |
 | 26 | Operational analytics | MRS-SYS-002 |
-| 27 | Tenant administration | MRS-SYS-003 |
-| 28 | Governance | MRS-GOV-002 |
+| 27 | Tenant administration | MRS-SYS-003, MRS-SEC-020, MRS-SYS-013 |
+| 28 | Governance | MRS-GOV-002, MRS-GOV-029 |
 | 29 | Security incident handling | MRS-DEC-007, MRS-SEC-004 |
-| 30 | Recovery and reconciliation | MRS-REL-001 |
+| 30 | Recovery and reconciliation | MRS-REL-001, MRS-EXE-005 |
 
 ## Catalogue
 
@@ -710,3 +710,115 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Acceptance criteria:** Restore drill repeats no action
 - **Status:** Approved
 - **Risk if unmet:** Duplicate effects
+
+### MRS-DEC-008 — Cumulative limits
+
+- **Statement:** The system shall reserve an action's amount against every applicable cumulative limit in the same atomic step that authorizes it.
+- **Rationale:** Concurrent refunds can each pass a limit that together they break
+- **Source:** AMD-001 (OBJ-08, SN-4)
+- **Priority:** Critical
+- **Category:** Functional
+- **Owner:** Authorization
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** Concurrent requests never exceed a limit
+- **Status:** Approved
+- **Risk if unmet:** Concurrent refunds can each pass a limit that together they break
+
+### MRS-DEC-009 — Separation of duties
+
+- **Statement:** The system shall refuse approval of a financial or account-changing action by the person who requested or prepared it.
+- **Rationale:** One person must not be able to take money alone
+- **Source:** AMD-001 (OBJ-08, SN-4)
+- **Priority:** Critical
+- **Category:** Functional
+- **Owner:** Authorization
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** Self-approval is refused on every path
+- **Status:** Approved
+- **Risk if unmet:** One person must not be able to take money alone
+
+### MRS-SEC-020 — Exceptional access
+
+- **Statement:** The system shall grant platform staff access to tenant business data only through a second-person-approved, time-limited, logged grant of at most eight hours.
+- **Rationale:** Approved rule P1-DEC-06 has no enforcing requirement
+- **Source:** AMD-001 (OBJ-12, SN-2)
+- **Priority:** Critical
+- **Category:** Functional
+- **Owner:** Security
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** Access without a live grant is refused; grants expire
+- **Status:** Approved
+- **Risk if unmet:** Approved rule P1-DEC-06 has no enforcing requirement
+
+### MRS-EXE-005 — Missed provider events
+
+- **Statement:** The system shall periodically compare provider records with its own to find events that were never delivered.
+- **Rationale:** Webhooks can be lost or subscriptions removed
+- **Source:** AMD-001 (OBJ-10, SN-7)
+- **Priority:** High
+- **Category:** Functional
+- **Owner:** Execution gateway
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** A suppressed webhook is detected within the set interval
+- **Status:** Approved
+- **Risk if unmet:** Webhooks can be lost or subscriptions removed
+
+### MRS-MIS-004 — Resolution contract
+
+- **Statement:** The system shall attach to each case a versioned resolution contract that states its acceptance criteria and required evidence.
+- **Rationale:** MRS-MIS-001 depends on a contract nothing requires
+- **Source:** AMD-001 (OBJ-14, SN-1)
+- **Priority:** Critical
+- **Category:** Functional
+- **Owner:** Case
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** No case can be resolved without a contract version
+- **Status:** Approved
+- **Risk if unmet:** MRS-MIS-001 depends on a contract nothing requires
+
+### MRS-GOV-029 — Legal hold
+
+- **Statement:** The system shall suspend retention deletion and erasure for records under a recorded legal hold.
+- **Rationale:** Erasing held records can be unlawful
+- **Source:** AMD-001 (OBJ-17, SN-6)
+- **Priority:** High
+- **Category:** Functional
+- **Owner:** Privacy
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** Held records survive scheduled and requested deletion
+- **Status:** Approved
+- **Risk if unmet:** Erasing held records can be unlawful
+
+### MRS-TEN-011 — Offboarding
+
+- **Statement:** The system shall export a tenant's data on request and delete it on a recorded schedule after deprovisioning.
+- **Rationale:** A tenant must be able to leave
+- **Source:** AMD-001 (OBJ-17, SN-8)
+- **Priority:** High
+- **Category:** Functional
+- **Owner:** Platform control
+- **Dependencies:** None
+- **Verification method:** Demonstration
+- **Acceptance criteria:** Export is complete; deletion is evidenced
+- **Status:** Approved
+- **Risk if unmet:** A tenant must be able to leave
+
+### MRS-SYS-013 — Usage metering
+
+- **Statement:** The system shall count billable usage once per source event and enforce the tenant's entitlement limits.
+- **Rationale:** The boundary claims metering; nothing requires it
+- **Source:** AMD-001 (OBJ-18, SN-8)
+- **Priority:** Medium
+- **Category:** Functional
+- **Owner:** Platform control
+- **Dependencies:** None
+- **Verification method:** Test
+- **Acceptance criteria:** Replayed events do not change totals
+- **Status:** Approved
+- **Risk if unmet:** The boundary claims metering; nothing requires it
