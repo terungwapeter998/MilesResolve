@@ -3,18 +3,18 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D13 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | All MRS requirements |
 | Related decisions | ADR-001, ADR-003, ADR-009 |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
-Deliverable 13. **Status: PROPOSED. It governs nothing until the Project Owner approves it.** It supersedes sections 3 to 4 of the Phase 0 constitution once approved. It applies to all eight programs and 30 phases.
+Deliverable 13. **Status: APPROVED by the Project Owner** ([record](19-approval-record.md)). It supersedes sections 3 to 4 of the Phase 0 constitution. It applies to all eight programs and 30 phases.
 
 ## 1. Clauses
 

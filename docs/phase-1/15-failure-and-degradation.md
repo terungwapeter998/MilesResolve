@@ -3,18 +3,18 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D27 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | MRS-REL-001, MRS-REL-011 to 017 |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
-Deliverable 27; directive §15. Default is fail closed when authority, tenant scope or execution integrity cannot be established. **The only fail-open case** is internal case work during a helpdesk outage: it creates no external effect and needs the same permissions. It requires owner approval (decision P1-DEC-05).
+Deliverable 27; directive §15. Default is fail closed when authority, tenant scope or execution integrity cannot be established. **The only fail-open case** is internal case work during a helpdesk outage: it creates no external effect and needs the same permissions. Approved with the Phase 1 baseline (decision P1-DEC-05).
 
 ### Database unavailability
 

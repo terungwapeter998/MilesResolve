@@ -3,18 +3,18 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D20 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | MRS requirements in this document |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
-Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domains. All are **Proposed**; none is implemented or verified.
+Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domains. All are **Approved**; none is implemented or verified.
 
 ## Domain coverage
 
@@ -64,7 +64,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** No path sets resolved without all criteria met
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** False resolution
 
 ### MRS-MIS-002 — Bounded authority
@@ -78,7 +78,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Zero actions without a valid authorization record
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unauthorized loss
 
 ### MRS-MIS-003 — Explicit unresolved state
@@ -92,7 +92,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-MIS-001
 - **Verification method:** Test
 - **Acceptance criteria:** Every unresolved case names its blocker
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Hidden failure
 
 ### MRS-TEN-001 — Tenant identification
@@ -106,7 +106,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** A supplied tenant ID never changes scope
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Cross-tenant exposure
 
 ### MRS-TEN-002 — Tenant lifecycle
@@ -120,7 +120,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Test
 - **Acceptance criteria:** Each state has tested allowed operations
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unauthorized activity
 
 ### MRS-TEN-003 — Suspension effect
@@ -134,7 +134,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-TEN-002
 - **Verification method:** Test
 - **Acceptance criteria:** No outbound effect after suspension; dispatched actions still reconciled
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unauthorized execution
 
 ### MRS-SEC-001 — User identity
@@ -148,7 +148,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** No shared account or credential exists
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unattributable action
 
 ### MRS-SEC-002 — Authentication
@@ -162,7 +162,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-SEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Unauthenticated calls to protected routes are refused
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Intrusion
 
 ### MRS-SEC-003 — Authorization
@@ -176,7 +176,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-SEC-002
 - **Verification method:** Test
 - **Acceptance criteria:** A route or job without a declared permission fails CI
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Privilege escalation
 
 ### MRS-INT-001 — Interaction ingestion
@@ -190,7 +190,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Test
 - **Acceptance criteria:** Crash after acknowledgement loses nothing
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Lost interaction
 
 ### MRS-SYS-001 — Conversation management
@@ -204,7 +204,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** History shows every message once with source and time
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wrong context
 
 ### MRS-DAT-001 — Identity resolution
@@ -218,7 +218,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Test
 - **Acceptance criteria:** Zero false merges on the adversarial set
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Disclosure and misdirected action
 
 ### MRS-DAT-002 — Customer verification for actions
@@ -232,7 +232,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DAT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Under-verified requests cannot be authorized
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Impersonation loss
 
 ### MRS-DAT-003 — Customer context
@@ -246,7 +246,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DAT-001
 - **Verification method:** Inspection
 - **Acceptance criteria:** Every displayed fact has source and time
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Decision on stale data
 
 ### MRS-GOV-001 — Knowledge ingestion
@@ -260,7 +260,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Every document traces to a registered source
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Poisoned advice
 
 ### MRS-AI-001 — Knowledge retrieval
@@ -274,7 +274,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-GOV-001
 - **Verification method:** Test
 - **Acceptance criteria:** No foreign, withdrawn or expired passage returned
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Leak or wrong advice
 
 ### MRS-AI-002 — Model access
@@ -288,7 +288,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** No other module can reach a provider
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Uncontrolled data flow
 
 ### MRS-AI-003 — Structured outputs
@@ -302,7 +302,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-AI-002
 - **Verification method:** Test
 - **Acceptance criteria:** Malformed output never reaches a consumer
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Corrupted state
 
 ### MRS-AI-004 — Recommendation
@@ -316,7 +316,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-AI-003
 - **Verification method:** Inspection
 - **Acceptance criteria:** Every proposal carries the three items
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Mistaken for authority
 
 ### MRS-AI-005 — No AI authority
@@ -330,7 +330,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-AI-003
 - **Verification method:** Test
 - **Acceptance criteria:** Forged model-originated commands are refused
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unauthorized action
 
 ### MRS-AI-006 — Registered tools
@@ -344,7 +344,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** Unregistered or widened calls are refused
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Data exfiltration
 
 ### MRS-AI-007 — Release evaluation
@@ -358,7 +358,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-AI-002
 - **Verification method:** Test
 - **Acceptance criteria:** A degraded change is blocked
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wrong answers at scale
 
 ### MRS-AI-008 — Conversation understanding
@@ -372,7 +372,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-AI-003
 - **Verification method:** Test
 - **Acceptance criteria:** Approved per-intent and per-language thresholds are met; unsupported languages reach a queue
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wrong resolution
 
 ### MRS-DEC-001 — Deterministic evaluation
@@ -386,7 +386,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Replay reproduces every decision
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Arbitrary outcomes
 
 ### MRS-DEC-002 — Trusted decision facts
@@ -400,7 +400,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** A model-extracted value alone cannot satisfy a rule
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Manipulated eligibility
 
 ### MRS-DEC-003 — Conflict and absence
@@ -414,7 +414,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Conflicts and gaps never permit
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wrong action
 
 ### MRS-DEC-004 — Action authorization
@@ -428,7 +428,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Any changed field invalidates it
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Tampered execution
 
 ### MRS-DEC-005 — Human approval
@@ -442,7 +442,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DEC-004
 - **Verification method:** Test
 - **Acceptance criteria:** No dispatch without valid approval
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unapproved loss
 
 ### MRS-DEC-006 — Revocation and expiry
@@ -456,7 +456,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DEC-005
 - **Verification method:** Test
 - **Acceptance criteria:** Revoked, expired or changed-fact actions are not sent
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Stale execution
 
 ### MRS-DEC-007 — Emergency stop
@@ -470,7 +470,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-DEC-006
 - **Verification method:** Demonstration
 - **Acceptance criteria:** No new dispatch in scope after the stop is recorded
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Uncontained harm
 
 ### MRS-EXE-001 — Durable workflow
@@ -484,7 +484,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Kill at any step recovers to a correct state
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Lost or repeated action
 
 ### MRS-INT-002 — External integration
@@ -498,7 +498,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Inspection
 - **Acceptance criteria:** No direct provider call exists outside connectors
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Credential abuse
 
 ### MRS-EXE-002 — Single effect
@@ -512,7 +512,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EXE-001
 - **Verification method:** Test
 - **Acceptance criteria:** Duplicate and re-approval tests give one effect
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Duplicate refund
 
 ### MRS-INT-003 — Inbound deduplication
@@ -526,7 +526,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Redelivery creates no second case or action
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Duplicate case or action
 
 ### MRS-EXE-003 — Uncertain outcome
@@ -540,7 +540,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EXE-002
 - **Verification method:** Test
 - **Acceptance criteria:** Lost responses always give unknown
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wrong retry or promise
 
 ### MRS-EXE-004 — Independent verification
@@ -554,7 +554,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EXE-003
 - **Verification method:** Test
 - **Acceptance criteria:** Accepted-but-not-applied stays unverified
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** False completion
 
 ### MRS-EVD-001 — Evidence capture
@@ -568,7 +568,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-SEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Every action has the complete chain
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Untraceable action
 
 ### MRS-EVD-002 — Append-only evidence
@@ -582,7 +582,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Update and delete fail; tampering is detected
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Falsified history
 
 ### MRS-EVD-003 — No evidence, no action
@@ -596,7 +596,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Store outage blocks dispatch
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Untraceable effect
 
 ### MRS-EVD-004 — Investigation
@@ -610,7 +610,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Reconstruction matches the recorded events
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Indefensible decisions
 
 ### MRS-UX-001 — Customer communication
@@ -624,7 +624,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EXE-004
 - **Verification method:** Test
 - **Acceptance criteria:** No state yields a stronger claim than recorded
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** False promise
 
 ### MRS-UX-002 — Human escalation
@@ -638,7 +638,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-MIS-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Every refusal or uncertainty produces a queued case with context
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Abandoned customer
 
 ### MRS-SYS-002 — Operational analytics
@@ -652,7 +652,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Recomputation equals the report
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Misleading decisions
 
 ### MRS-SYS-003 — Tenant administration
@@ -666,7 +666,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** Attempts below a floor are refused
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Weakened controls
 
 ### MRS-GOV-002 — Governed change
@@ -680,7 +680,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Each live version has both names
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unaccountable change
 
 ### MRS-SEC-004 — Security incidents
@@ -694,7 +694,7 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Each seeded event raises its alert
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Undetected breach
 
 ### MRS-REL-001 — Recovery and reconciliation
@@ -708,5 +708,5 @@ Deliverable 20 and directive §10. 47 requirements covering all 30 minimum domai
 - **Dependencies:** MRS-EXE-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Restore drill repeats no action
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Duplicate effects

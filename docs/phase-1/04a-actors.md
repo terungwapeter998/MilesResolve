@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D11 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | MRS-SEC-001 to 003 |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverable 11; directive §8. These are business responsibilities; Program II turns them into an access-control model.
 

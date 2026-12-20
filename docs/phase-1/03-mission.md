@@ -3,20 +3,20 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D06, D07, D08 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | MRS-MIS-001 to 003; see table |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverables 6, 7 and 8; directive §5.
 
-## 1. Mission statement (proposed)
+## 1. Mission statement
 
 > MilesResolve is an intelligent enterprise customer operations platform that receives customer interactions, establishes reliable customer context or records that it cannot, interprets requests using governed intelligence, evaluates possible resolutions against deterministic business policies, obtains required authorization, executes approved operations through controlled workflows, verifies external outcomes and preserves attributable evidence of decisions and results.
 

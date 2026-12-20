@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D21 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | MRS requirements in this document |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverable 21 and directive §11. 53 requirements. **No numeric performance target is set**: there are no workload assumptions.
 
@@ -40,7 +40,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-SEC-002
 - **Verification method:** Inspection
 - **Acceptance criteria:** No unencrypted transport or store
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Disclosure
 
 ### MRS-SEC-011 — Integrity
@@ -54,7 +54,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Forged and replayed messages are refused
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Forged state
 
 ### MRS-SEC-012 — Authentication assurance
@@ -68,7 +68,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-SEC-002
 - **Verification method:** Test
 - **Acceptance criteria:** Privileged sign-in without a second factor fails
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Account takeover
 
 ### MRS-SEC-013 — Authorization correctness
@@ -82,7 +82,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** All matrix cases pass in CI
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Escalation
 
 ### MRS-SEC-014 — Least privilege
@@ -96,7 +96,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-INT-002
 - **Verification method:** Analysis
 - **Acceptance criteria:** Permission review finds no unused grant
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wide compromise
 
 ### MRS-TEN-010 — Tenant isolation assurance
@@ -110,7 +110,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Test
 - **Acceptance criteria:** A path without a test fails CI
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Leak
 
 ### MRS-INT-010 — Secure integration
@@ -124,7 +124,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-INT-002
 - **Verification method:** Test
 - **Acceptance criteria:** Internal and unlisted addresses are blocked
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Pivot into infrastructure
 
 ### MRS-SEC-015 — Secrets protection
@@ -138,7 +138,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Scans of repository and logs find none
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Credential theft
 
 ### MRS-SEC-016 — Auditability
@@ -152,7 +152,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Each such action has a record
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Undetected abuse
 
 ### MRS-SEC-017 — Abuse resistance
@@ -166,7 +166,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Excess is refused while others are unaffected
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Denial of service and cost
 
 ### MRS-REL-010 — Availability
@@ -180,7 +180,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Objective, indicator and window approved
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unmanaged outages
 
 ### MRS-REL-011 — Fault isolation
@@ -194,7 +194,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Injected fault leaves others working
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Total outage
 
 ### MRS-REL-012 — Failure detection
@@ -208,7 +208,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EXE-001
 - **Verification method:** Test
 - **Acceptance criteria:** Each stuck state is flagged
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Abandoned actions
 
 ### MRS-REL-013 — Recovery
@@ -222,7 +222,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-REL-001
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Timed drill within objectives
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Prolonged or lossy outage
 
 ### MRS-REL-014 — Retry safety
@@ -236,7 +236,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EXE-002
 - **Verification method:** Test
 - **Acceptance criteria:** Retry limits hold under fault
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Overload or duplicate
 
 ### MRS-REL-015 — Data durability
@@ -250,7 +250,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Failover keeps committed records
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Lost evidence
 
 ### MRS-REL-016 — Workflow recoverability
@@ -264,7 +264,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EXE-001
 - **Verification method:** Test
 - **Acceptance criteria:** In-flight instances complete after deployment
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Corrupted operations
 
 ### MRS-REL-017 — Dependency resilience
@@ -278,7 +278,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Each dependency is in the failure table with a test
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Cascading failure
 
 ### MRS-OPS-010 — Ingestion latency
@@ -292,7 +292,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Percentiles reported; target approved after baseline
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unnoticed slowness
 
 ### MRS-OPS-011 — API latency
@@ -306,7 +306,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Percentiles reported; target approved
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Poor service
 
 ### MRS-OPS-012 — Context latency
@@ -320,7 +320,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-DAT-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Percentiles reported; target approved
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Slow handling
 
 ### MRS-OPS-013 — Retrieval latency
@@ -334,7 +334,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-AI-001
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Both are reported together
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Silent quality loss
 
 ### MRS-OPS-014 — Scheduling latency
@@ -348,7 +348,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EXE-001
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Percentiles reported; target approved
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Late actions
 
 ### MRS-UX-010 — Workspace responsiveness
@@ -362,7 +362,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Percentiles reported; target approved
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Agents bypass the tool
 
 ### MRS-OPS-015 — Report performance
@@ -376,7 +376,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Load test shows no breach of transaction targets
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Operational slowdown
 
 ### MRS-SYS-010 — Capacity model
@@ -390,7 +390,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Model reviewed against measurements each release
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Surprise limits
 
 ### MRS-SYS-011 — Modular boundaries
@@ -404,7 +404,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** A forbidden dependency fails the build
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Erosion of authority boundaries
 
 ### MRS-GOV-010 — Code ownership
@@ -418,7 +418,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** No unowned path
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unreviewed change
 
 ### MRS-SYS-012 — API stability
@@ -432,7 +432,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Contract tests block a breaking change
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Broken integrations
 
 ### MRS-DAT-010 — Schema evolution
@@ -446,7 +446,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Migration test passes before release
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Data corruption
 
 ### MRS-GOV-011 — Configuration governance
@@ -460,7 +460,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-GOV-002
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Rollback restores prior behaviour
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Uncontrolled change
 
 ### MRS-SEC-018 — Dependency management
@@ -474,7 +474,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Scan gate passes; lockfiles present
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Compromised build
 
 ### MRS-GOV-012 — Documentation accuracy
@@ -488,7 +488,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Release review finds no false claim
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wrong operation
 
 ### MRS-OPS-016 — Supportability
@@ -502,7 +502,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** No alert lacks either
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Slow recovery
 
 ### MRS-OPS-020 — Lifecycle tracing
@@ -516,7 +516,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** A sample case yields a complete trace
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Undiagnosable faults
 
 ### MRS-OPS-021 — Signal coverage
@@ -530,7 +530,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-OPS-020
 - **Verification method:** Test
 - **Acceptance criteria:** Each listed category emits a tested signal
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Undetected failure
 
 ### MRS-SEC-019 — Telemetry privacy
@@ -544,7 +544,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-OPS-020
 - **Verification method:** Test
 - **Acceptance criteria:** Redaction tests pass
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Disclosure
 
 ### MRS-UX-011 — Agent workflows
@@ -558,7 +558,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Usability test completes core tasks
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Shadow operations
 
 ### MRS-UX-012 — Supervisor visibility
@@ -572,7 +572,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-REL-012
 - **Verification method:** Demonstration
 - **Acceptance criteria:** All three lists match the store
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unsupervised risk
 
 ### MRS-UX-013 — Clear action status
@@ -586,7 +586,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EXE-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Users identify each state correctly in testing
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Wrong customer promise
 
 ### MRS-UX-014 — AI proposal labelling
@@ -600,7 +600,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-AI-004
 - **Verification method:** Inspection
 - **Acceptance criteria:** Every AI item is labelled
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Rubber-stamp approval
 
 ### MRS-UX-015 — Accessibility
@@ -614,7 +614,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Audit passes
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Excluded users
 
 ### MRS-UX-016 — Error communication
@@ -628,7 +628,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Failure scenarios show correct messages
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unsafe retry by a user
 
 ### MRS-UX-017 — Investigation support
@@ -642,7 +642,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EVD-004
 - **Verification method:** Demonstration
 - **Acceptance criteria:** A seeded case is found by identifier and filters
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Slow disputes
 
 ### MRS-GOV-020 — Data minimization
@@ -656,7 +656,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Field inventory maps each field to a purpose
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unlawful processing
 
 ### MRS-GOV-021 — Purpose limitation
@@ -670,7 +670,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-GOV-020
 - **Verification method:** Inspection
 - **Acceptance criteria:** Each use has a recorded basis
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Breach of trust
 
 ### MRS-GOV-022 — Access control for personal data
@@ -684,7 +684,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** Privileged reads appear in the record
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Misuse
 
 ### MRS-GOV-023 — Retention
@@ -698,7 +698,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Approved schedule covers every class
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unlawful retention
 
 ### MRS-GOV-024 — Deletion
@@ -712,7 +712,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-EVD-002
 - **Verification method:** Test
 - **Acceptance criteria:** Erased data is unrecoverable from live stores; ledger still verifies
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Non-compliance or broken evidence
 
 ### MRS-GOV-025 — Consent
@@ -726,7 +726,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Withdrawn consent blocks the use
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unwanted contact
 
 ### MRS-GOV-026 — Sensitive data
@@ -740,7 +740,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Seeded card numbers never persist
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Serious breach
 
 ### MRS-GOV-027 — Residency dependency
@@ -754,7 +754,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** MRS-TEN-002
 - **Verification method:** Inspection
 - **Acceptance criteria:** Processing map matches configuration
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Unlawful transfer
 
 ### MRS-GOV-028 — Privacy auditability
@@ -768,5 +768,5 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Each request has outcome and date
-- **Status:** Proposed
+- **Status:** Approved
 - **Risk if unmet:** Missed duty

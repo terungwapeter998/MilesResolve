@@ -3,23 +3,23 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-VER |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 11-traceability.md |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Checks actually run by script on the generated files on 2026-12-20. They test structure and references, **not** whether the content is correct.
 
 | Check | Result | Detail |
 |---|---|---|
 | Every document has the required control fields | PASS |  |
-| No document marked APPROVED | PASS |  |
+| Every document marked APPROVED cites the approval record | PASS | Re-run after approval, with links and requirement IDs |
 | Cross-document links resolve | PASS |  |
 | Every referenced requirement ID exists | PASS |  |
 | Every referenced invariant exists | PASS |  |

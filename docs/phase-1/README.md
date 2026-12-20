@@ -3,18 +3,18 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-INDEX |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 11-traceability.md |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
-**PROPOSED, not approved.** Start with [17-completion-report.md](17-completion-report.md). Directive: [00-owner-directive.md](00-owner-directive.md). Checks performed: [18-verification-report.md](18-verification-report.md).
+**APPROVED by the Project Owner** ([record](19-approval-record.md)). Independent review (gate 1.11) is outstanding. Start with [17-completion-report.md](17-completion-report.md). Directive: [00-owner-directive.md](00-owner-directive.md). Checks performed: [18-verification-report.md](18-verification-report.md).
 
 | # | Deliverable | Location |
 |---|---|---|

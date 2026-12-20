@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D01, D03, D04 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | All |
 | Related decisions | ADR-009 |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverables 1, 3 and 4.
 
@@ -38,6 +38,8 @@ Deliverables 1, 3 and 4.
 **Performed:** documentation under `docs/phase-1/`, and a supersession note on three Phase 0 documents. No application code exists or was added.
 
 ## 3. Stop conditions (directive §22)
+
+As found while drafting. Owner approvals asked for below were given with the Phase 1 baseline, except the ADR-009 decision (SF-10).
 
 ### SF-01: condition 1
 
@@ -114,7 +116,7 @@ Deliverables 1, 3 and 4.
 ### SF-07: condition 7
 
 - **Condition:** 7 External data ownership cannot be established
-- **State:** Partly: OPEN
+- **State:** Resolved: split approved (P1-DEC-04)
 - **Evidence:** Case versus ticket status; candidate systems unconfirmed
 - **Affected requirement or invariant:** MRS-MIS-001
 - **Impact:** Competing status risk
@@ -220,6 +222,8 @@ Deliverables 1, 3 and 4.
 - **Can continue safely:** Yes
 
 ## 4. Decision register
+
+Approved with the Phase 1 baseline ([record](19-approval-record.md)): P1-DEC-01, 02, 04, 05, 06 and 07. **Still open:** P1-DEC-03 (reviewers), P1-DEC-08 (OD-01 to OD-11) and ADR-009.
 
 | ID | Decision | Recommendation | Needed by |
 |---|---|---|---|

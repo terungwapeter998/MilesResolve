@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D02 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 11-traceability.md |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverable 2; directive §3. **Determination:** the Phase 0 baseline is **approved by the Project Owner** (`docs/phase-0/19-approval-record.md`) **and partly incomplete**. It is a sufficient base for Phase 1. Approval does not remove the gaps listed below, which Phase 1 revises under controlled change.
 

@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D25 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for owner and independent review |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | All |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverable 25; directive §16.1.
 
@@ -36,7 +36,7 @@ Deliverable 25; directive §16.1.
 | CG-02 | Conflict | Infographic shows voice, extra stores and 99.99 percent availability; the proposals and directive do not support them | Illustrative only, Phase 0 OD-03 | Open |
 | CG-03 | Conflict | Append-only evidence against erasure duties | ADR-009; MRS-GOV-024 states the required behaviour | Open |
 | CG-04 | Gap | No method to verify a customer's identity per channel | Design in Phase 9; blocks consequential actions | Open |
-| CG-05 | Gap | Authority for case versus helpdesk ticket status was undecided | Proposed split in 16: resolution state here, ticket status in helpdesk | Needs approval |
+| CG-05 | Gap | Authority for case versus helpdesk ticket status was undecided | Proposed split in 16: resolution state here, ticket status in helpdesk | Approved with Phase 1 |
 | CG-06 | Gap | No numeric performance, availability, RPO, RTO or retention values | Measurement plans defined; values need workload and jurisdictions | Open |
 | CG-07 | Gap | No named owners for domains or reviewers | Phase 0 OD-06, OD-10 | Open |
 | CG-08 | Gap | Applicable regulations unknown | OD-09 and legal advice | Open |
