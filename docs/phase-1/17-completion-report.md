@@ -114,7 +114,7 @@ Phase 1 approved. P1-DEC-03 and P1-DEC-08 remain open.
 
 ## 25 Readiness for Phase 2
 
-The owner has approved the baseline. The directive also asks for independent review before Phase 2, which has not happened: Phase 2 needs that review or an explicit owner waiver.
+The owner has approved the baseline. The directive also asks for independent review before Phase 2, which has not happened: Under delegated authority the review is deferred: Phase 2 documents may start, and the review is due before Program I exit ([20-blocker-resolution.md](20-blocker-resolution.md)).
 
 ## Exit gates
 
