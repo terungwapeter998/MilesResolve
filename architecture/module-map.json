@@ -1,0 +1,7 @@
+{
+  "modulesRoot": "modules",
+  "modules": {},
+  "shared": ["libs"],
+  "forbidTransitive": [],
+  "domainForbidden": ["node:fs", "node:net", "node:http", "node:https", "node:child_process", "pg", "@nestjs/*"]
+}
