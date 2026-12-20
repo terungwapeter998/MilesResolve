@@ -36,6 +36,10 @@ A copy of every file that would be committed (`git ls-files -co --exclude-standa
 
 Seeded conditions were applied to working copies and removed; the tree was restored and re-tested after each.
 
+## GitHub-side facts (public API, 2026-12-20)
+
+Run 50677988000 (event `push`, `main`, head `c06824c`, the previous workflow): jobs `secrets` and `tenant-isolation` both success on `ubuntu-24.04`, including `run_rls_tests.py`. `GET /branches/main`: `protected: false`. Repository `private: false`. The rewritten workflow has **not** run; branch `phase-4-first-increment` was pushed (head `eeeeaa5`) but triggers nothing until a pull request is opened.
+
 ## Not verified
 
 GitHub Actions execution of any workflow; Linux behaviour; branch protection and required checks; stale-approval and bypass tests; artifact, SBOM, provenance, signing, migration-runner, deployment and recovery tests (nothing exists to test); build reproducibility (no build artifact; classification NOT VERIFIED); pipeline outage behaviour. Secret scan and `npm audit` are tool results, not independent assurance.

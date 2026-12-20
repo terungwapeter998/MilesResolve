@@ -81,3 +81,12 @@ The table in section 4 is the baseline and is not edited. Current state, with ev
 | E-F16 | OPEN | no evidence retention policy |
 | E-F17 (new) | OPEN, Low | `security/tools/scan_secrets.py --worktree` raises a Python traceback (exit 1) outside a git repository. It fails closed, but it cannot be run on an exported tree |
 | E-F18 (new) | OPEN, Medium | The signed-context suite needs the `pgcrypto` extension and the PostgreSQL 16 server binaries on the Linux runner; assumed from the Ubuntu package layout, not verified |
+
+## 8. Facts read from GitHub's public API (2026-12-20, no authentication needed because the repository is public)
+
+| Fact | Value | Effect |
+|---|---|---|
+| Visibility | `private: false`, public | **All Phase 3 security design documents, the gap and risk registers (including the single-administrator risk) are publicly readable.** Owner to confirm this is intended. Classic branch protection is available at no cost |
+| `main` protection | `protected: false`; required checks `enforcement_level: off`, none listed | **E-F01 is now an observed fact: `main` is unprotected.** Force-push, direct push and deletion are not blocked by the host. Was UNKNOWN |
+| Actions history | 1 run: workflow `security`, event `push`, branch `main`, head `c06824c`, id 50677988000, started 2026-12-20T20:47:46Z, **success** | **E-F04 partly closed.** The previous workflow (jobs `secrets` and `tenant-isolation`) ran on `ubuntu-24.04` and passed: the 47-case isolation suite ran green on Linux, so PostgreSQL discovery and `initdb` work there. Not yet shown on GitHub: the signed-context suite (needs `pgcrypto`), `setup-node`, the `verify` job, the rewritten workflow |
+| Branch `phase-4-first-increment` | pushed (3 commits, head `eeeeaa5`) | **No CI run will start for it**: the rewritten workflow runs on `pull_request` and on `push` to `main` only. A pull request must be opened (or the branch pushed to `main`, which is not recommended while unprotected) |
