@@ -1,5 +1,7 @@
 # Requirements Traceability Matrix
 
+> **Phase 1 note (2026-12-20, proposed, pending approval):** Superseded by `docs/phase-1/11-traceability.md`; the TC identifiers here name no existing test.
+
 Deliverable 37 and directive §14.1. Chain: mission objective → stakeholder need → system requirement → program and phase requirement → component and contract → data entity → security control → test case → evidence → release gate.
 
 **No test has been written or run.** Test IDs are reserved names; the evidence column is empty on purpose.

@@ -1,5 +1,7 @@
 # Project Establishment and System Constitution
 
+> **Phase 1 note (2026-12-20, proposed, pending approval):** Sections 2 to 6 are revised by `docs/phase-1/` (documents 03 to 07).
+
 Deliverables 1–8. Status: **PROPOSED** until the owner approves it.
 
 ## 1. Project charter

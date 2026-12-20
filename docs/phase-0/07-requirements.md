@@ -1,5 +1,7 @@
 # System Requirements and Traceability
 
+> **Phase 1 note (2026-12-20, proposed, pending approval):** SR-01 to SR-44 are superseded by the MRS series (`docs/phase-1/09a-requirements-specification.md`).
+
 Deliverables 36 and 37. Status: **PROPOSED**. Every requirement is NOT_IMPLEMENTED and unverified.
 
 Columns: objective (`02` §2; "Q" is a quality or governance need), component (`03`), phase, verification method. Priority C = critical. Test cases and evidence IDs are assigned when the phase is specified; traceability continues to them then.
