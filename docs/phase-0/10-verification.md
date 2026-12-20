@@ -44,4 +44,4 @@ The method is in `07`. Each phase specification completes this record before imp
 
 ## 4. Verification of Phase 0 itself
 
-Checked by script or inspection: all 50 deliverables indexed; all 30 phases have scope, dependencies, outputs and acceptance; every SR has a phase and method. **Not** checked: technical correctness of the proposals by an independent reviewer.
+Checked by script or inspection: all 50 deliverables indexed; all 30 phases have scope, dependencies, outputs and acceptance; all 313 directive work items appear verbatim; every SR has a phase, method and traceability row; critical SRs have a verification record. **Not** checked: technical correctness of the proposals by an independent reviewer.

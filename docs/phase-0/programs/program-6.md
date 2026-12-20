@@ -17,7 +17,8 @@ Status: PROPOSED. Not authorized. Its constraints apply from Program I; this pro
 | Reliability and failure | SLOs, restore, disaster recovery, dependency failure |
 | Implementation | Drills and evidence, not documents alone |
 | Verification | Restore, chaos, load, deletion, metering reconciliation |
-| Artifacts | Listed per phase |
+| Artifacts | governance, SRE and entitlement architectures; per phase in [work-items.md](work-items.md) |
+| Unresolved decisions | Jurisdictions; SLO, RPO and RTO; on-call; billing provider |
 | Exit gates | Program VI row and IG-5, `06` §4 |
 | Risks | Unknown jurisdictions; no on-call capacity |
 | Change control | `11` §2 |
@@ -39,3 +40,5 @@ Status: PROPOSED. Not authorized. Its constraints apply from Program I; this pro
 - **Depends:** 5, 6, 8. **Work:** WP28.1 entitlement checks server-side; WP28.2 idempotent usage records; WP28.3 reconciliation.
 - **Outputs:** entitlement architecture, metering model, administration specification, verification plan.
 - **Accept when:** duplicate events do not double-bill; usage reconciles to source events; suspension stops new actions while preserving evidence and reconciling in-flight work.
+
+Work items with acceptance evidence for each phase: [work-items.md](work-items.md).

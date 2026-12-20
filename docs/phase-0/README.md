@@ -23,7 +23,7 @@ Status: **submitted for owner review, not approved**. Start with [12-completion-
 | 16 Technical Debt and Architecture Risk Register | 01 §7–10, [11](11-governance-and-risk.md) §4 |
 | 17 System Architecture Description | [03](03-architecture.md) §1 |
 | 18 Architecture Plane Model | 03 §2 |
-| 19 Twelve-Subsystem Responsibility Map | 03 §3 |
+| 19 Twelve-Subsystem Responsibility Map | [14](14-subsystems.md) |
 | 20 Domain and Bounded Context Map | 03 §4 |
 | 21 Authority and Data Ownership Matrix | 03 §5 |
 | 22 Interface and Contract Inventory | 03 §6 |
@@ -41,7 +41,7 @@ Status: **submitted for owner review, not approved**. Start with [12-completion-
 | 34 Dependency and Critical-Path Model | 06 §2–3 |
 | 35 Acceptance and Gate Matrix | 06 §4 |
 | 36 System Requirements Specification | [07](07-requirements.md) |
-| 37 Requirements Traceability Matrix | 07 |
+| 37 Requirements Traceability Matrix | [13](13-traceability.md) |
 | 38 Threat Model | [08](08-security-privacy.md) §1 |
 | 39 Privacy and Data Governance Baseline | 08 §2 |
 | 40 Security Control Matrix | 08 §3 |
@@ -56,4 +56,14 @@ Status: **submitted for owner review, not approved**. Start with [12-completion-
 | 49 Change-Control Procedure | 11 §2 |
 | 50 Completion and Owner Approval Report | [12](12-completion-report.md) |
 
-Numbering note: there is no `04` file; architecture and subsystems are together in `03`.
+## Supporting documents
+
+| Content | Location |
+|---------|----------|
+| All 313 phase work items with acceptance evidence | [programs/work-items.md](programs/work-items.md) |
+| Plane interfaces, entity baseline, operating-principle enforcement | [15](15-planes-data-and-enforcement.md) |
+| Stop conditions, dependency failure, dependency validation | [16](16-stop-conditions-and-dependencies.md) |
+| Verification records for critical requirements | [17](17-verification-records.md) |
+| Review by engineering responsibility and self-review findings | [18](18-role-review.md) |
+
+There is no `04` file.

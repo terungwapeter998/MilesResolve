@@ -85,3 +85,27 @@ No tests, test infrastructure or CI. No behaviour has ever been verified.
 ## 10. Confidence
 
 High for the repository contents. Medium for "no other code exists" (search limits, §1). The E-04 to E-07 findings rest on text extraction and one image; PDF layout, figures and signatures were not reviewed.
+
+## 11. Index of the seventeen forensic report items (directive §6.3)
+
+| # | Item | Where | Finding | Class |
+|---|------|-------|---------|-------|
+| 1 | Repository inventory | §2 | One file | VERIFIED |
+| 2 | Architecture reconstruction | §2 | None exists | VERIFIED |
+| 3 | Technology inventory | §2 | Git, GitHub | VERIFIED |
+| 4 | Application and service dependency map | §3 | Empty: no application or service | VERIFIED |
+| 5 | Database and data flow | §4 | None; no data flows | VERIFIED |
+| 6 | Security controls | §5 | None in the tree | VERIFIED; GitHub settings UNKNOWN |
+| 7 | Tenant isolation | §5 | Absent, not demonstrable | VERIFIED |
+| 8 | Workflow and execution | §2 | Absent | VERIFIED |
+| 9 | AI capability | §2 | Absent | VERIFIED |
+| 10 | Integrations | §3 | Absent | VERIFIED |
+| 11 | Testing and verification | §6 | Absent | VERIFIED |
+| 12 | Deployment and infrastructure | §2 | Absent from the tree | VERIFIED; external accounts UNKNOWN |
+| 13 | Technical debt register | §9 | No code debt | VERIFIED |
+| 14 | Inconsistency register | §8 | AI-01 to AI-06 OBSERVED in the cited documents; AI-07, AI-08 INFERRED | mixed |
+| 15 | Missing capability register | §7, §9 | All capabilities | VERIFIED |
+| 16 | Security and reliability risks | `11` §4, `08` §1 | Design-time risks | INFERRED |
+| 17 | Evidence and confidence | §1, §10 | As stated | |
+
+Repository state after this assessment changes only by the addition of `docs/phase-0/`.

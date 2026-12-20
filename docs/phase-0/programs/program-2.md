@@ -17,7 +17,8 @@ Status: PROPOSED. Not authorized.
 | Reliability and failure | At-least-once events, idempotent consumers, dead-letter and replay |
 | Implementation | Tenancy first; every later table inherits its policy and tests |
 | Verification | Two-tenant adversarial suite, constraint, concurrency, replay tests |
-| Artifacts | Listed per phase |
+| Artifacts | tenant, identity, data and event architectures; test strategies; per phase in [work-items.md](work-items.md) |
+| Unresolved decisions | ADR-003, 004, 009, 010; jurisdictions (OD-09) |
 | Exit gates | Program II row and IG-1, `06` §4 |
 | Risks | RLS bypass through pooling or owner roles; schema churn |
 | Change control | `11` §2 |
@@ -45,3 +46,5 @@ Status: PROPOSED. Not authorized.
 - **Depends:** 7, ADR-004. **Work:** WP8.1 envelope and outbox; WP8.2 first intake (one webhook source, one email path); WP8.3 replay tooling.
 - **Outputs:** event architecture, ingestion specification, event catalog, schema governance, messaging test plan.
 - **Accept when:** duplicate and reordered deliveries produce one effect; a crash between commit and publish loses nothing; forged and replayed webhooks are rejected.
+
+Work items with acceptance evidence for each phase: [work-items.md](work-items.md).

@@ -30,6 +30,8 @@ Deliverables 38–40. Status: **PROPOSED** design-time baseline. No code exists,
 | T-16 | Model provider retains or trains on tenant data | B4 | Contract terms, approved providers only | 12 | Depends on contract |
 | T-17 | Stored script from a customer message runs in the agent workspace | B1 | Output encoding, content security policy | 21 | Low |
 | T-18 | Social engineering of approvers with persuasive AI text | B5 | Show raw parameters and source facts, label AI text | 21 | Medium |
+| T-19 | Webhooks missed or subscription removed, so state silently diverges | B2 | Poll for reconciliation, monitor subscriptions | 8, 22 | Delay until next poll |
+| T-20 | Valid webhook replayed with another tenant's shop header, which the body signature does not cover | B2, B3 | Deduplicate; per-tenant endpoint; confirm the resource exists in that tenant's store | 8 | Low once confirmed |
 
 **Review procedure:** update this table whenever a boundary, connector, tool or action type is added; a second reviewer challenges it at each program gate.
 

@@ -40,7 +40,7 @@ L and I: High, Medium, Low (judgement, not measurement).
 | R-11 | Regulatory duties unknown | M | H | OD-09 and legal advice before real data |
 | R-12 | Loss of source design documents held on one machine | M | M | Store approved copies in a controlled place (OD-07) |
 
-**Stop conditions currently triggered:** §18(1) no existing codebase (AI-01, `01` §0); §18(4) isolation not demonstrable (nothing exists); §18(14) no implementation is approved. Each blocks implementation claims, not this documentation.
+**Stop conditions:** all fifteen are assessed in `16` §1.
 
 ## 5. Assumptions
 

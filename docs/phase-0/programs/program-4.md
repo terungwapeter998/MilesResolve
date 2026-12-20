@@ -17,7 +17,8 @@ Status: PROPOSED. Not authorized.
 | Reliability and failure | Fail closed; unknown is a state; reconcile before retry |
 | Implementation | One action type (refund, development store) end to end before a second |
 | Verification | Bypass, tamper, concurrency, crash, duplicate, lost-response tests; TLA+ or property model of the attempt state machine |
-| Artifacts | Listed per phase |
+| Artifacts | policy, authorization, workflow, gateway and ledger architectures; per phase in [work-items.md](work-items.md) |
+| Unresolved decisions | ADR-005, 007; provider idempotency and read-back |
 | Exit gates | Program IV row and IG-3, `06` §4 |
 | Risks | External systems without idempotency or read-back |
 | Change control | Policy and action-contract changes are versioned and approved |
@@ -51,3 +52,5 @@ Status: PROPOSED. Not authorized.
 - **Depends:** 7, 18; runs alongside both. **Work:** WP19.1 hash chain and checkpoints; WP19.2 audit queries; WP19.3 correction records.
 - **Outputs:** ledger architecture, evidence model, audit specification, reconciliation framework.
 - **Accept when:** application roles cannot update or delete; tampering is detected; from a case ID an auditor reconstructs request → decision → approval → attempt → verification; a failed evidence write blocks dispatch.
+
+Work items with acceptance evidence for each phase: [work-items.md](work-items.md).

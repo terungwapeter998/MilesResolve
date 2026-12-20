@@ -17,7 +17,8 @@ Status: PROPOSED. Not authorized. This program never holds business authority.
 | Reliability and failure | Model or retrieval outage degrades to human handling |
 | Implementation | 12 → 14 → 9, 10, 11 → 13 |
 | Verification | Versioned datasets with thresholds, red team, containment tests |
-| Artifacts | Listed per phase |
+| Artifacts | identity, conversation, knowledge, gateway, agent and evaluation specifications; per phase in [work-items.md](work-items.md) |
+| Unresolved decisions | ADR-006; model provider; data for evaluation; customer verification method (T-06) |
 | Exit gates | Program III row and IG-2, `06` §4 |
 | Risks | No representative data before a pilot; provider cost and change |
 | Change control | Model, prompt or tool changes pass evaluation before promotion |
@@ -59,3 +60,5 @@ Thresholds are set and approved **before** the evaluation run they judge.
 - **Depends:** 4, 12. **Work:** WP14.1 harness and dataset governance; WP14.2 red-team suite; WP14.3 shadow mode.
 - **Outputs:** evaluation framework, red-team scenarios, benchmarks, release gates, monitoring strategy.
 - **Accept when:** a deliberately degraded prompt is blocked by the gate; replay cannot reach any write path; dataset provenance and consent are recorded.
+
+Work items with acceptance evidence for each phase: [work-items.md](work-items.md).

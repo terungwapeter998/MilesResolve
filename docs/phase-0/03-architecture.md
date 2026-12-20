@@ -16,7 +16,7 @@ worker process: same modules; consumes the outbox and runs workflows
 PostgreSQL: one schema per module, row-level security on every tenant table
 ```
 
-**The one critical boundary.** Only `execution-gateway` holds credential access for external writes, and it accepts only an *authorized action*: a record created by `policy-authz` that names tenant, actor, action, resource, parameter hash, policy version, limits, approval reference and expiry. The intelligence modules have no dependency path to the gateway. An architecture test enforces this.
+**The one critical boundary.** Only `execution-gateway` holds credential access for external writes, and it accepts only an *authorized action*: a record created by `policy-authz` that names tenant, actor, action, resource, parameter hash, policy version, limits, approval reference and expiry. The intelligence modules have no dependency path to the gateway. An architecture test enforces this. Write credentials are loaded only by the **worker process**, under its own database role; the API process has none. Each business intent (for example one refund of one order) owns one idempotency key, stored before first dispatch and reused on every retry, and only one intent per order and action type may be open until it reaches a terminal state.
 
 ## 2. Architecture planes
 
@@ -34,91 +34,7 @@ Between planes: typed application interfaces for synchronous queries, outbox eve
 
 ## 3. Twelve subsystems
 
-Common to every subsystem unless stated: tenant context is mandatory on every call; logs, metrics and traces carry tenant and correlation IDs; verification includes the tenant-isolation suite.
-
-### S1 Universal Interaction Gateway
-- **Mission/scope:** receive, authenticate, deduplicate and normalize interactions. **Excludes:** intent analysis, replies.
-- **Owns:** raw interaction, channel metadata. **Authority:** acceptance or rejection of input.
-- **In/out:** webhooks, email, API → `interaction.received`. **Depends:** tenancy, identity.
-- **Security:** signature and replay checks, size limits, rate limits. **Failure/recovery:** duplicate delivery deduplicated by provider message ID; poison messages to dead-letter; replay from stored raw input.
-- **Observe:** ingest lag, rejects, DLQ depth. **Verify:** contract, replay, duplicate tests.
-
-### S2 Customer Identity and Context
-- **Mission/scope:** resolve who the customer is and assemble authorized context. **Excludes:** end-user login (platform identity).
-- **Owns:** customer, identifier links, context snapshots with source and time. **Authority:** identity links.
-- **In/out:** interaction, connector reads → resolved or **ambiguous** identity. **Depends:** S1, S9.
-- **Security:** field-level minimization. **Failure:** ambiguity is preserved, never auto-merged; stale sources are labelled. Merges are reversible.
-- **Observe:** ambiguity rate, freshness. **Verify:** false-merge tests.
-
-### S3 Customer Intelligence / Customer Truth Layer
-- **Mission/scope:** derived signals: intent history, sentiment, repeat contact, later prediction. **Excludes:** facts of record and decisions.
-- **Owns:** derived signals only, each with provenance and confidence. **Authority:** none.
-- **In/out:** events → signals. **Depends:** S2, S5.
-- **Security:** purpose limitation. **Failure:** signals absent, processing continues. Rebuildable from events.
-- **Observe:** signal age. **Verify:** provenance present; predictions labelled as predictions.
-
-### S4 Knowledge Intelligence
-- **Mission/scope:** register, ingest, version, index and retrieve tenant knowledge. **Excludes:** granting permission of any kind.
-- **Owns:** documents, versions, chunks, embeddings. **Authority:** publication state.
-- **In/out:** sources → passages with citations. **Depends:** S5, S12.
-- **Security:** tenant and document ACL applied **before** ranking; content treated as data; poisoning checks. **Failure:** no grounding means say so or escalate. Re-index from source; deletion removes chunks.
-- **Observe:** freshness, empty-result rate. **Verify:** retrieval evaluation, cross-tenant retrieval tests.
-
-### S5 AI Model Gateway
-- **Mission/scope:** the only route to model providers. **Excludes:** business logic, tool execution.
-- **Owns:** model registry, prompt versions, usage records. **Authority:** which model versions are allowed.
-- **In/out:** structured request → schema-validated output or typed failure. **Depends:** providers, S12.
-- **Security:** redaction, data-handling rules per provider, no business credentials. **Failure:** timeout, bounded fallback, budget cap; then human handling.
-- **Observe:** latency, cost, validation failures. **Verify:** fault and schema tests, evaluation gates.
-
-### S6 Decision Intelligence
-- **Mission/scope:** turn context into a structured **recommendation** and proposed action. **Excludes:** deciding or executing.
-- **Owns:** recommendations with inputs and model versions. **Authority:** none.
-- **In/out:** S2, S4, S5 → `recommendation.proposed`.
-- **Security:** bounded tools, read-only. **Failure:** invalid output is discarded and escalated.
-- **Observe:** acceptance and override rates. **Verify:** evaluation and red-team suites.
-
-### S7 Deterministic Policy and Authorization
-- **Mission/scope:** evaluate versioned rules, decide permit, deny or require approval, record approvals, issue authorized actions. **Excludes:** model calls.
-- **Owns:** policies, decisions, approvals, limits, stop switches. **Authority:** **sole** business authorization.
-- **In/out:** proposed action plus authoritative facts → decision. **Depends:** identity, S12 (never S5 or S6 code).
-- **Security:** separation of duties, parameter binding, expiry. **Failure:** fail closed. Re-evaluate at execution time.
-- **Observe:** decision mix, denials. **Verify:** property, conflict, tamper and bypass tests.
-
-### S8 Durable Workflow Orchestration
-- **Mission/scope:** drive long-running cases through explicit states with retries, timers and compensation. **Excludes:** making authorization decisions.
-- **Owns:** workflow instances and history. **Authority:** workflow state.
-- **In/out:** events, approvals → commands. **Depends:** S7, gateway.
-- **Security:** workers carry tenant context per task. **Failure:** resume from persisted state; stuck detection; versioned definitions.
-- **Observe:** age by state, retries. **Verify:** crash-at-every-step tests.
-
-### S9 Integration Fabric (with the execution gateway)
-- **Mission/scope:** connectors for reads; the execution gateway for writes; verification reads. **Excludes:** policy.
-- **Owns:** connector configuration, credential references, action attempts, external references. **Authority:** whether an attempt was made and what the provider returned.
-- **In/out:** authorized action → attempt and outcome (`acknowledged`, `verified`, `failed`, `unknown`).
-- **Security:** credentials in a secret manager, per-tenant, least scope, egress allow-list, webhook verification. **Failure:** circuit breaker, rate-limit backoff; unknown outcomes reconcile before retry.
-- **Observe:** error and unknown rates, health. **Verify:** connector certification suite.
-
-### S10 Execution Ledger and Evidence
-- **Mission/scope:** append-only evidence of decisions, approvals, attempts, verification, corrections. **Excludes:** being the source of current business state.
-- **Owns:** evidence records. **Authority:** history of what happened.
-- **In/out:** records from S7–S9 → audit queries. **Depends:** S12.
-- **Security:** insert-only database role, hash chain per tenant, personal data held by reference. **Failure:** if evidence cannot be written, the consequential action does not proceed. Restore with chain verification.
-- **Observe:** write failures, chain checks. **Verify:** tamper tests.
-
-### S11 Outcome Analytics
-- **Mission/scope:** metrics with defined denominators and lineage. **Excludes:** operational authority.
-- **Owns:** projections only. **In/out:** events → reports.
-- **Security:** tenant-scoped; no cross-tenant aggregates without approval. **Failure:** rebuildable from events.
-- **Observe:** projection lag. **Verify:** recomputation matches.
-
-### S12 Reliability and Governance Control Plane
-- **Mission/scope:** tenancy, configuration, entitlements, retention, observability, emergency controls. **Excludes:** business decisions.
-- **Owns:** tenants, configuration versions, entitlements, retention rules. **Authority:** tenant lifecycle.
-- **Security:** privileged access, dual control for high-impact changes. **Failure:** last known good configuration for reads; deny privileged changes.
-- **Observe:** admin actions. **Verify:** privilege and lifecycle tests.
-
-Platform identity and access (Phase 6) is a shared module used by S7 and S12.
+S1 Interaction Gateway, S2 Identity and Context, S3 Customer Intelligence, S4 Knowledge, S5 Model Gateway, S6 Decision Intelligence, S7 Policy and Authorization, S8 Workflow, S9 Integration Fabric and Execution Gateway, S10 Ledger and Evidence, S11 Analytics, S12 Control Plane. Full specifications: [14-subsystems.md](14-subsystems.md). Only S7 grants business authority.
 
 ## 4. Domain and bounded context map
 

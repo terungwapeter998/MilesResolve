@@ -78,6 +78,22 @@ The system must never:
 8. Change production policy automatically from AI output or operator corrections.
 9. Claim compliance, certification or readiness without the supporting assessment.
 
+**Verification of each prohibition:** 1 forged model command rejected (TC-19); 2 no-effect simulation (TC-26); 3 lost-response simulation (TC-25); 4 parameter-tamper test (TC-22); 5 forged-tenant suite (TC-05); 6 update and delete fail (TC-28); 7 tool and credential access tests (TC-18, TC-27); 8 no write path from AI or corrections to policy (P13-W11); 9 release review of claims against evidence (TC-44).
+
+### 3.6 Supported business responsibilities
+
+Receive and track customer issues; identify the customer; answer from approved knowledge; assess eligibility; obtain approval; execute authorized operations; verify and communicate outcomes; keep evidence and corrections; report effectiveness; let tenant administrators configure within platform rules.
+
+### 3.7 Requirements the constitution imposes
+
+| Topic | Requirements |
+|-------|--------------|
+| Tenant isolation | SR-05, SR-15 |
+| Execution and authorization | SR-07, SR-21 to SR-27 |
+| Reliability and recovery | SR-24, SR-25, SR-37, SR-38 |
+| Evidence and audit | SR-28, SR-43 |
+| Privacy and retention | SR-17, SR-36, SR-41 |
+
 ## 4. Engineering laws and invariants
 
 Status of enforcement for every row: **NOT_IMPLEMENTED**.
@@ -145,3 +161,24 @@ Directive step 7 (governed expansion) is the promotion rule between levels: eval
 **First vertical slice (PROPOSED, OD-08):** (a) order-status inquiry, read-only, L1–L2; then (b) refund request with human approval, L3, against a Shopify **development store** only. Part (a) exercises identity, tenancy, ingestion and retrieval at low risk; part (b) exercises policy, approval, execution, verification and evidence.
 
 **Excluded unless separately approved:** autonomous high-value refunds; unrestricted financial or account changes; unbounded AI tools; agent marketplaces; foundation-model training; helpdesk replacement; unverified autonomous legal or safety decisions; broad multi-industry expansion; voice infrastructure.
+
+## 8. System quality attributes
+
+| ID | Attribute | Scenario | Target |
+|----|-----------|----------|--------|
+| QA-1 | Security | Forged tenant ID on any path | Always refused |
+| QA-2 | Integrity | Duplicate or concurrent request | One effect |
+| QA-3 | Recoverability | Worker killed mid-action | Correct state after restart, no duplicate |
+| QA-4 | Auditability | Auditor asks why a refund happened | Full chain from case ID |
+| QA-5 | Availability | Model provider down | Humans can keep working; figure UNKNOWN |
+| QA-6 | Performance | Peak interaction load | Latency and throughput UNKNOWN until volumes |
+| QA-7 | Modifiability | Add a connector | No change to policy or case modules |
+| QA-8 | Usability and accessibility | Agent approves an action | Sees exact parameters; WCAG 2.2 AA |
+
+## 9. Operational environments
+
+Local development, CI, staging and production, separated, with no production data or credentials outside production. Users work in a browser; customers reach the system through email, web chat, API and helpdesk channels. Provider sandboxes and development stores are used for integration testing.
+
+## 10. Stakeholder needs
+
+SN-1 to SN-8 are listed in `13-traceability.md`.

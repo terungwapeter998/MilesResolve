@@ -17,7 +17,8 @@ Status: PROPOSED. Not authorized.
 | Reliability and failure | Connector outage visible and contained; queues bounded |
 | Implementation | Thin vertical slice first (read-only, then approved refund), then widen |
 | Verification | End-to-end, accessibility, usability, connector certification, metric recomputation |
-| Artifacts | Listed per phase |
+| Artifacts | support, UX, integration, configuration, omnichannel and analytics specifications; per phase in [work-items.md](work-items.md) |
+| Unresolved decisions | Helpdesk choice; per-field authority for case status; first channels |
 | Exit gates | Program V row and IG-4, `06` §4 |
 | Risks | Breadth before proof; dependence on third-party platforms |
 | Change control | `11` §2 |
@@ -57,3 +58,5 @@ Status: PROPOSED. Not authorized.
 - **Depends:** 19, 20. **Work:** WP25.1 metric registry; WP25.2 projections; WP25.3 baseline measurement.
 - **Outputs:** analytics architecture, metric definitions, lineage model, validation framework.
 - **Accept when:** each metric has numerator, denominator, source and window; recomputation from events matches; no AI-impact claim lacks a baseline or comparison.
+
+Work items with acceptance evidence for each phase: [work-items.md](work-items.md).

@@ -18,7 +18,7 @@ None.
 All twelve subsystems, all 15 approved capability areas, all engineering infrastructure.
 
 ## 6. Critical risks and assumptions
-R-01 capacity, R-02 documents over software, R-03 no independent review, R-04 external idempotency, R-07 evidence versus erasure (`11` §4–5).
+R-01 capacity, R-02 documents over software, R-03 no independent review, R-04 external idempotency, R-07 evidence versus erasure (`11` §4–5). Stop conditions triggered or open: `16` §1.
 
 ## 7. Mission and constitution
 `02`. Core rule: AI proposes; deterministic authority decides; verification, not acknowledgement, establishes outcomes.
@@ -27,19 +27,19 @@ R-01 capacity, R-02 documents over software, R-03 no independent review, R-04 ex
 Modular monolith; seven logical planes; only the execution gateway holds write credentials and accepts only policy-issued authorized actions (`03`). PROPOSED.
 
 ## 9. Twelve subsystems
-`03` §3. Only S7 grants business authority; S3 and S6 have none.
+`14-subsystems.md`. Only S7 grants business authority; S3 and S6 have none.
 
 ## 10–12. Roadmap, 30 phases, dependencies
-`06` and `programs/`. Nine cross-phase dependencies hidden by program order, the most important being that the Phase 18 gateway needs connector foundations listed under Phase 22.
+`06` and `programs/` (313 work items in `programs/work-items.md`). Nine cross-phase dependencies hidden by program order, the most important being that the Phase 18 gateway needs connector foundations listed under Phase 22.
 
 ## 13. Technology
-No ADR approved. Open: workflow engine, policy representation, evidence erasure, identity provider (`05`).
+No ADR approved; 15 ADRs and 15 trade studies in `05`. Open: workflow engine, policy representation, evidence erasure, identity provider (`05`).
 
 ## 14. Security, privacy, integrity
 `08`, `09`. Design-time only; jurisdictions unknown.
 
 ## 15. Verification
-`10`. No independent reviewer appointed.
+`10`. 33 critical requirements have individual records (`17`). No test exists. No independent reviewer appointed.
 
 ## 16. Deliverable inventory
 `README.md` in this folder.
@@ -82,4 +82,10 @@ PASS would require evidence and, where stated, owner approval. "DRAFTED" means c
 **Not ready to enter Program I yet.** It becomes ready when the owner has reviewed this baseline, decided OD-01 to OD-05 and approved it. OD-06, OD-09 and OD-10 can be settled during Program I but before real customer data or Program II exit.
 
 ## Limits of this assessment
-Written by one AI engineering agent, not by independent specialists; the roles in directive §1 were applied as review lenses, not separate reviewers. No tests of system behaviour were possible. External provider behaviour and current law were not researched.
+Written by one AI engineering agent, not by independent specialists; the roles in directive §1 were applied as review lenses, not separate reviewers. No tests of system behaviour were possible. A few provider and legal facts were checked from search results only (`05`); law needs counsel. Self-review findings and corrections: `18`.
+
+## Evidence class of the conclusions
+Sections 2–5: VERIFIED against the repository. Section 6: INFERRED. Sections 7–15: PROPOSED. Sections 17–19: the author's assessment, not an independent one.
+
+## What Phase 0 cannot complete without the owner
+Gate 0.11 approval; OD-01 to OD-11; an independent reviewer. These are not done and are not claimed.
