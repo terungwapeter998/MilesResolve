@@ -1,0 +1,13 @@
+# secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+
+# generated
+__pycache__/
+*.log
