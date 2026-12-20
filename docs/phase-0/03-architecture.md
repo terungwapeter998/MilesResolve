@@ -1,5 +1,7 @@
 # System Architecture
 
+> **Phase 2 note (2026-12-20, proposed, pending approval):** a revision is proposed in `docs/phase-2/04-system-architecture.md`.
+
 Deliverables 17–23. Status: **PROPOSED**. Nothing here is implemented.
 
 ## 1. Architecture description

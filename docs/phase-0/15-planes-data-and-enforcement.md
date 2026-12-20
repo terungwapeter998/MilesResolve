@@ -1,5 +1,7 @@
 # Plane Interfaces, Data Model Baseline and Enforcement of the Operating Principle
 
+> **Phase 2 note (2026-12-20, proposed, pending approval):** a revision is proposed in `docs/phase-2/05-planes.md` and `10-data.md`.
+
 Extends `03` for directive §4 and §9. Status: **PROPOSED**. Phase 7 refines the data model.
 
 ## 1. Interfaces between planes

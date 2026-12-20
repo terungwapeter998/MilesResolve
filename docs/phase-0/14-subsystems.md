@@ -1,5 +1,7 @@
 # Twelve-Subsystem Specifications
 
+> **Phase 2 note (2026-12-20, proposed, pending approval):** a revision is proposed in `docs/phase-2/06-subsystems.md`.
+
 Deliverable 19 and directive §10. Every subsystem has all thirteen required attributes. Status: **PROPOSED, NOT_IMPLEMENTED**. All calls carry tenant context; all telemetry carries tenant and correlation IDs. Contract IDs are in `03` §6; platform identity (Phase 6) is a shared module.
 
 ## S1 Universal Interaction Gateway
