@@ -30,7 +30,7 @@ Deliverable 49.
 
 ## Unresolved decisions
 
-P2-DEC-01 and P2-DEC-05 are done ([record](24-approval-record.md)). The rest are open.
+P2-DEC-01 and P2-DEC-05 are done ([record](24-approval-record.md)). The rest are open, except that reviewers are designated and P2-RISK-03 is accepted until the pilot ([25-risk-acceptance.md](25-risk-acceptance.md)).
 
 | ID | Decision | When |
 |---|---|---|

@@ -14,7 +14,7 @@
 | Related decisions | See 17-adrs.md |
 | Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
-Deliverable 50; directive §28. **Approved by the Project Owner** ([record](24-approval-record.md)). Independent review has not been performed. Nothing described is implemented, verified in operation or certified. Existing implementation: none. Verified behaviour: none. Approved architecture: this folder. Deferred: workflow engine, policy representation, identity provider. Rejected: microservices now, reliability as a bounded context. Unknown: provider capabilities, load, jurisdictions.
+Deliverable 50; directive §28. **Approved by the Project Owner** ([record](24-approval-record.md)). Independent review has not been performed; the owner and team will do it ([review record](../reviews/independent-review.md)). Nothing described is implemented, verified in operation or certified. Existing implementation: none. Verified behaviour: none. Approved architecture: this folder. Deferred: workflow engine, policy representation, identity provider. Rejected: microservices now, reliability as a bounded context. Unknown: provider capabilities, load, jurisdictions.
 
 ## 1. Executive architectural determination
 
