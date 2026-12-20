@@ -43,6 +43,8 @@
 
 ## ADR-030 Tenant context integrity (PROPOSED)
 
+**Superseded in detail by 44 (signed, fail-closed token verified in the database; APPROVED as baseline 2026-12-20, see 46).** The options table below is kept as the original record.
+
 **Problem:** any code able to run SQL as the application role can choose a tenant (SEC-F07).
 
 | Option | Effect | Cost |

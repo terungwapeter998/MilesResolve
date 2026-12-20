@@ -133,6 +133,10 @@ ADR-030 (adopt signed context or accept); second trusted person before pilot; re
 
 PASS 4, CONDITIONAL PASS 7, NOT VERIFIED 5, FAIL 2. A passing test suite did not produce a PASS.
 
+## Addendum, 2026-12-20: owner decisions (46)
+
+ADR-030 approved as baseline (44); key custody standard, NDPA 2023 baseline and default retention periods recorded. **Disposition remains C and no gate result changes:** nothing is implemented, E-1 to E-6 have not run, legal review, the second administrator, the independent reviewer and branch protection are open. Re-verification of the isolation suite and scans is in 41.
+
 ## 26. Recommendation for Phase 4
 
 Do not start implementation. Phase 4 documentation can proceed if the owner accepts that no capability is secure. Before any code: independent review, ADR-030, repository protection, CI run once, jurisdiction statement.
