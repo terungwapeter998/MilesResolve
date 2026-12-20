@@ -1,11 +1,17 @@
 {
   "name": "@milesresolve/tenant-context",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "ADR-030 signed tenant context: mint tokens and carry them transaction-locally. No dependencies.",
   "scripts": {
     "test": "node --test \"test/*.test.ts\""
   },
-  "engines": { "node": ">=24" }
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "src",
+    "sql"
+  ]
 }

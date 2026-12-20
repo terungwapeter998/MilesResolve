@@ -9,7 +9,8 @@
     "test:unit": "node --test \"libs/tenant-context/test/*.test.ts\"",
     "test:arch": "node --test \"tools/architecture/test/*.test.mjs\"",
     "check:arch": "node tools/architecture/check-deps.mjs",
-    "verify": "npm run typecheck && npm run test:unit && npm run test:arch && npm run check:arch"
+    "verify": "npm run typecheck && npm run test:unit && npm run test:arch && npm run check:arch",
+    "verify:py": "python tools/ci/check_workflows.py && python tools/migrations/check_migrations.py"
   },
   "engines": {
     "node": ">=24"

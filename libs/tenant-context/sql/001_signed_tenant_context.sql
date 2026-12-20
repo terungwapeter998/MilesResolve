@@ -1,3 +1,10 @@
+-- migration: 001_signed_tenant_context
+-- domain: tenant-context
+-- purpose: verify a signed tenant token inside PostgreSQL; app.current_tenant() stops reading app.tenant_id
+-- compatibility: contract
+-- recovery: forward-only: older application versions that set app.tenant_id lose all row access (fail closed); roll forward the application, do not restore the old function
+-- tenant-impact: high
+-- security-review: ADR-030 approved baseline 2026-12-20; independent review pending (Gate 18)
 -- ADR-030 (docs/security/phase-3/44): the database verifies a signed tenant token on every policy check.
 -- Applied on top of the reference schema by security/tests/rls/run_signed_context_tests.py, as a superuser.
 -- Existing policies keep the predicate tenant_id = app.current_tenant(); only that function changes.
