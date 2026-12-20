@@ -1,8 +1,10 @@
 # Twelve-Subsystem Specifications
 
-> **Phase 2 note (2026-12-20, proposed, pending approval):** a revision is proposed in `docs/phase-2/06-subsystems.md`.
+> **Phase 2 note (2026-12-20, Phase 2 approved):** corrected where noted; the fuller approved revision is in `docs/phase-2/06-subsystems.md`.
 
 Deliverable 19 and directive §10. Every subsystem has all thirteen required attributes. Status: **PROPOSED, NOT_IMPLEMENTED**. All calls carry tenant context; all telemetry carries tenant and correlation IDs. Contract IDs are in `03` §6; platform identity (Phase 6) is a shared module.
+
+Case management is a thirteenth logical module (`case`, context BC-05): see `docs/phase-2/06-subsystems.md`.
 
 ## S1 Universal Interaction Gateway
 
@@ -51,7 +53,7 @@ Deliverable 19 and directive §10. Every subsystem has all thirteen required att
 | Authority ownership | None |
 | Inputs and outputs | In: events. Out: signals |
 | API and event contracts | signal query API; event signal.updated |
-| Dependencies | S2, S5 |
+| Dependencies | S2 for storage; computed outside the customer module so policy never depends on model code |
 | Security boundaries | Purpose limitation; tenant scope |
 | Failure modes | Missing, stale or biased signal |
 | Recovery behavior | Continue without signals; rebuild from events |

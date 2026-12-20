@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D21 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,7 +12,7 @@
 | Last modified | 2026-12-20 |
 | Related requirements | MRS requirements in this document |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied; 1.2 (2026-12-20): AMD-002 |
 
 Deliverable 21 and directive §11. 55 requirements. **No numeric performance target is set**: there are no workload assumptions.
 
@@ -50,7 +50,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-16, SN-7)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.1 Integrity
-- **Owner:** Interaction
+- **Owner:** Interaction (BC-03)
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Forged and replayed messages are refused
@@ -64,7 +64,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-08, SN-4)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.1 Authentication assurance
-- **Owner:** Identity
+- **Owner:** Identity (BC-02)
 - **Dependencies:** MRS-SEC-002
 - **Verification method:** Test
 - **Acceptance criteria:** Privileged sign-in without a second factor fails
@@ -78,7 +78,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-08, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.1 Authorization correctness
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** All matrix cases pass in CI
@@ -120,7 +120,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-16, SN-7)
 - **Priority:** High
 - **Category:** Non-functional: 11.1 Secure integration
-- **Owner:** Execution gateway
+- **Owner:** Execution gateway (BC-11)
 - **Dependencies:** MRS-INT-002
 - **Verification method:** Test
 - **Acceptance criteria:** Internal and unlisted addresses are blocked
@@ -148,7 +148,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Stakeholder (OBJ-11, SN-6)
 - **Priority:** High
 - **Category:** Non-functional: 11.1 Auditability
-- **Owner:** Evidence authority
+- **Owner:** Evidence authority (BC-13)
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Each such action has a record
@@ -162,7 +162,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-15, SN-7)
 - **Priority:** High
 - **Category:** Non-functional: 11.1 Abuse resistance
-- **Owner:** Platform control
+- **Owner:** Platform control (BC-01)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Excess is refused while others are unaffected
@@ -204,7 +204,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-15, SN-7)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.2 Failure detection
-- **Owner:** Workflow authority
+- **Owner:** Workflow authority (BC-10)
 - **Dependencies:** MRS-EXE-001
 - **Verification method:** Test
 - **Acceptance criteria:** Each stuck state is flagged
@@ -232,7 +232,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-09, SN-7)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.2 Retry safety
-- **Owner:** Workflow authority
+- **Owner:** Workflow authority (BC-10)
 - **Dependencies:** MRS-EXE-002
 - **Verification method:** Test
 - **Acceptance criteria:** Retry limits hold under fault
@@ -260,7 +260,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-09, SN-7)
 - **Priority:** High
 - **Category:** Non-functional: 11.2 Workflow recoverability
-- **Owner:** Workflow authority
+- **Owner:** Workflow authority (BC-10)
 - **Dependencies:** MRS-EXE-001
 - **Verification method:** Test
 - **Acceptance criteria:** In-flight instances complete after deployment
@@ -372,7 +372,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-18, SN-8)
 - **Priority:** Medium
 - **Category:** Non-functional: 11.3 Reporting query performance
-- **Owner:** Analytics
+- **Owner:** Analytics (BC-14)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Load test shows no breach of transaction targets
@@ -414,7 +414,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Stakeholder (OBJ-17, SN-8)
 - **Priority:** Medium
 - **Category:** Non-functional: 11.5 Code ownership
-- **Owner:** Governance
+- **Owner:** Governance (BC-15)
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** No unowned path
@@ -456,7 +456,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-17, SN-5)
 - **Priority:** High
 - **Category:** Non-functional: 11.5 Configuration governance
-- **Owner:** Platform control
+- **Owner:** Platform control (BC-01)
 - **Dependencies:** MRS-GOV-002
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Rollback restores prior behaviour
@@ -484,7 +484,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-17, SN-6)
 - **Priority:** Medium
 - **Category:** Non-functional: 11.5 Documentation quality
-- **Owner:** Governance
+- **Owner:** Governance (BC-15)
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Release review finds no false claim
@@ -652,7 +652,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Regulation (applicability unconfirmed) (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.8 Data minimization
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Field inventory maps each field to a purpose
@@ -666,7 +666,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Regulation (applicability unconfirmed) (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.8 Purpose limitation
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** MRS-GOV-020
 - **Verification method:** Inspection
 - **Acceptance criteria:** Each use has a recorded basis
@@ -680,7 +680,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.8 Access control
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** Privileged reads appear in the record
@@ -694,7 +694,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Regulation (applicability unconfirmed) (OBJ-17, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.8 Data retention
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Approved schedule covers every class
@@ -708,7 +708,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Regulation (applicability unconfirmed) (OBJ-17, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.8 Deletion
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** MRS-EVD-002
 - **Verification method:** Test
 - **Acceptance criteria:** Erased data is unrecoverable from live stores; ledger still verifies
@@ -722,7 +722,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Regulation (applicability unconfirmed) (OBJ-17, SN-2)
 - **Priority:** High
 - **Category:** Non-functional: 11.8 Consent
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Withdrawn consent blocks the use
@@ -736,7 +736,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Operational (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: 11.8 Sensitive-data handling
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Seeded card numbers never persist
@@ -750,7 +750,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Regulation (applicability unconfirmed) (OBJ-17, SN-5)
 - **Priority:** High
 - **Category:** Non-functional: 11.8 Data residency
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** MRS-TEN-002
 - **Verification method:** Inspection
 - **Acceptance criteria:** Processing map matches configuration
@@ -764,7 +764,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** Regulation (applicability unconfirmed) (OBJ-17, SN-6)
 - **Priority:** High
 - **Category:** Non-functional: 11.8 Auditability
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Each request has outcome and date
@@ -792,7 +792,7 @@ For each dimension in MRS-SYS-010 record the driver (for example interactions pe
 - **Source:** AMD-001 (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Non-functional: AMD-001
-- **Owner:** Evidence authority
+- **Owner:** Evidence authority (BC-13)
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** Destroying a subject key leaves the chain verifiable and the data unreadable

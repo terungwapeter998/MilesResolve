@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-D07R |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | All MRS |
 | Related decisions | See 17-adrs.md |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Directive §5. One architectural requirement per approved system requirement (110). Domain and subsystem assignments are proposed.
 

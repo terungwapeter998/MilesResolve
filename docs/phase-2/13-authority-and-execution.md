@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-D37 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 16-traceability.md |
 | Related decisions | ADR-023, ADR-024, ADR-025 |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverable 37; directive §13. AI proposes, deterministic authority evaluates, authorization permits, execution performs, verification establishes, evidence records, governance controls.
 

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D26 |
-| Version | 1.0 |
+| Version | 1.2 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,7 +12,7 @@
 | Last modified | 2026-12-20 |
 | Related requirements | Listed per scenario |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.2 (2026-12-20): AMD-002 |
 
 Deliverable 26; directive §9. Behaviour is **specified, not implemented**. Numbering follows the directive.
 
@@ -555,3 +555,168 @@ Deliverable 26; directive §9. Behaviour is **specified, not implemented**. Numb
 
 - **Requirements established:** MRS-EXE-004, MRS-MIS-001, MRS-UX-001
 - **Architecture responsibilities:** Verifier, case, communication
+
+# Added by AMD-002
+
+## SC-21 — Concurrent refunds and self-approval
+
+1. **Scenario identifier:** SC-21
+2. **Mission objective:** OBJ-08
+3. **Actor:** Two agents, approver
+4. **Preconditions:** Cumulative limit and approval rule published
+5. **Trigger:** Two refunds for one customer are requested together; one requester tries to approve
+6. **Input data:** Orders, prior refunds, limits
+7. **Tenant boundary:** One tenant; every read and write scoped to it
+8. **Identity requirements:** Authenticated staff, multi-factor to approve
+9. **Processing sequence:** Evaluate each; reserve limit atomically with authorization; refuse the excess and the self-approval; dispatch the permitted one
+10. **Intelligence responsibilities:** None required
+11. **Policy evaluation:** Cumulative limit counts reserved, completed and provider-observed amounts
+12. **Authorization requirements:** Authorization holds a limit reservation
+13. **Human approval requirement:** A person other than the requester
+14. **Execution behavior:** At most the permitted total is dispatched
+15. **External dependencies:** Payment or commerce provider
+16. **Verification evidence:** Read-back of each dispatched refund
+17. **Final state:** One authorized, the other refused or queued
+18. **Failure paths:** Lock contention; reservation left by an unknown outcome
+19. **Recovery behavior:** Reservation stays until outcome is known
+20. **Audit evidence:** Decisions, reservations, refused approval
+21. **Acceptance criteria:** Total never exceeds the limit; self-approval always refused
+
+- **Requirements established:** MRS-DEC-008, MRS-DEC-009
+- **Architecture responsibilities:** decision
+
+## SC-22 — Exceptional platform access
+
+1. **Scenario identifier:** SC-22
+2. **Mission objective:** OBJ-12
+3. **Actor:** Platform operator, second approver
+4. **Preconditions:** A support problem needs tenant data
+5. **Trigger:** Operator requests access
+6. **Input data:** Reason, scope, duration
+7. **Tenant boundary:** Grant names one tenant
+8. **Identity requirements:** Named staff with multi-factor
+9. **Processing sequence:** Request; second person approves; grant; tenant informed; access; expiry
+10. **Intelligence responsibilities:** None
+11. **Policy evaluation:** Duration capped at eight hours
+12. **Authorization requirements:** Live grant checked on every access
+13. **Human approval requirement:** Second person
+14. **Execution behavior:** Read within scope; no business approvals
+15. **External dependencies:** Identity provider
+16. **Verification evidence:** Grant and access records
+17. **Final state:** Grant expired
+18. **Failure paths:** Second approver unavailable; use after expiry
+19. **Recovery behavior:** Deny; request again
+20. **Audit evidence:** Request, approval, each access
+21. **Acceptance criteria:** No access without a live grant
+
+- **Requirements established:** MRS-SEC-020
+- **Architecture responsibilities:** access, governance
+
+## SC-23 — Backup recovery and missed events
+
+1. **Scenario identifier:** SC-23
+2. **Mission objective:** OBJ-15
+3. **Actor:** Operations, workflow worker
+4. **Preconditions:** Protected backups exist
+5. **Trigger:** Data is lost or a provider event never arrived
+6. **Input data:** Backups, provider records
+7. **Tenant boundary:** All tenants restored with isolation intact
+8. **Identity requirements:** Operations identity cannot delete backups
+9. **Processing sequence:** Restore; verify ledger chain; compare provider records; reconcile before resuming
+10. **Intelligence responsibilities:** None
+11. **Policy evaluation:** Unchanged
+12. **Authorization requirements:** No new authority from recovery
+13. **Human approval requirement:** Decision to resume
+14. **Execution behavior:** Dispatch stays stopped until reconciliation finishes
+15. **External dependencies:** Providers, backup storage
+16. **Verification evidence:** Chain verification and provider comparison
+17. **Final state:** Resumed, with differences handled by people
+18. **Failure paths:** Backup unusable; provider history too short
+19. **Recovery behavior:** Earlier backup; manual reconciliation
+20. **Audit evidence:** Drill or incident record
+21. **Acceptance criteria:** A production identity cannot delete a backup; a suppressed event is found; no effect repeats
+
+- **Requirements established:** MRS-REL-018, MRS-EXE-005
+- **Architecture responsibilities:** evidence, execution
+
+## SC-24 — Closing a case against its contract
+
+1. **Scenario identifier:** SC-24
+2. **Mission objective:** OBJ-14
+3. **Actor:** Agent, verifier
+4. **Preconditions:** Case has a versioned resolution contract
+5. **Trigger:** Someone or something asks to resolve the case
+6. **Input data:** Contract, evidence
+7. **Tenant boundary:** One tenant; every read and write scoped to it
+8. **Identity requirements:** Authenticated actor
+9. **Processing sequence:** Load contract version; check each criterion against evidence; resolve or name the blocker
+10. **Intelligence responsibilities:** May summarize; cannot satisfy a criterion
+11. **Policy evaluation:** Contract criteria are deterministic
+12. **Authorization requirements:** Permission to close
+13. **Human approval requirement:** Only where the contract names it
+14. **Execution behavior:** State change only
+15. **External dependencies:** None beyond the evidence sources
+16. **Verification evidence:** Evidence listed by the contract
+17. **Final state:** Resolved, or open with the blocker named
+18. **Failure paths:** Evidence never arrives; contract changed mid-case
+19. **Recovery behavior:** Case keeps its version; escalate
+20. **Audit evidence:** Contract version, evidence, actor
+21. **Acceptance criteria:** No case resolves without its contract met
+
+- **Requirements established:** MRS-MIS-004, MRS-MIS-001
+- **Architecture responsibilities:** case
+
+## SC-25 — Erasure under legal hold
+
+1. **Scenario identifier:** SC-25
+2. **Mission objective:** OBJ-17
+3. **Actor:** Privacy staff, data subject
+4. **Preconditions:** Subject keys exist; holds can be recorded
+5. **Trigger:** Erasure request
+6. **Input data:** Subject identity, holds
+7. **Tenant boundary:** One tenant; every read and write scoped to it
+8. **Identity requirements:** Requester identity verified
+9. **Processing sequence:** Check holds; if none destroy subject key and delete outside data; confirm per context; verify chain
+10. **Intelligence responsibilities:** None
+11. **Policy evaluation:** Retention and hold rules
+12. **Authorization requirements:** Privacy permission
+13. **Human approval requirement:** Yes
+14. **Execution behavior:** Coordinated deletion
+15. **External dependencies:** Key service
+16. **Verification evidence:** Per-context confirmations and chain verification
+17. **Final state:** Erased, or suspended by hold with reason
+18. **Failure paths:** Partial deletion; key service down
+19. **Recovery behavior:** Resume until every context confirms
+20. **Audit evidence:** Request, holds, outcome, dates
+21. **Acceptance criteria:** Held records survive; erased data is unreadable and the chain verifies
+
+- **Requirements established:** MRS-GOV-029, MRS-GOV-030
+- **Architecture responsibilities:** governance, evidence
+
+## SC-26 — Offboarding and usage metering
+
+1. **Scenario identifier:** SC-26
+2. **Mission objective:** OBJ-17, OBJ-18
+3. **Actor:** Tenant owner, platform operator
+4. **Preconditions:** Tenant deprovisioning agreed
+5. **Trigger:** Offboarding starts
+6. **Input data:** Tenant data, usage events
+7. **Tenant boundary:** Only the leaving tenant
+8. **Identity requirements:** Owner and operator with multi-factor
+9. **Processing sequence:** Stop intake and dispatch; reconcile open intents; final usage count; export; delete on schedule
+10. **Intelligence responsibilities:** None
+11. **Policy evaluation:** Retention schedule and holds
+12. **Authorization requirements:** Dual approval
+13. **Human approval requirement:** Yes
+14. **Execution behavior:** No new effects after stop
+15. **External dependencies:** Object storage
+16. **Verification evidence:** Export manifest and deletion record
+17. **Final state:** Deleted, or retained under hold
+18. **Failure paths:** Unknown outcomes open; replayed usage events
+19. **Recovery behavior:** Keep tenant until reconciled; dedup by event ID
+20. **Audit evidence:** Export, deletion, final usage
+21. **Acceptance criteria:** Export complete; deletion evidenced; replay changes no total
+
+- **Requirements established:** MRS-TEN-011, MRS-SYS-013
+- **Architecture responsibilities:** tenancy
+

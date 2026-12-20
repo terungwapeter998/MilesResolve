@@ -1,6 +1,6 @@
 # System Architecture
 
-> **Phase 2 note (2026-12-20, proposed, pending approval):** a revision is proposed in `docs/phase-2/04-system-architecture.md`.
+> **Phase 2 note (2026-12-20, Phase 2 approved):** corrected where noted; the fuller approved revision is in `docs/phase-2/04-system-architecture.md`.
 
 Deliverables 17–23. Status: **PROPOSED**. Nothing here is implemented.
 
@@ -18,7 +18,7 @@ worker process: same modules; consumes the outbox and runs workflows
 PostgreSQL: one schema per module, row-level security on every tenant table
 ```
 
-**The one critical boundary.** Only `execution-gateway` holds credential access for external writes, and it accepts only an *authorized action*: a record created by `policy-authz` that names tenant, actor, action, resource, parameter hash, policy version, limits, approval reference and expiry. The intelligence modules have no dependency path to the gateway. An architecture test enforces this. Write credentials are loaded only by the **worker process**, under its own database role; the API process has none. Each business intent (for example one refund of one order) owns one idempotency key, stored before first dispatch and reused on every retry, and only one intent per order and action type may be open until it reaches a terminal state.
+**The one critical boundary.** `dispatching` is committed before the provider call, so a crash never looks like "not sent". Only `execution-gateway` holds credential access for external writes, and it accepts only an *authorized action*: a record created by `policy-authz` that names tenant, actor, action, resource, parameter hash, policy version, limits, approval reference and expiry. The intelligence modules have no dependency path to the gateway. An architecture test enforces this. Write credentials are loaded only by the **worker process**, under its own database role; the API process has none. Reads may use separate read-only credentials in the API process where the provider can separate them. Each business intent (for example one refund of one order) owns one idempotency key, stored before first dispatch and reused on every retry, and only one intent per order and action type may be open until it reaches a terminal state.
 
 ## 2. Architecture planes
 
@@ -71,11 +71,11 @@ S1 Interaction Gateway, S2 Identity and Context, S3 Customer Intelligence, S4 Kn
 **Action attempt states**
 
 ```text
-authorized → dispatched → acknowledged → verified
-                 │             ├──────→ verification_failed
-                 │             └──────→ unknown
-                 ├→ rejected (no effect)
-                 └→ unknown → reconciling → verified | failed_no_effect | needs_human
+authorized → dispatching → acknowledged → verified
+                  │             ├──────→ verification_failed
+                  │             └──────→ unknown
+                  ├→ rejected (no effect)
+                  └→ unknown → reconciling → verified | failed_no_effect | needs_human
 ```
 
 `failed_no_effect` requires positive evidence of no effect. A timeout is `unknown`. A case is `resolved` only when its resolution contract's acceptance criteria are met.

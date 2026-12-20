@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-D06, D07 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 16-traceability.md |
 | Related decisions | See 17-adrs.md |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverables 6 and 7.
 
@@ -29,7 +29,7 @@ Findings F2-01 to F2-12 are in `02-repository-investigation.md`. Design gaps sti
 | G-05 | Policy representation and workflow engine undecided | High | Phases 15 and 17 |
 | G-06 | Jurisdictions unknown | High | Real customer data |
 | G-07 | Field-level contracts and schemas not designed | Expected | Each phase |
-| G-08 | The ten AMD-001 requirements have no operational scenario | Medium | Phase 3 |
+| G-08 | Closed by AMD-002 (scenarios SC-21 to SC-26) | Medium | Done |
 
 ## 2. Architectural drivers (7)
 

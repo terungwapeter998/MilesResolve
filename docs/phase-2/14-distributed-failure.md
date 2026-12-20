@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-D38, D39 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 16-traceability.md |
 | Related decisions | ADR-004, ADR-005, ADR-017 |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverables 38 and 39; directive §19. The monolith is still distributed: it has two or more processes, a database and external providers. A database transaction protects nothing at a provider. Per-dependency degraded behaviour is in `docs/phase-1/15-failure-and-degradation.md`. Recovery at every execution state is the last column of the state table in `13-authority-and-execution.md`.
 

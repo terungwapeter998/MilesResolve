@@ -3,18 +3,18 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-INDEX |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 16-traceability.md |
 | Related decisions | See 17-adrs.md |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
-**PROPOSED, not approved.** Start with [23-completion-report.md](23-completion-report.md). Directive: [00-owner-directive.md](00-owner-directive.md). Also: [architecture requirements register](03a-architecture-requirements.md).
+**APPROVED by the Project Owner** ([record](24-approval-record.md)). Independent review (gate 2.14) is outstanding. Start with [23-completion-report.md](23-completion-report.md). Directive: [00-owner-directive.md](00-owner-directive.md). Also: [architecture requirements register](03a-architecture-requirements.md).
 
 | # | Deliverable | Location |
 |---|---|---|

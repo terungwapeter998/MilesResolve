@@ -3,43 +3,43 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-D41 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 16-traceability.md |
 | Related decisions | All |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
-Deliverable 41; directive §21. **No ADR here is approved.** Numbers already used in Phase 0 keep their meaning; the records below are the Phase 2 versions. Statuses: PROPOSED, UNDER_REVIEW, APPROVED, REJECTED, DEFERRED, SUPERSEDED. Driver IDs are in `03-gaps-and-drivers.md`.
+Deliverable 41; directive §21. **The twenty records below are APPROVED** ([record](24-approval-record.md)); ADRs under "Other ADRs" keep their own state. Numbers already used in Phase 0 keep their meaning; the records below are the Phase 2 versions. Statuses: PROPOSED, UNDER_REVIEW, APPROVED, REJECTED, DEFERRED, SUPERSEDED. Driver IDs are in `03-gaps-and-drivers.md`.
 
 ## Register
 
 | ADR | Required topic | Status |
 |---|---|---|
-| ADR-001 | Overall architectural style | PROPOSED |
-| ADR-016 | Domain decomposition | PROPOSED |
-| ADR-017 | Process and deployment units | PROPOSED |
-| ADR-018 | Seven logical planes | PROPOSED |
-| ADR-019 | Subsystem and module boundaries | PROPOSED |
-| ADR-020 | Data ownership | PROPOSED |
-| ADR-021 | Communication patterns | PROPOSED |
-| ADR-004 | Event architecture | PROPOSED |
-| ADR-011 | API and contract strategy | PROPOSED |
-| ADR-003 | Tenant isolation | PROPOSED |
-| ADR-022 | AI architecture boundaries | PROPOSED |
-| ADR-023 | Decision and authorization boundaries | PROPOSED |
-| ADR-005 | Workflow orchestration | PROPOSED |
-| ADR-024 | Execution architecture | PROPOSED |
-| ADR-025 | Evidence architecture | PROPOSED |
-| ADR-026 | Integration architecture | PROPOSED |
-| ADR-027 | Deployment topology | PROPOSED |
-| ADR-028 | Security boundaries | PROPOSED |
-| ADR-012 | Observability architecture | PROPOSED |
-| ADR-029 | Architectural fitness enforcement | PROPOSED |
+| ADR-001 | Overall architectural style | APPROVED |
+| ADR-016 | Domain decomposition | APPROVED |
+| ADR-017 | Process and deployment units | APPROVED |
+| ADR-018 | Seven logical planes | APPROVED |
+| ADR-019 | Subsystem and module boundaries | APPROVED |
+| ADR-020 | Data ownership | APPROVED |
+| ADR-021 | Communication patterns | APPROVED |
+| ADR-004 | Event architecture | APPROVED |
+| ADR-011 | API and contract strategy | APPROVED |
+| ADR-003 | Tenant isolation | APPROVED |
+| ADR-022 | AI architecture boundaries | APPROVED |
+| ADR-023 | Decision and authorization boundaries | APPROVED |
+| ADR-005 | Workflow orchestration | APPROVED |
+| ADR-024 | Execution architecture | APPROVED |
+| ADR-025 | Evidence architecture | APPROVED |
+| ADR-026 | Integration architecture | APPROVED |
+| ADR-027 | Deployment topology | APPROVED |
+| ADR-028 | Security boundaries | APPROVED |
+| ADR-012 | Observability architecture | APPROVED |
+| ADR-029 | Architectural fitness enforcement | APPROVED |
 
 ## Other ADRs
 
@@ -59,7 +59,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-001 Overall architectural style
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Greenfield, no code, unknown load
 - **Problem:** How to structure the system
 - **Architectural drivers:** AD-02, AD-06, AD-15
@@ -81,7 +81,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-016 Domain decomposition
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** 22 candidate domains
 - **Problem:** Where boundaries lie
 - **Architectural drivers:** AD-05, AD-15
@@ -103,7 +103,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-017 Process and deployment units
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Writes are the riskiest operation
 - **Problem:** What runs where
 - **Architectural drivers:** AD-09, AD-11
@@ -125,7 +125,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-018 Seven logical planes
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Phase 0 planes
 - **Problem:** Are planes layers or groupings
 - **Architectural drivers:** AD-15
@@ -147,7 +147,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-019 Subsystem and module boundaries
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Twelve subsystems omit case management
 - **Problem:** How subsystems map to code
 - **Architectural drivers:** AD-15
@@ -169,7 +169,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-020 Data ownership
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** One database, many contexts
 - **Problem:** Who may write what
 - **Architectural drivers:** AD-05, AD-08
@@ -191,7 +191,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-021 Communication patterns
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Mixed synchronous and asynchronous needs
 - **Problem:** Which style when
 - **Architectural drivers:** AD-06, AD-11
@@ -213,7 +213,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-004 Event architecture
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** State changes must be announced
 - **Problem:** Avoid dual writes
 - **Architectural drivers:** AD-06
@@ -235,7 +235,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-011 API and contract strategy
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Web client and integrators
 - **Problem:** How contracts are defined
 - **Architectural drivers:** AD-15, AD-16
@@ -257,7 +257,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-003 Tenant isolation
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Multi-tenant transactional system
 - **Problem:** How tenants are separated
 - **Architectural drivers:** AD-01
@@ -279,7 +279,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-022 AI architecture boundaries
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Models are untrusted and persuasive
 - **Problem:** Keep AI from authority
 - **Architectural drivers:** AD-03, AD-10
@@ -301,7 +301,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-023 Decision and authorization boundaries
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Policy, approval and limits interact
 - **Problem:** One or two contexts
 - **Architectural drivers:** AD-02
@@ -323,7 +323,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-005 Workflow orchestration
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Waits of hours to days
 - **Problem:** What keeps process state
 - **Architectural drivers:** AD-06
@@ -345,7 +345,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-024 Execution architecture
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** External effects can be lost or repeated
 - **Problem:** How effects are made safe
 - **Architectural drivers:** AD-06, AD-07
@@ -367,7 +367,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-025 Evidence architecture
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Disputes and audits
 - **Problem:** How history is kept
 - **Architectural drivers:** AD-08, AD-10
@@ -389,7 +389,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-026 Integration architecture
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Several provider kinds
 - **Problem:** How external systems connect
 - **Architectural drivers:** AD-16
@@ -411,7 +411,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-027 Deployment topology
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Jurisdictions unknown
 - **Problem:** Where it runs
 - **Architectural drivers:** AD-11, AD-12
@@ -433,7 +433,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-028 Security boundaries
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Money and personal data
 - **Problem:** Where trust changes
 - **Architectural drivers:** AD-01, AD-09
@@ -455,7 +455,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-012 Observability architecture
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Operators must diagnose
 - **Problem:** How signals are produced
 - **Architectural drivers:** AD-17
@@ -477,7 +477,7 @@ Deliverable 41; directive §21. **No ADR here is approved.** Numbers already use
 
 ### ADR-029 Architectural fitness enforcement
 
-- **Status:** PROPOSED
+- **Status:** APPROVED
 - **Context:** Architecture drifts
 - **Problem:** How rules are kept
 - **Architectural drivers:** AD-15

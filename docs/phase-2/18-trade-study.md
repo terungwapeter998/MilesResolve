@@ -3,18 +3,18 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-D42 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 16-traceability.md |
 | Related decisions | ADR-001, ADR-017 |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
-Deliverable 42; directive §10. Scores run 1 (worst) to 5 (best). **They are engineering judgement by one author, not measurements**, because there is no code, load or team data. Confidence: moderate for transaction and operations criteria, low for scaling, latency and cost.
+Deliverable 42; directive §10. The resulting ADR-001 is approved. Scores run 1 (worst) to 5 (best). **They are engineering judgement by one author, not measurements**, because there is no code, load or team data. Confidence: moderate for transaction and operations criteria, low for scaling, latency and cost.
 
 ## Options
 

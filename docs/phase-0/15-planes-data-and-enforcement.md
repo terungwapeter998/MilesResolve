@@ -1,6 +1,6 @@
 # Plane Interfaces, Data Model Baseline and Enforcement of the Operating Principle
 
-> **Phase 2 note (2026-12-20, proposed, pending approval):** a revision is proposed in `docs/phase-2/05-planes.md` and `10-data.md`.
+> **Phase 2 note (2026-12-20, Phase 2 approved):** corrected where noted; the fuller approved revision is in `docs/phase-2/05-planes.md` and `10-data.md`.
 
 Extends `03` for directive §4 and §9. Status: **PROPOSED**. Phase 7 refines the data model.
 
@@ -33,7 +33,7 @@ Every entity has `tenant_id` (except Tenant itself), an ID, creation time and, i
 | Policy (versioned), Decision | input snapshot, rules fired, result |
 | Approval | approver, parameter hash, expiry, revoked_at |
 | AuthorizedAction | actor, action, resource, parameter hash, policy version, limits, approval, expiry |
-| RefundIntent (business intent) | order reference, amount minor units, currency, **idempotency key**, open flag |
+| BusinessIntent (every consequential action type) | resource reference, action type, amount minor units, currency, **idempotency key**, open flag |
 | ActionAttempt, Verification | state, external reference, evidence source, read_at |
 | Case, ResolutionContract | state, objective, required evidence, acceptance criteria |
 | WorkflowInstance, StopSwitch | definition version, state; scope |

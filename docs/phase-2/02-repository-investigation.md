@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Document ID | P2-D03, D04, D05 |
-| Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Version | 1.0 |
+| Status | APPROVED |
+| Approval status | Approved by the Project Owner ([record](24-approval-record.md)) |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
 | Last modified | 2026-12-20 |
 | Related requirements | See 16-traceability.md |
 | Related decisions | See 17-adrs.md |
-| Change history | 0.1 (2026-12-20): initial Phase 2 issue |
+| Change history | 0.1 (2026-12-20): initial Phase 2 issue; 1.0 (2026-12-20): owner approval recorded |
 
 Deliverables 3, 4, 5; directive §4.
 
@@ -153,6 +153,20 @@ Inspected on 2026-12-20 at commit c57414d: every tracked file. **OBSERVED:** 59 
 - **Severity:** Medium
 - **Confidence:** High
 - **Recommended action:** BusinessIntent for every action type
+
+### Status after approval (2026-12-20)
+
+| Finding | State |
+|---|---|
+| F2-01, F2-02 | Facts about the stage; closed only by building |
+| F2-03 | Corrected: README |
+| F2-04, F2-05, F2-07, F2-12 | Corrected in Phase 0 documents |
+| F2-06 | Resolved: case module |
+| F2-08, F2-09 | Corrected: AMD-002 |
+| F2-10 | Resolved for the twenty Phase 2 ADRs; ADR-002 and others open |
+| F2-11 | **Open:** independent review |
+
+The findings above describe the repository as it was at c57414d.
 
 ## 3. Existing architecture reconstruction (4)
 

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | P1-D20 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Status | APPROVED |
 | Approval status | Approved by the Project Owner ([record](19-approval-record.md)) |
 | Owner | Project Owner |
@@ -12,7 +12,7 @@
 | Last modified | 2026-12-20 |
 | Related requirements | MRS requirements in this document |
 | Related decisions | None |
-| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied |
+| Change history | 0.1 (2026-12-20): initial Phase 1 issue; 1.0 (2026-12-20): owner approval recorded; 1.1 (2026-12-20): AMD-001 applied; 1.2 (2026-12-20): AMD-002 |
 
 Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domains. All are **Approved**; none is implemented or verified.
 
@@ -60,7 +60,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-14, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Case
+- **Owner:** Case (BC-05)
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** No path sets resolved without all criteria met
@@ -74,7 +74,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-08, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Zero actions without a valid authorization record
@@ -88,7 +88,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-14, SN-1)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Case
+- **Owner:** Case (BC-05)
 - **Dependencies:** MRS-MIS-001
 - **Verification method:** Test
 - **Acceptance criteria:** Every unresolved case names its blocker
@@ -102,7 +102,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-12, SN-2)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** A supplied tenant ID never changes scope
@@ -116,7 +116,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-17, SN-8)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Platform control
+- **Owner:** Platform control (BC-01)
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Test
 - **Acceptance criteria:** Each state has tested allowed operations
@@ -130,7 +130,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-12, SN-8)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Platform control
+- **Owner:** Platform control (BC-01)
 - **Dependencies:** MRS-TEN-002
 - **Verification method:** Test
 - **Acceptance criteria:** No outbound effect after suspension; dispatched actions still reconciled
@@ -144,7 +144,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-11, SN-6)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Identity
+- **Owner:** Identity (BC-02)
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** No shared account or credential exists
@@ -158,7 +158,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Identity
+- **Owner:** Identity (BC-02)
 - **Dependencies:** MRS-SEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Unauthenticated calls to protected routes are refused
@@ -172,7 +172,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** MRS-SEC-002
 - **Verification method:** Test
 - **Acceptance criteria:** A route or job without a declared permission fails CI
@@ -186,7 +186,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-01, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Interaction
+- **Owner:** Interaction (BC-03)
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Test
 - **Acceptance criteria:** Crash after acknowledgement loses nothing
@@ -200,7 +200,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-03, SN-3)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Interaction
+- **Owner:** Interaction (BC-03)
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** History shows every message once with source and time
@@ -214,7 +214,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-02, SN-2)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Identity and context
+- **Owner:** Identity and context (BC-04)
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Test
 - **Acceptance criteria:** Zero false merges on the adversarial set
@@ -228,7 +228,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-02, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Deterministic policy
+- **Owner:** Deterministic policy (BC-09)
 - **Dependencies:** MRS-DAT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Under-verified requests cannot be authorized
@@ -242,7 +242,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-03, SN-3)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Identity and context
+- **Owner:** Identity and context (BC-04)
 - **Dependencies:** MRS-DAT-001
 - **Verification method:** Inspection
 - **Acceptance criteria:** Every displayed fact has source and time
@@ -256,7 +256,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-05, SN-5)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Knowledge governance
+- **Owner:** Knowledge governance (BC-06)
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Every document traces to a registered source
@@ -270,7 +270,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-05, SN-2)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Knowledge governance
+- **Owner:** Knowledge governance (BC-06)
 - **Dependencies:** MRS-GOV-001
 - **Verification method:** Test
 - **Acceptance criteria:** No foreign, withdrawn or expired passage returned
@@ -284,7 +284,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-16, SN-7)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** AI containment
+- **Owner:** AI containment (BC-07)
 - **Dependencies:** None
 - **Verification method:** Analysis
 - **Acceptance criteria:** No other module can reach a provider
@@ -298,7 +298,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-06, SN-7)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** AI containment
+- **Owner:** AI containment (BC-07)
 - **Dependencies:** MRS-AI-002
 - **Verification method:** Test
 - **Acceptance criteria:** Malformed output never reaches a consumer
@@ -312,7 +312,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-06, SN-3)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** AI intelligence
+- **Owner:** AI intelligence (BC-08)
 - **Dependencies:** MRS-AI-003
 - **Verification method:** Inspection
 - **Acceptance criteria:** Every proposal carries the three items
@@ -326,7 +326,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-07, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Deterministic policy
+- **Owner:** Deterministic policy (BC-09)
 - **Dependencies:** MRS-AI-003
 - **Verification method:** Test
 - **Acceptance criteria:** Forged model-originated commands are refused
@@ -340,7 +340,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-16, SN-2)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** AI containment
+- **Owner:** AI containment (BC-07)
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** Unregistered or widened calls are refused
@@ -354,7 +354,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-06, SN-8)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** AI intelligence
+- **Owner:** AI intelligence (BC-08)
 - **Dependencies:** MRS-AI-002
 - **Verification method:** Test
 - **Acceptance criteria:** A degraded change is blocked
@@ -368,7 +368,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-04, SN-1)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** AI intelligence
+- **Owner:** AI intelligence (BC-08)
 - **Dependencies:** MRS-AI-003
 - **Verification method:** Test
 - **Acceptance criteria:** Approved per-intent and per-language thresholds are met; unsupported languages reach a queue
@@ -382,7 +382,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-07, SN-6)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Deterministic policy
+- **Owner:** Deterministic policy (BC-09)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Replay reproduces every decision
@@ -396,7 +396,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-07, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Deterministic policy
+- **Owner:** Deterministic policy (BC-09)
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** A model-extracted value alone cannot satisfy a rule
@@ -410,7 +410,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-07, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Deterministic policy
+- **Owner:** Deterministic policy (BC-09)
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Conflicts and gaps never permit
@@ -424,7 +424,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-08, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** MRS-DEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Any changed field invalidates it
@@ -438,7 +438,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-08, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** MRS-DEC-004
 - **Verification method:** Test
 - **Acceptance criteria:** No dispatch without valid approval
@@ -452,7 +452,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-08, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** MRS-DEC-005
 - **Verification method:** Test
 - **Acceptance criteria:** Revoked, expired or changed-fact actions are not sent
@@ -466,7 +466,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-15, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** MRS-DEC-006
 - **Verification method:** Demonstration
 - **Acceptance criteria:** No new dispatch in scope after the stop is recorded
@@ -480,7 +480,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-09, SN-7)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Workflow authority
+- **Owner:** Workflow authority (BC-10)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Kill at any step recovers to a correct state
@@ -494,7 +494,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-16, SN-5)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Execution gateway
+- **Owner:** Execution gateway (BC-11)
 - **Dependencies:** MRS-TEN-001
 - **Verification method:** Inspection
 - **Acceptance criteria:** No direct provider call exists outside connectors
@@ -508,7 +508,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-09, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Execution gateway
+- **Owner:** Execution gateway (BC-11)
 - **Dependencies:** MRS-EXE-001
 - **Verification method:** Test
 - **Acceptance criteria:** Duplicate and re-approval tests give one effect
@@ -522,7 +522,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-01, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Interaction
+- **Owner:** Interaction (BC-03)
 - **Dependencies:** MRS-INT-001
 - **Verification method:** Test
 - **Acceptance criteria:** Redelivery creates no second case or action
@@ -536,7 +536,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-10, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Verification
+- **Owner:** Verification (BC-11)
 - **Dependencies:** MRS-EXE-002
 - **Verification method:** Test
 - **Acceptance criteria:** Lost responses always give unknown
@@ -550,7 +550,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-10, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Verification
+- **Owner:** Verification (BC-11)
 - **Dependencies:** MRS-EXE-003
 - **Verification method:** Test
 - **Acceptance criteria:** Accepted-but-not-applied stays unverified
@@ -564,7 +564,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-11, SN-6)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Evidence authority
+- **Owner:** Evidence authority (BC-13)
 - **Dependencies:** MRS-SEC-001
 - **Verification method:** Test
 - **Acceptance criteria:** Every action has the complete chain
@@ -578,7 +578,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-11, SN-6)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Evidence authority
+- **Owner:** Evidence authority (BC-13)
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Update and delete fail; tampering is detected
@@ -592,7 +592,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-11, SN-6)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Execution gateway
+- **Owner:** Execution gateway (BC-11)
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Store outage blocks dispatch
@@ -606,7 +606,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-11, SN-6)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Evidence authority
+- **Owner:** Evidence authority (BC-13)
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Reconstruction matches the recorded events
@@ -620,7 +620,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Mission (OBJ-10, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Verification
+- **Owner:** Verification (BC-11)
 - **Dependencies:** MRS-EXE-004
 - **Verification method:** Test
 - **Acceptance criteria:** No state yields a stronger claim than recorded
@@ -634,7 +634,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-13, SN-3)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Case
+- **Owner:** Case (BC-05)
 - **Dependencies:** MRS-MIS-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Every refusal or uncertainty produces a queued case with context
@@ -648,7 +648,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-18, SN-8)
 - **Priority:** Medium
 - **Category:** Functional
-- **Owner:** Analytics
+- **Owner:** Analytics (BC-14)
 - **Dependencies:** MRS-EVD-001
 - **Verification method:** Test
 - **Acceptance criteria:** Recomputation equals the report
@@ -662,7 +662,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Stakeholder (OBJ-17, SN-5)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Platform control
+- **Owner:** Platform control (BC-01)
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Test
 - **Acceptance criteria:** Attempts below a floor are refused
@@ -676,7 +676,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-17, SN-8)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Governance
+- **Owner:** Governance (BC-15)
 - **Dependencies:** None
 - **Verification method:** Inspection
 - **Acceptance criteria:** Each live version has both names
@@ -690,7 +690,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-16, SN-7)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Incident response
+- **Owner:** Incident response (BC-15)
 - **Dependencies:** MRS-SEC-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Each seeded event raises its alert
@@ -704,7 +704,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** Operational (OBJ-15, SN-7)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Workflow authority
+- **Owner:** Workflow authority (BC-10)
 - **Dependencies:** MRS-EXE-003
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Restore drill repeats no action
@@ -718,7 +718,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** AMD-001 (OBJ-08, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Concurrent requests never exceed a limit
@@ -732,7 +732,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** AMD-001 (OBJ-08, SN-4)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Authorization
+- **Owner:** Authorization (BC-09)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Self-approval is refused on every path
@@ -760,7 +760,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** AMD-001 (OBJ-10, SN-7)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Execution gateway
+- **Owner:** Execution gateway (BC-11)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** A suppressed webhook is detected within the set interval
@@ -774,7 +774,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** AMD-001 (OBJ-14, SN-1)
 - **Priority:** Critical
 - **Category:** Functional
-- **Owner:** Case
+- **Owner:** Case (BC-05)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** No case can be resolved without a contract version
@@ -788,7 +788,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** AMD-001 (OBJ-17, SN-6)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Privacy
+- **Owner:** Privacy (BC-15)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Held records survive scheduled and requested deletion
@@ -802,7 +802,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** AMD-001 (OBJ-17, SN-8)
 - **Priority:** High
 - **Category:** Functional
-- **Owner:** Platform control
+- **Owner:** Platform control (BC-01)
 - **Dependencies:** None
 - **Verification method:** Demonstration
 - **Acceptance criteria:** Export is complete; deletion is evidenced
@@ -816,7 +816,7 @@ Deliverable 20 and directive §10. 55 requirements covering all 30 minimum domai
 - **Source:** AMD-001 (OBJ-18, SN-8)
 - **Priority:** Medium
 - **Category:** Functional
-- **Owner:** Platform control
+- **Owner:** Platform control (BC-01)
 - **Dependencies:** None
 - **Verification method:** Test
 - **Acceptance criteria:** Replayed events do not change totals
