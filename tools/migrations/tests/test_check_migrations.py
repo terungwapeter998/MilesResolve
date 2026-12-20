@@ -81,6 +81,15 @@ class MigrationLint(unittest.TestCase):
         self.assertIn("MG-08", rules(GOOD + "DO $$ BEGIN EXECUTE 'DROP TABLE app.widget'; END $$;\n"))
         self.assertNotIn("MG-08", rules(GOOD + "GRANT EXECUTE ON FUNCTION app.f() TO mr_app;\n"))
 
+    def test_trigger_definitions_are_not_dynamic_sql(self):
+        for body in ("CREATE TRIGGER t BEFORE UPDATE ON app.widget FOR EACH ROW EXECUTE FUNCTION app.f();\n",
+                     "CREATE TRIGGER t BEFORE UPDATE ON app.widget FOR EACH ROW EXECUTE PROCEDURE app.f();\n"):
+            self.assertNotIn("MG-08", rules(GOOD + body))
+        for body in ("DO $$ BEGIN EXECUTE format('DROP TABLE %I', 'x'); END $$;\n",
+                     "DO $$ BEGIN EXECUTE 'SELECT 1'; END $$;\n",
+                     "DO $$ BEGIN EXECUTE FORMAT('SELECT 1'); END $$;\n"):
+            self.assertIn("MG-08", rules(GOOD + body))
+
     def test_harmless_function_bodies_stay_clean(self):
         self.assertEqual(check_file("001_create_widget.sql", GOOD + "CREATE FUNCTION app.f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;\n"), [])
 

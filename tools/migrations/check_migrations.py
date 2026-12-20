@@ -91,7 +91,7 @@ def check_file(name, sql):
             add("MG-04", f"index created without CONCURRENTLY and no 'index-lock-ack' reason: {s[:60]}")
         if re.search(r"ADD COLUMN\b", s) and re.search(r"\bNOT NULL\b", s) and " DEFAULT " not in s:
             add("MG-05", f"NOT NULL column added without a default: {s[:60]}")
-        if re.search(r"(?<!GRANT )(?<!REVOKE )\bEXECUTE\b(?! ON\b)", s) and not meta.get("dynamic-sql-reviewed"):
+        if re.search(r"(?<!GRANT )(?<!REVOKE )\bEXECUTE\b(?! (?:ON|FUNCTION|PROCEDURE)\b)", s) and not meta.get("dynamic-sql-reviewed"):
             add("MG-08", f"dynamic SQL (EXECUTE) cannot be analysed; needs 'dynamic-sql-reviewed: <ref>': {s[:60]}")
         t = re.search(r"\bCREATE TABLE (IF NOT EXISTS )?APP\.(\w+)", s)
         if t and "TENANT_ID" not in s:
