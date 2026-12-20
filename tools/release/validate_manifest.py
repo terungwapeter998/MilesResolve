@@ -5,13 +5,14 @@ truthfully by the build today: provenance and signature fields say 'none' until 
 signature exists, and a production release is refused unless both do.
 
 RM-01 structure or unknown field   RM-02 commit or digest not full hex   RM-03 version, tag, id or classification
-RM-04 artifacts missing or duplicated   RM-05 provenance or signature status dishonest   RM-06 approvals
+RM-04 artifacts missing or duplicated   RM-05 provenance or signature status dishonest   RM-06 approvals (distinct, for this commit, exception unexpired)
 RM-07 production requirements   RM-08 file digest or size does not match (verify_files)
 """
 import hashlib
 import json
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 CLASSES = {"standard", "patch", "security", "hotfix", "emergency", "database-only", "infrastructure-only"}
@@ -34,7 +35,8 @@ HEX40, HEX64 = re.compile(r"^[0-9a-f]{40}$"), re.compile(r"^[0-9a-f]{64}$")
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
 
-def validate(m):
+def validate(m, today=None):
+    today = today or date.today().isoformat()
     found = []
 
     def add(code, msg):
@@ -93,13 +95,21 @@ def validate(m):
             add("RM-05", f"{section}.status is 'none' but a reference is present")
 
     exc = m.get("approvalException")
-    exception_ok = bool(exc and exc.get("reference") and exc.get("expires"))
-    if exc is not None and not exception_ok:
-        add("RM-06", "approvalException needs a reference and an expiry")
-    actors = {a.get("actor") for a in m["approvals"] if isinstance(a, dict) and a.get("actor")}
+    exception_ok = False
+    if exc is not None:
+        try:
+            alive = exc.get("expires") and date.fromisoformat(str(exc["expires"])).isoformat() >= today
+        except ValueError:
+            alive = False
+        exception_ok = bool(exc.get("reference") and alive)
+        if not exception_ok:
+            add("RM-06", "approvalException needs a reference and an expiry date that has not passed")
+    # an approval counts only for the commit it was given on; a later commit needs a new approval
+    actors = {a.get("actor") for a in m["approvals"]
+              if isinstance(a, dict) and a.get("actor") and a.get("commit") == src["commit"]}
     need = 2 if rel["classification"] in TWO_APPROVERS else 1
     if len(actors) < need and not exception_ok:
-        add("RM-06", f"{rel['classification']} releases need {need} distinct approver(s); found {len(actors)}")
+        add("RM-06", f"{rel['classification']} releases need {need} distinct approver(s) for commit {src['commit'][:7]}; found {len(actors)}")
 
     if rel["target"] == "production":
         if m["provenance"]["status"] != "attested" or m["signatures"]["status"] != "signed":

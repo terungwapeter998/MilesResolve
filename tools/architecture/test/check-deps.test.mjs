@@ -139,3 +139,15 @@ test("an unreadable or syntactically broken source file is reported, not skipped
   const r = run({ "modules/orders/a.ts": 'import { from "' }, MODS);
   assert.ok(r.violations.length >= 1 || r.parseErrors?.length >= 1);
 });
+
+test("a symlink inside a module could hide a boundary crossing, so it fails closed", async () => {
+  const { symlinkSync } = await import("node:fs");
+  const r = repo({ "modules/customers/internal/repo.ts": "export const q = 1;", "modules/orders/a.ts": "export {};" }, MODS);
+  try {
+    // Fails (does not skip) where a link cannot be made, so a platform cannot silently drop this check.
+    symlinkSync(join(r.root, "modules/customers/internal"), join(r.root, "modules/orders/link"),
+      process.platform === "win32" ? "junction" : "dir");
+    const out = checkDependencies({ repoRoot: r.root, config: r.config });
+    assert.deepEqual(rules(out), ["FF-00"]);
+  } finally { r.done(); }
+});

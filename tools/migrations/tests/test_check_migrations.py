@@ -75,6 +75,15 @@ class MigrationLint(unittest.TestCase):
         ok = GOOD.replace("tenant-impact: low", "tenant-impact: high\n-- security-review: ADR-030")
         self.assertEqual(check_file("001_create_widget.sql", ok + "SET row_security = off;\n"), [])
 
+    def test_destructive_statements_inside_do_blocks_and_function_bodies_are_seen(self):
+        self.assertIn("MG-03", rules(GOOD + "DO $$ BEGIN DROP TABLE app.widget; END $$;\n"))
+        self.assertIn("MG-03", rules(GOOD + "CREATE FUNCTION app.f() RETURNS void LANGUAGE plpgsql AS $body$ BEGIN TRUNCATE app.widget; END $body$;\n"))
+        self.assertIn("MG-08", rules(GOOD + "DO $$ BEGIN EXECUTE 'DROP TABLE app.widget'; END $$;\n"))
+        self.assertNotIn("MG-08", rules(GOOD + "GRANT EXECUTE ON FUNCTION app.f() TO mr_app;\n"))
+
+    def test_harmless_function_bodies_stay_clean(self):
+        self.assertEqual(check_file("001_create_widget.sql", GOOD + "CREATE FUNCTION app.f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;\n"), [])
+
     def test_nobypassrls_is_not_a_weakening(self):
         self.assertNotIn("MG-07", rules(GOOD + "CREATE ROLE r NOLOGIN NOBYPASSRLS;\n"))
 

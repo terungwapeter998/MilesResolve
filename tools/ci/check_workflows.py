@@ -5,7 +5,7 @@ closed (WF-00) when the structure is not what it expects. Rules:
 WF-00 unreadable structure   WF-01 action not pinned to a full commit SHA   WF-02 no or too broad top-level permissions
 WF-03 job without explicit permissions   WF-04 job without timeout-minutes   WF-05 pull_request_target
 WF-06 untrusted context interpolated into a run script   WF-07 checkout persists credentials
-WF-08 secrets used in a workflow that runs on pull requests
+WF-08 secrets used in a workflow that runs on pull requests   WF-09 continue-on-error (lets a failed gate pass)
 """
 import re
 import sys
@@ -36,6 +36,10 @@ def _strip(line):
     return "".join(out).rstrip()
 
 
+def _unquoted(line):
+    return re.sub(r"\"[^\"]*\"|'[^']*'", "''", line)
+
+
 def _indent(line):
     return len(line) - len(line.lstrip(" "))
 
@@ -53,6 +57,13 @@ def check_text(text, name):
     if "jobs" not in top or ("on" not in top and "true" not in top) or any("{" in l.split(":", 1)[-1] and _indent(l) <= 2 and l.split(":")[0].strip() in ("jobs", "on") for _, l in lines):
         add("WF-00", 1, "structure not recognised (needs block-style top-level 'on' and 'jobs'); failing closed")
         return found
+
+    for n, l in lines:
+        u = _unquoted(l)
+        if (re.search(r"(^|[\s:,\[{])&[A-Za-z0-9_-]+", u) or re.search(r"(^|[\s:,\[{-])\*[A-Za-z0-9_-]+", u)
+                or "<<:" in u or re.search(r"[\[{][^#]*\b(uses|run):", u) or re.search(r"\b(steps|jobs):\s*[\[{]", u)):
+            add("WF-00", n, "YAML anchors, aliases, merge keys or flow-style steps cannot be checked by this reader; failing closed")
+            return found
 
     # top-level permissions
     perm_line = next(((n, l) for n, l in lines if _indent(l) == 0 and l.startswith("permissions")), None)
@@ -117,6 +128,8 @@ def check_text(text, name):
                 j += 1
             if UNTRUSTED.search("\n".join(body)):
                 add("WF-06", n, "untrusted event data is interpolated into a shell script; pass it through env instead")
+        if re.match(r"continue-on-error:\s*(?!false\b)\S", s):
+            add("WF-09", n, "continue-on-error lets a failed step or job pass; remove it or make the step a non-gate by design in a separate job")
         if runs_on_prs and SECRET.search(l):
             add("WF-08", n, "secrets referenced in a workflow that runs on pull requests")
         i += 1

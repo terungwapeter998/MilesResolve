@@ -6,7 +6,7 @@ real database (security/tests/rls does that for the tenant-isolation checks).
 
 MG-01 header incomplete   MG-02 name, id or ordering   MG-03 destructive statement without contract + approval
 MG-04 index without CONCURRENTLY and no acknowledgement   MG-05 NOT NULL column added without default
-MG-06 table in the app schema without tenant_id   MG-07 isolation-weakening statement without high impact + review
+MG-06 table in the app schema without tenant_id   MG-07 isolation-weakening statement without high impact + review   MG-08 dynamic SQL (EXECUTE) without review
 """
 import re
 import sys
@@ -21,7 +21,7 @@ def _comments(sql):
 
 
 def _code(sql):
-    """Remove comments, string literals and dollar-quoted bodies so keywords inside them are not matched."""
+    """Remove comments and string literals so keywords inside them are not matched. Dollar-quoted bodies are kept: DO blocks and function bodies execute SQL."""
     out, i, n = [], 0, len(sql)
     while i < n:
         two = sql[i:i + 2]
@@ -45,10 +45,8 @@ def _code(sql):
         elif sql[i] == "$":
             m = re.match(r"\$[A-Za-z_]*\$", sql[i:])
             if m:
-                tag = m.group(0)
-                j = sql.find(tag, i + len(tag))
-                i = n if j < 0 else j + len(tag)
-                out.append("$$")
+                i += len(m.group(0))  # drop the quote tag only: the body is code that runs (DO, functions)
+                out.append(" ")
             else:
                 out.append(sql[i])
                 i += 1
@@ -85,15 +83,17 @@ def check_file(name, sql):
     contract_ok = meta.get("compatibility") == "contract" and bool(meta.get("destructive-approved"))
     high_ok = meta.get("tenant-impact") == "high" and bool(meta.get("security-review"))
     for s in up:
-        if (re.match(r"DROP (TABLE|SCHEMA|DATABASE)\b", s) or "DROP COLUMN" in s or s.startswith("TRUNCATE")
+        if (re.search(r"\bDROP (TABLE|SCHEMA|DATABASE)\b", s) or "DROP COLUMN" in s or re.search(r"\bTRUNCATE\b", s)
                 or re.search(r"ALTER COLUMN \S+ (SET DATA )?TYPE\b", s)
-                or (s.startswith("DELETE FROM") and " WHERE " not in s)) and not contract_ok:
+                or (re.search(r"\bDELETE FROM\b", s) and " WHERE " not in s)) and not contract_ok:
             add("MG-03", f"destructive statement needs 'compatibility: contract' and 'destructive-approved: <ref>': {s[:60]}")
-        if re.match(r"CREATE (UNIQUE )?INDEX (?!CONCURRENTLY)", s) and not meta.get("index-lock-ack"):
+        if re.search(r"\bCREATE (UNIQUE )?INDEX (?!CONCURRENTLY)", s) and not meta.get("index-lock-ack"):
             add("MG-04", f"index created without CONCURRENTLY and no 'index-lock-ack' reason: {s[:60]}")
         if re.search(r"ADD COLUMN\b", s) and re.search(r"\bNOT NULL\b", s) and " DEFAULT " not in s:
             add("MG-05", f"NOT NULL column added without a default: {s[:60]}")
-        t = re.match(r"CREATE TABLE (IF NOT EXISTS )?APP\.(\w+)", s)
+        if re.search(r"(?<!GRANT )(?<!REVOKE )\bEXECUTE\b(?! ON\b)", s) and not meta.get("dynamic-sql-reviewed"):
+            add("MG-08", f"dynamic SQL (EXECUTE) cannot be analysed; needs 'dynamic-sql-reviewed: <ref>': {s[:60]}")
+        t = re.search(r"\bCREATE TABLE (IF NOT EXISTS )?APP\.(\w+)", s)
         if t and "TENANT_ID" not in s:
             add("MG-06", f"table app.{t.group(2).lower()} has no tenant_id")
         weakens = (re.search(r"DISABLE ROW LEVEL SECURITY|NO FORCE ROW LEVEL SECURITY|SECURITY DEFINER", s)

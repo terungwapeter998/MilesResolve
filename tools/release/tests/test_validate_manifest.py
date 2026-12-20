@@ -20,13 +20,13 @@ GOOD = {
     "provenance": {"status": "none", "reference": ""},
     "signatures": {"status": "none", "reference": ""},
     "evidence": {"ciRun": "https://github.com/terungwapeter998/milesresolve/actions/runs/1", "testsPassed": True},
-    "approvals": [{"role": "owner", "actor": "alice", "at": "2026-12-20T20:30:00Z"}],
+    "approvals": [{"role": "owner", "actor": "alice", "at": "2026-12-20T20:30:00Z", "commit": COMMIT}],
     "migrations": ["001_signed_tenant_context"],
 }
 
 
 def codes(m):
-    return sorted({e[0] for e in validate(m)})
+    return sorted({e[0] for e in validate(m, today="2026-12-21")})
 
 
 def mod(**path):
@@ -58,7 +58,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(codes(mod(schemaVersion=2)), ["RM-01"])
 
     def test_commit_and_digests_must_be_full_hex(self):
-        self.assertEqual(codes(mod(source__commit="abc123")), ["RM-02"])
+        # a changed commit also makes the existing approval stale, so RM-06 is expected as well
+        self.assertEqual(codes(mod(source__commit="abc123")), ["RM-02", "RM-06"])
         self.assertEqual(codes(mod(artifacts__0__sha256="abc")), ["RM-02"])
         self.assertEqual(codes(mod(sbom__sha256="G" * 64)), ["RM-02"])
 
@@ -83,7 +84,7 @@ class Manifest(unittest.TestCase):
     def test_non_standard_releases_need_two_distinct_approvers(self):
         m = mod(release__classification="security")
         self.assertEqual(codes(m), ["RM-06"])
-        m["approvals"].append({"role": "security", "actor": "alice", "at": "2026-12-20T21:00:00Z"})
+        m["approvals"].append({"role": "security", "actor": "alice", "at": "2026-12-20T21:00:00Z", "commit": COMMIT})
         self.assertEqual(codes(m), ["RM-06"])
         m["approvals"][1]["actor"] = "bob"
         self.assertEqual(codes(m), [])
@@ -94,6 +95,20 @@ class Manifest(unittest.TestCase):
         self.assertEqual(codes(m), ["RM-06"])
         m["approvalException"] = {"reference": "EXC-001", "expires": "2027-01-15"}
         self.assertEqual(codes(m), [])
+
+    def test_an_expired_approval_exception_does_not_count(self):
+        m = mod(release__classification="hotfix")
+        m["approvalException"] = {"reference": "EXC-001", "expires": "2026-12-20"}
+        self.assertEqual(codes(m), ["RM-06"])
+        m["approvalException"]["expires"] = "not-a-date"
+        self.assertEqual(codes(m), ["RM-06"])
+
+    def test_an_approval_for_another_commit_is_stale_and_does_not_count(self):
+        m = mod(approvals__0__commit="d" * 40)
+        self.assertEqual(codes(m), ["RM-06"])
+        m2 = copy.deepcopy(GOOD)
+        del m2["approvals"][0]["commit"]
+        self.assertEqual(codes(m2), ["RM-06"])
 
     def test_production_requires_attested_provenance_signature_and_passing_tests(self):
         m = mod(release__target="production")

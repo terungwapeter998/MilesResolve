@@ -19,11 +19,12 @@ function validate(config) {
   }
 }
 
-function walk(dir, out = []) {
+function walk(dir, out = [], links = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules") continue;
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
+    if (entry.isSymbolicLink()) links.push(full); // never followed: a link can hide a boundary crossing
+    else if (entry.isDirectory()) walk(full, out, links);
     else if (SOURCE.test(entry.name)) out.push(full);
   }
   return out;
@@ -120,7 +121,10 @@ export function checkDependencies({ repoRoot, config }) {
     const dir = join(modulesRoot, name);
     if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
     const allow = new Set(config.modules[name].allow ?? []);
-    for (const file of walk(dir)) {
+    const links = [];
+    const files = walk(dir, [], links);
+    for (const link of links) add("FF-00", link, "symbolic link or junction inside a module is not allowed (it can hide a boundary crossing)");
+    for (const file of files) {
       filesChecked++;
       const { specs, opaque, syntax } = imports(file, readFileSync(file, "utf8"));
       for (const m of syntax) add("FF-00", file, `syntax error, file cannot be analysed: ${m}`);

@@ -80,6 +80,20 @@ class WorkflowLint(unittest.TestCase):
     def test_secrets_in_pull_request_workflow_are_rejected(self):
         self.assertIn("WF-08", rules(GOOD.replace("python3 --version", 'echo "${{ secrets.TOKEN }}"')))
 
+    def test_continue_on_error_is_rejected_so_a_failed_gate_cannot_pass(self):
+        bad = GOOD.replace("      - run: python3 --version", "      - run: python3 --version\n        continue-on-error: true")
+        self.assertIn("WF-09", rules(bad))
+        self.assertIn("WF-09", rules(GOOD.replace("    timeout-minutes: 10", "    timeout-minutes: 10\n    continue-on-error: true")))
+        self.assertNotIn("WF-09", rules(GOOD.replace("      - run: python3 --version", "      - run: python3 --version\n        continue-on-error: false")))
+
+    def test_flow_style_steps_cannot_hide_an_unpinned_action(self):
+        bad = GOOD.replace("    steps:\n", "    steps: [{uses: actions/checkout@v4}]\n    xsteps:\n")
+        self.assertIn("WF-00", rules(bad))
+
+    def test_yaml_anchors_and_merge_keys_fail_closed(self):
+        self.assertIn("WF-00", rules(GOOD.replace("name: ok", "name: &n ok")))
+        self.assertIn("WF-00", rules(GOOD.replace("name: ok", "base: &b {a: 1}\nname: ok\nmore:\n  <<: *b")))
+
     def test_unparseable_workflow_fails_closed(self):
         self.assertIn("WF-00", rules("a: [unclosed"))
 
