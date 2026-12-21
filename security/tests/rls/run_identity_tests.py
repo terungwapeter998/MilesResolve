@@ -5,12 +5,15 @@ Usage: python run_identity_tests.py     (needs PostgreSQL binaries and Node >= 2
 Loads the reference schema, migrations 001 and 002 (tenant-context) and identity migration 001, then attacks them as the
 real runtime roles. TEST cases must hold; HAZARD cases pass when a known weakness is reproduced.
 """
+import base64
 import hashlib
+import json
 import os
 import pathlib
 import subprocess
 import sys
 import threading
+import traceback
 import time
 import uuid
 
@@ -23,6 +26,8 @@ MIGRATION_ID = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY")
                             or HERE.parents[2] / "libs" / "identity" / "sql" / "001_identity_foundation.sql")
 MIGRATION_ID2 = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY_2")
                              or HERE.parents[2] / "libs" / "identity" / "sql" / "002_sessions_and_privileged_grants.sql")
+MIGRATION_ID3 = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY_3")
+                             or HERE.parents[2] / "libs" / "identity" / "sql" / "003_step_up_delegation_and_audit_gaps.sql")
 CATALOGUE_CHECKS = [n for n in CATALOGUE if n != "no security definer function"]
 ALL_PERMISSIONS = ["membership.change_status", "membership.invite", "membership.read", "role.assign", "role.revoke",
                    "security_event.read"]
@@ -63,16 +68,20 @@ def tests(db):
                   f"VALUES ('{tenant}', '{m}', '{role}', '{m}')")
         return m
 
-    def tok(tenant, who=None, **kw):
-        return mint(tenant, sub=who, **kw)
+    def tok(tenant, who=None, mfa=True, **kw):
+        # Actors are level-2 sessions unless a test says otherwise; a token with no principal cannot carry mfa.
+        return mint(tenant, sub=who, mfa=bool(who) and mfa, **kw)
 
-    def decide(tenant, who, permission):
-        ok, out, err = q(with_token(tok(tenant, who), f"SELECT app.decide('{permission}')"), "mr_app")
+    def decide(tenant, who, permission, mfa=True):
+        ok, out, err = q(with_token(tok(tenant, who, mfa), f"SELECT app.decide('{permission}')"), "mr_app")
         assert ok, err
         return out[0]
 
     def as_a(who, sql, user="mr_app"):
         return q(with_token(tok(A, who), sql), user)
+
+    def as_plain(who, sql, user="mr_app"):
+        return q(with_token(tok(A, who, mfa=False), sql), user)
 
     def events(tenant, who):
         return run(with_token(tok(tenant, who), "SELECT event_type FROM app.security_event ORDER BY id"), "mr_app")
@@ -674,13 +683,23 @@ def tests(db):
 
     # ---- privileged grants (migration 002) ------------------------------------------------------------------------------
     OP, APPROVER, OTHER_OP = principal(), principal(), principal()
+
+    def ensure_role(who, role):
+        idn(f"INSERT INTO identity.platform_role (principal_id, role) SELECT '{who}', '{role}' WHERE NOT EXISTS "
+            f"(SELECT 1 FROM identity.platform_role WHERE principal_id = '{who}' AND role = '{role}' AND revoked_at IS NULL)")
+
+    ensure_role(OP, "operator")
+    ensure_role(OTHER_OP, "operator")
+    ensure_role(APPROVER, "grant_approver")
     WHY = "customer escalation 4821, investigating failed sync"
 
     def request(kind="standard", who=None, tenant=None, perms="'membership.read'", expires="NULL", reason=WHY):
+        ensure_role(who or OP, "operator")
         return idn(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason, expires_at) "
                    f"VALUES ('{kind}', '{who or OP}', '{tenant or A}', ARRAY[{perms}], '{reason}', {expires}) RETURNING id")[0]
 
     def approve(gid, by=None, expires="now() + interval '1 hour'"):
+        ensure_role(by or APPROVER, "grant_approver")
         return idn(f"UPDATE identity.privileged_grant SET approver = '{by or APPROVER}', expires_at = {expires} WHERE id = '{gid}' RETURNING id")
 
     def op_decision(permission, who=None, tenant=None):
@@ -701,6 +720,7 @@ def tests(db):
 
     def grant_approval_rules():
         gid = request()
+        ensure_role(OP, "grant_approver")  # so the self-approval attempt reaches the table constraint, not the role check
         refused(f"UPDATE identity.privileged_grant SET approver = '{OP}', expires_at = now() + interval '1 hour' WHERE id = '{gid}'",
                 "violates check constraint", "mr_identity")
         refused(f"UPDATE identity.privileged_grant SET approver = '{APPROVER}', expires_at = now() + interval '9 hours' WHERE id = '{gid}'",
@@ -758,6 +778,7 @@ def tests(db):
 
     def break_glass_rules():
         who = principal()
+        ensure_role(who, "operator")
         refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason, expires_at) VALUES "
                 f"('break_glass', '{who}', '{A}', ARRAY['membership.read'], '{WHY}', now() + interval '61 minutes')", "violates check constraint", "mr_identity")
         refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason) VALUES "
@@ -807,6 +828,308 @@ def tests(db):
     yield "TEST", "the runtime role sees only the caller's own grants for the current tenant, cannot change them and cannot read the reason", \
         grants_are_private
 
+    # ---- step-up authentication (migration 003) -----------------------------------------------------------------------------
+    def stepup_flags():
+        sees("SELECT code FROM identity.permission WHERE requires_mfa ORDER BY 1",
+             ["membership.change_status", "role.assign", "role.revoke"], "postgres")
+
+    yield "TEST", "exactly the role-changing and status-changing permissions need a level-2 session", stepup_flags
+
+    def stepup_decisions():
+        assert decide(A, ADM, "role.assign") == "ALLOW"
+        assert decide(A, ADM, "role.assign", mfa=False) == "REQUIRE_STEP_UP"
+        assert decide(A, ADM, "membership.invite", mfa=False) == "ALLOW", "permissions without the flag do not need level 2"
+        assert decide(A, MEM, "role.assign", mfa=False) == "DENY", "not holding the permission is a denial, not a step-up"
+        assert decide(A, MEM, "role.assign") == "DENY"
+
+    yield "TEST", "a held sensitive permission is allowed with level 2 and answers step-up without it; a missing one is a plain denial", \
+        stepup_decisions
+
+    def stepup_actions():
+        who = principal()
+        m = member(A, who, status="invited")
+        ok, _, err = as_plain(ADM, f"UPDATE app.membership SET status = 'active' WHERE id = '{m}'")
+        assert not ok and "step-up required: membership.change_status" in err, err
+        ok, out, err = as_a(ADM, f"UPDATE app.membership SET status = 'active' WHERE id = '{m}' RETURNING status")
+        assert ok and out == ["active"], err
+        ins = f"INSERT INTO app.role_assignment (tenant_id, membership_id, role) VALUES ('{A}', '{m}', 'member')"
+        ok, _, err = as_plain(ADM, ins)
+        assert not ok and "step-up required: role.assign" in err, err
+        assert as_a(ADM, ins)[0]
+        rev = f"UPDATE app.role_assignment SET state = 'revoked' WHERE membership_id = '{m}'"
+        ok, _, err = as_plain(ADM, rev)
+        assert not ok and "step-up required: role.revoke" in err, err
+        assert as_a(ADM, rev)[0]
+        ok, out, err = as_plain(MGR, f"INSERT INTO app.membership (tenant_id, principal_id) VALUES ('{A}', '{principal()}') RETURNING status")
+        assert ok and out == ["invited"], err
+
+    yield "TEST", "role and status changes are refused with a step-up message on a level-1 token and succeed on a level-2 token", stepup_actions
+
+    def stepup_unforgeable():
+        good = tok(A, ADM, mfa=False)
+        head, sig = good.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(head + "=" * (-len(head) % 4)))
+        claims["mfa"] = True
+        forged = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode() + "." + sig
+        refused(with_token(forged, "SELECT app.decide('role.assign')"), "rejected")
+        now = int(time.time())
+        for bad in ("true", 1, False, "yes"):
+            signed = craft({"tid": A, "sub": ADM, "mfa": bad, "kid": "k1", "iat": now, "exp": now + 30, "aud": "mr-db"})
+            assert decide_token(signed, "role.assign") == "REQUIRE_STEP_UP", f"mfa={bad!r} must not count"
+
+    def decide_token(token, permission):
+        ok, out, err = q(with_token(token, f"SELECT app.decide('{permission}')"), "mr_app")
+        assert ok, err
+        return out[0]
+
+    yield "TEST", "the level-2 claim cannot be added to a token, and only the boolean true counts even in a correctly signed token", stepup_unforgeable
+
+    def stepup_operator():
+        who = principal()
+        request(kind="break_glass", who=who, perms="'membership.read'", expires="now() + interval '10 minutes'")
+        assert decide(A, who, "membership.read") == "ALLOW"
+        assert decide(A, who, "membership.read", mfa=False) == "REQUIRE_STEP_UP", "operator access always needs level 2"
+
+    yield "TEST", "using a privileged grant needs a level-2 session even for a permission that is not flagged", stepup_operator
+
+    # ---- platform roles (migration 003) -------------------------------------------------------------------------------------
+    def platform_roles():
+        svc, dead, h = principal("service"), principal(), principal()
+        idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{dead}'")
+        for who in (svc, dead):
+            refused(f"INSERT INTO identity.platform_role (principal_id, role) VALUES ('{who}', 'operator')", "only an active human", "mr_identity")
+        refused(f"INSERT INTO identity.platform_role (principal_id, role) VALUES ('{h}', 'root')", "violates check constraint", "mr_identity")
+        ensure_role(h, "operator")
+        refused(f"INSERT INTO identity.platform_role (principal_id, role) VALUES ('{h}', 'operator')", "duplicate key", "mr_identity")
+        refused(f"DELETE FROM identity.platform_role WHERE principal_id = '{h}'", "permission denied", "mr_identity")
+        refused(f"DELETE FROM identity.platform_role WHERE principal_id = '{h}'", "rows are never deleted", "postgres")
+        refused(f"UPDATE identity.platform_role SET role = 'grant_approver' WHERE principal_id = '{h}'", "permission denied", "mr_identity")
+        stranger = principal()
+        refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason) VALUES "
+                f"('standard', '{stranger}', '{A}', ARRAY['membership.read'], '{WHY}')", "requester is not an operator", "mr_identity")
+        gid = request()
+        refused(f"UPDATE identity.privileged_grant SET approver = '{stranger}', expires_at = now() + interval '1 hour' WHERE id = '{gid}'",
+                "does not hold the grant_approver role", "mr_identity")
+        sees(with_token(tok(A, h), "SELECT count(*) FROM identity.platform_role"), ["1"])
+        sees(with_token(tok(A, stranger), "SELECT count(*) FROM identity.platform_role"), ["0"])
+        refused("SELECT * FROM identity.platform_role", "permission denied", "mr_platform")
+
+    yield "TEST", "only active humans hold platform roles; operators and approvers are required for requesting and approving; roles are never deleted", \
+        platform_roles
+
+    def operator_role_revoked():
+        who = principal()
+        request(kind="break_glass", who=who, perms="'membership.read'", expires="now() + interval '30 minutes'")
+        assert decide(A, who, "membership.read") == "ALLOW"
+        idn(f"UPDATE identity.platform_role SET revoked_at = now() WHERE principal_id = '{who}' AND role = 'operator' AND revoked_at IS NULL")
+        assert decide(A, who, "membership.read") == "INVALID_PRINCIPAL", "revoking the operator role must cut an approved grant at once"
+        refused(f"UPDATE identity.platform_role SET revoked_at = now() WHERE principal_id = '{who}' AND role = 'operator'", "revoked is final", "mr_identity")
+        refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason, expires_at) VALUES "
+                f"('break_glass', '{who}', '{A}', ARRAY['membership.read'], '{WHY}', now() + interval '10 minutes')", "requester is not an operator", "mr_identity")
+
+    yield "TEST", "revoking the operator role stops an already approved grant on the next statement", operator_role_revoked
+
+    # ---- delegations (migration 003) ----------------------------------------------------------------------------------------
+    INIT = principal()
+    m_init = member(A, INIT, role="membership_manager")
+    AG = principal("service")
+    m_ag = member(A, AG)
+
+    def delegation_sql(init_m, agent_m, perms, expires="now() + interval '30 minutes'", tenant=A):
+        return (f"INSERT INTO app.delegation (tenant_id, initiator_membership, agent_membership, permissions, expires_at) "
+                f"VALUES ('{tenant}', '{init_m}', '{agent_m}', ARRAY[{perms}], {expires}) RETURNING id")
+
+    def delegation_basics():
+        ok, out, err = as_a(INIT, delegation_sql(m_init, m_ag, "'membership.invite', 'membership.read'"))
+        assert ok, err
+        assert decide(A, AG, "membership.invite", mfa=False) == "ALLOW"
+        assert decide(A, AG, "membership.read", mfa=False) == "ALLOW"
+        assert decide(A, AG, "security_event.read", mfa=False) == "DENY", "outside the delegated scope"
+        assert decide(A, AG, "role.assign") == "DENY", "a sensitive permission is never delegable, whatever the token claims"
+        assert decide(A, AG, "membership.change_status") == "DENY"
+        new = principal()
+        ok, out, err = as_plain(AG, f"INSERT INTO app.membership (tenant_id, principal_id) VALUES ('{A}', '{new}') RETURNING id")
+        assert ok, err
+        sees(with_token(tok(A, ADM), f"SELECT actor_principal || '|' || on_behalf_of::text FROM app.security_event "
+                                      f"WHERE event_type = 'membership.invited' AND subject_membership = '{out[0]}'"), [f"{AG}|{{{INIT}}}"])
+        sees(with_token(tok(A, ADM), "SELECT count(*) FROM app.security_event WHERE event_type = 'delegation.created'"), ["1"])
+        ok, out, err = as_a(ADM, "SELECT on_behalf_of IS NULL FROM app.security_event WHERE event_type = 'membership.invited' AND actor_principal = "
+                                 f"'{ADM}' LIMIT 1")
+        assert ok and out in ([], ["t"]), "a direct action names nobody as principal"
+
+    yield "TEST", "a delegated agent acts inside its scope only, without level 2, and the event names both the agent and who it acted for", \
+        delegation_basics
+
+    def delegation_creation_limits():
+        svc2 = principal("service")
+        m_svc_susp = member(A, svc2, status="suspended")
+        for who, init_m, agent_m, perms, needle in (
+            (MEM, m_mem, m_ag, "'membership.invite'", "delegation exceeds the initiator"),
+            (ADM, m_adm, m_ag, "'role.assign'", "permission cannot be delegated"),
+            (ADM, m_adm, m_ag, "'role.*'", "permission cannot be delegated"),
+            (INIT, m_init, m_mem, "'membership.read'", "agent must be an active service member"),
+            (INIT, m_init, m_svc_susp, "'membership.read'", "agent must be an active service member"),
+            (INIT, m_adm, m_ag, "'membership.read'", "a delegation must come from the caller"),
+            (INIT, m_init, m_ag, "'membership.read', 'membership.read'", "duplicate permission"),
+        ):
+            ok, _, err = as_a(who, delegation_sql(init_m, agent_m, perms))
+            assert not ok and needle in err, f"{needle}: {err}"
+        ok, _, err = as_a(INIT, delegation_sql(m_init, m_ag, "'membership.read'", expires="now() + interval '2 hours'"))
+        assert not ok and "violates check constraint" in err, err
+        ok, _, err = q(with_token(mint(A), delegation_sql(m_init, m_ag, "'membership.read'")), "mr_app")
+        assert not ok and "a delegation must come from the caller" in err, err
+        ok, _, err = as_a(INIT, delegation_sql(m_init, m_init, "'membership.read'"))
+        assert not ok, "self delegation"
+        ok, _, err = as_a(INIT, delegation_sql(m_init, m_ag, "'membership.read'", tenant=B))
+        assert not ok and "row-level security" in err or "wrong tenant" in err, err
+        AG2 = principal("service")
+        m_ag2 = member(A, AG2)
+        ok, _, err = as_plain(AG, delegation_sql(m_ag, m_ag2, "'membership.read'"))
+        assert not ok and "delegation exceeds the initiator" in err, f"an agent must not delegate onward: {err}"
+        refused("SELECT * FROM app.delegation", "permission denied", "mr_identity")
+
+    yield "TEST", "a delegation must come from the caller, to an active service member, for delegable permissions the caller holds, for at most an hour", \
+        delegation_creation_limits
+
+    def delegation_dynamics():
+        init2 = principal()
+        m_i2 = member(A, init2, role="membership_manager")
+        ag2 = principal("service")
+        m_a2 = member(A, ag2)
+        ok, out, err = as_a(init2, delegation_sql(m_i2, m_a2, "'membership.invite'"))
+        assert ok, err
+        did = out[0]
+        can = lambda: decide(A, ag2, "membership.invite", mfa=False)
+        assert can() == "ALLOW"
+        admin(f"UPDATE app.role_assignment SET state = 'revoked' WHERE membership_id = '{m_i2}'")
+        assert can() == "DENY", "the initiator lost the permission, so the agent has lost it"
+        admin(f"INSERT INTO app.role_assignment (tenant_id, membership_id, role, granted_by) VALUES ('{A}', '{m_i2}', 'membership_manager', '{m_i2}')")
+        assert can() == "ALLOW"
+        admin(f"UPDATE app.membership SET status = 'suspended' WHERE id = '{m_i2}'")
+        assert can() == "DENY", "a suspended initiator cannot back an agent"
+        admin(f"UPDATE app.membership SET status = 'active' WHERE id = '{m_i2}'")
+        idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{init2}'")
+        assert can() == "DENY", "a disabled initiator cannot back an agent"
+        idn(f"UPDATE identity.principal SET state = 'active' WHERE id = '{init2}'")
+        assert can() == "ALLOW"
+        admin(f"UPDATE app.membership SET status = 'suspended' WHERE id = '{m_a2}'")
+        assert can() == "INVALID_PRINCIPAL", "a suspended agent has no access"
+        admin(f"UPDATE app.membership SET status = 'active' WHERE id = '{m_a2}'")
+        assert can() == "ALLOW"
+        assert decide(B, ag2, "membership.invite", mfa=False) == "INVALID_PRINCIPAL", "a delegation grants nothing in another tenant"
+        sees(with_token(tok(B, OUT), "SELECT count(*) FROM app.delegation"), ["0"])
+        ok, _, err = as_a(MEM, f"UPDATE app.delegation SET revoked_at = now() WHERE id = '{did}'")
+        assert not ok and "authorization denied: role.revoke" in err, err
+        ok, _, err = as_plain(ADM, f"UPDATE app.delegation SET revoked_at = now() WHERE id = '{did}'")
+        assert not ok and "step-up required: role.revoke" in err, err
+        ok, _, err = as_plain(init2, f"UPDATE app.delegation SET revoked_at = now() WHERE id = '{did}'")
+        assert ok, f"the initiator revokes their own delegation without any permission: {err}"
+        assert can() == "DENY"
+        refused(f"UPDATE app.delegation SET revoked_at = NULL WHERE id = '{did}'", "revoked is final", "postgres")
+        ok, _, err = as_a(init2, f"UPDATE app.delegation SET permissions = ARRAY['membership.read'] WHERE id = '{did}'")
+        assert not ok and "permission denied" in err, err
+        refused(f"UPDATE app.delegation SET permissions = ARRAY['membership.read'] WHERE id = '{did}'", "immutable column", "postgres")
+        ok, _, err = as_a(init2, f"DELETE FROM app.delegation WHERE id = '{did}'")
+        assert not ok and "permission denied" in err, err
+        refused(f"DELETE FROM app.delegation WHERE id = '{did}'", "rows are never deleted", "postgres")
+        ok, out, err = as_a(init2, delegation_sql(m_i2, m_a2, "'membership.read'", expires="now() + interval '1 second'"))
+        assert ok, err
+        assert decide(A, ag2, "membership.read", mfa=False) == "ALLOW"
+        time.sleep(1.4)
+        assert decide(A, ag2, "membership.read", mfa=False) == "DENY", "an expired delegation stops by itself"
+        ok, out, err = as_a(ADM, f"SELECT count(*) FROM app.security_event WHERE event_type = 'delegation.revoked'")
+        assert ok and int(out[0]) >= 1
+
+    yield "TEST", "an agent's access ends the moment its initiator loses the permission, is suspended or disabled, or the delegation is revoked or expires", \
+        delegation_dynamics
+
+    # ---- denied attempts are recorded by the caller (migration 003) -------------------------------------------------------------
+    def denial_audit():
+        who = principal()
+        member(A, who, role="member")
+        count = lambda tenant=A, admin_who=ADM: int(run(with_token(tok(tenant, admin_who), "SELECT count(*) FROM app.security_event WHERE event_type = 'access.denied'"), "mr_app")[0])
+        before = count()
+        assert as_a(who, "SELECT identity_audit.record_denial('role.assign', 'DENY')")[0]
+        assert count() == before + 1
+        assert as_a(who, "SELECT identity_audit.record_denial('role.assign', 'DENY')")[0]
+        assert count() == before + 1, "an identical denial within a minute is recorded once"
+        assert as_a(who, "SELECT identity_audit.record_denial('role.assign', 'REQUIRE_STEP_UP')")[0]
+        assert count() == before + 2
+        for perm, outcome in (("nope", "DENY"), ("role.assign", "ALLOW"), ("ROLE.ASSIGN", "DENY"), ("role.assign'; --", "DENY"), ("role.assign", "ok")):
+            assert as_a(who, f"SELECT identity_audit.record_denial($${perm}$$, $${outcome}$$)")[0]
+        assert count() == before + 2, "invalid input must record nothing"
+        assert q(with_token(mint(A), "SELECT identity_audit.record_denial('role.assign', 'DENY')"), "mr_app")[0]
+        assert count() == before + 2, "a token with no principal records nothing"
+        sees(with_token(tok(A, ADM), f"SELECT actor_principal || '|' || detail || '|' || (subject_membership IS NULL)::text FROM app.security_event "
+                                      f"WHERE event_type = 'access.denied' AND actor_principal = '{who}' ORDER BY id"),
+             [f"{who}|role.assign:DENY|true", f"{who}|role.assign:REQUIRE_STEP_UP|true"])
+        sees(with_token(tok(A, who), "SELECT count(*) FROM app.security_event"), ["0"])
+        sees(with_token(tok(B, OUT), "SELECT count(*) FROM app.security_event WHERE event_type = 'access.denied'"), ["0"])
+        refused("SELECT identity_audit.record_denial('role.assign', 'DENY')", "permission denied", "mr_identity")
+
+    yield "TEST", "a caller can record its own denial once a minute per kind; invalid input, a bare token and other tenants record or reveal nothing", denial_audit
+
+    # ---- changes outside the runtime role leave a trace (migration 003) --------------------------------------------------------
+    def admin_change_log():
+        n = lambda: int(admin("SELECT count(*) FROM identity.admin_change")[0])
+        before = n()
+        who = principal()
+        m = member(A, who, role="member")
+        assert n() == before + 2
+        sees(f"SELECT db_user || '|' || table_name || '|' || operation || '|' || detail FROM identity.admin_change WHERE row_id = '{m}'",
+             ["postgres|app.membership|INSERT|active"], "postgres")
+        mid = n()
+        assert as_a(MGR, f"INSERT INTO app.membership (tenant_id, principal_id) VALUES ('{A}', '{principal()}')")[0]
+        assert n() == mid, "runtime-role changes are recorded as security events, not here"
+        for sql, needle in (("UPDATE identity.admin_change SET detail = 'x'", "append only"), ("DELETE FROM identity.admin_change", "append only"),
+                            ("TRUNCATE identity.admin_change", "append only")):
+            refused(sql, needle, "postgres")
+        for role in ("mr_app", "mr_identity", "mr_platform"):
+            refused("SELECT * FROM identity.admin_change", "permission denied", role)
+
+    yield "TEST", "changes made by the owner or a superuser are logged with the database user; runtime changes are not; the log is append only", \
+        admin_change_log
+
+    # ---- transaction isolation (migration 003) -------------------------------------------------------------------------------------
+    def isolation_run(level):
+        who = principal()
+        m = member(A, who, role="membership_manager")
+        token = tok(A, who)
+        box = {}
+
+        def reader():
+            box["r"] = q(f"BEGIN ISOLATION LEVEL {level}; SET LOCAL app.tenant_token = '{token}'; SELECT app.decide('membership.invite'); "
+                         f"SELECT pg_sleep(2); SELECT app.decide('membership.invite'); COMMIT;", "mr_app")
+
+        th = threading.Thread(target=reader)
+        th.start()
+        time.sleep(0.8)
+        admin(f"UPDATE app.role_assignment SET state = 'revoked' WHERE membership_id = '{m}'")
+        th.join()
+        ok, out, err = box["r"]
+        assert ok, err
+        return out
+
+    def read_committed_revocation():
+        assert isolation_run("READ COMMITTED") == ["ALLOW", "DENY"], "at the default level a revocation applies to the next statement"
+
+    yield "TEST", "at READ COMMITTED a revoked role stops working within the same transaction, at its next statement", read_committed_revocation
+
+    def repeatable_read_staleness():
+        assert isolation_run("REPEATABLE READ") == ["ALLOW", "ALLOW"]
+
+    yield "HAZARD", "at REPEATABLE READ a revoked role keeps working until the transaction ends (the snapshot is fixed); runtime code must stay at READ COMMITTED", \
+        repeatable_read_staleness
+
+    def isolation_cannot_be_raised_after_tenant_set():
+        who = principal()
+        member(A, who, role="member")
+        ok, _, err = q(f"BEGIN; SELECT set_config('app.tenant_token', '{tok(A, who)}', true); SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; COMMIT;", "mr_app")
+        assert not ok and "must be called before any query" in err, err
+
+    yield "TEST", "a transaction that has already set its tenant token (as withTenant does) cannot then raise its isolation level", \
+        isolation_cannot_be_raised_after_tenant_set
+
     # ---- privileges and catalogue on the full migrated schema ---------------------------------------------------------
     # Two checks have exactly-named, individually asserted exceptions; every other catalogue check must be empty.
     EXCEPTIONS = {
@@ -826,10 +1149,10 @@ def tests(db):
         "SELECT qual FROM pg_policies WHERE schemaname = 'app' AND tablename = 'security_event' AND policyname = 'readable'",
         ["((tenant_id = app.current_tenant()) AND (app.decide('security_event.read'::text) = 'ALLOW'::text))"], "postgres")
 
-    yield "TEST", "migrated schema: security definer functions are exactly the three allow-listed ones", lambda: sees(
+    yield "TEST", "migrated schema: security definer functions are exactly the four allow-listed ones", lambda: sees(
         "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
         "WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
-        ["app_verify.verify_active_tenant", "app_verify.verify_tenant", "identity_audit.record"], "postgres")
+        ["app_verify.verify_active_tenant", "app_verify.verify_tenant", "identity_audit.record", "identity_audit.record_denial"], "postgres")
 
     yield "TEST", "migrated schema: no security definer function in the app or identity schemas", lambda: sees(
         "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
@@ -864,7 +1187,8 @@ def main():
         assert ok, err
         for sql in ((HERE / "reference_schema.sql").read_text(encoding="utf-8"),
                     MIGRATION_001.read_text(encoding="utf-8"), MIGRATION_002.read_text(encoding="utf-8"),
-                    MIGRATION_ID.read_text(encoding="utf-8"), MIGRATION_ID2.read_text(encoding="utf-8")):
+                    MIGRATION_ID.read_text(encoding="utf-8"), MIGRATION_ID2.read_text(encoding="utf-8"),
+                    MIGRATION_ID3.read_text(encoding="utf-8")):
             ok, _, err = db.session(sql, "postgres")
             assert ok, err
         for kind, name, check in tests(db):
@@ -872,7 +1196,8 @@ def main():
                 check()
                 results.append((kind, name, True, ""))
             except AssertionError as failure:
-                results.append((kind, name, False, str(failure).strip()))
+                line = traceback.extract_tb(failure.__traceback__)[-1].lineno if failure.__traceback__ else 0
+                results.append((kind, name, False, f"{str(failure).strip()} (line {line})"))
     for kind, name, passed, why in results:
         print(f"{'PASS' if passed else 'FAIL'} {kind:6} {name}" + ("" if passed else f": {why}"))
     failed = sum(not r[2] for r in results)

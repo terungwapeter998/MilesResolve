@@ -15,25 +15,28 @@ export interface MintInput {
   now: number; // seconds since epoch; explicit so callers and tests control the clock
   ttlSeconds?: number;
   principalId?: string; // optional `sub`: the authenticated principal; membership and permissions are decided by the database
+  mfa?: boolean;        // optional `mfa`: the session this token was minted from used a second factor (needs a principal)
 }
 
 export type VerifyResult =
-  | { ok: true; tenantId: string; principalId?: string }
+  | { ok: true; tenantId: string; principalId?: string; mfa?: true }
   | { ok: false; reason: "malformed" | "bad-signature" | "unknown-kid" | "expired" | "not-yet-valid" | "bad-audience" };
 
 const sign = (key: Uint8Array, payload: string) =>
   createHmac("sha256", key).update(payload).digest("base64url");
 
-export function mintTenantToken({ tenantId, kid, key, now, ttlSeconds = MAX_TTL_SECONDS, principalId }: MintInput): string {
+export function mintTenantToken({ tenantId, kid, key, now, ttlSeconds = MAX_TTL_SECONDS, principalId, mfa }: MintInput): string {
   if (!UUID.test(tenantId)) throw new Error("tenantId must be a lowercase UUID");
   if (key.length < MIN_KEY_BYTES) throw new Error(`key must be at least ${MIN_KEY_BYTES} bytes`);
   if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > MAX_TTL_SECONDS) {
     throw new Error(`ttl must be between 1 and ${MAX_TTL_SECONDS} seconds`);
   }
   if (principalId !== undefined && !UUID.test(principalId)) throw new Error("principalId must be a lowercase UUID");
+  if (mfa !== undefined && typeof mfa !== "boolean") throw new Error("mfa must be a boolean");
+  if (mfa === true && principalId === undefined) throw new Error("mfa needs a principal");
   const payload = Buffer.from(
     JSON.stringify({
-      tid: tenantId, ...(principalId === undefined ? {} : { sub: principalId }),
+      tid: tenantId, ...(principalId === undefined ? {} : { sub: principalId }), ...(mfa === true ? { mfa: true } : {}),
       kid, iat: now, exp: now + ttlSeconds, jti: randomUUID(), aud: AUDIENCE,
     }),
   ).toString("base64url");
@@ -62,13 +65,15 @@ export function verifyTenantToken(
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
     return { ok: false, reason: "bad-signature" };
   }
-  const { tid, sub, iat, exp, aud } = claims;
+  const { tid, sub, mfa, iat, exp, aud } = claims;
   if (typeof tid !== "string" || !UUID.test(tid) || !Number.isInteger(iat) || !Number.isInteger(exp)) {
     return { ok: false, reason: "malformed" };
   }
   if (sub !== undefined && (typeof sub !== "string" || !UUID.test(sub))) return { ok: false, reason: "malformed" };
+  if (mfa !== undefined && (mfa !== true || sub === undefined)) return { ok: false, reason: "malformed" };
   if (aud !== AUDIENCE) return { ok: false, reason: "bad-audience" };
   if ((iat as number) > now + MAX_FUTURE_SKEW_SECONDS) return { ok: false, reason: "not-yet-valid" };
   if ((exp as number) <= now) return { ok: false, reason: "expired" };
-  return sub === undefined ? { ok: true, tenantId: tid } : { ok: true, tenantId: tid, principalId: sub };
+  if (sub === undefined) return { ok: true, tenantId: tid };
+  return mfa === true ? { ok: true, tenantId: tid, principalId: sub, mfa: true } : { ok: true, tenantId: tid, principalId: sub };
 }

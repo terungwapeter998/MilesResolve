@@ -123,3 +123,21 @@ test("a correctly signed token whose sub is not a UUID is rejected as malformed"
   const sig = createHmac("sha256", KEY).update(payload).digest("base64url");
   assert.deepEqual(verify(`${payload}.${sig}`), { ok: false, reason: "malformed" });
 });
+
+test("an mfa claim is carried only with a principal, only as true, and is returned on verification", () => {
+  const token = mint({ principalId: PRINCIPAL, mfa: true });
+  assert.equal(JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString()).mfa, true);
+  assert.deepEqual(verify(token), { ok: true, tenantId: TENANT, principalId: PRINCIPAL, mfa: true });
+  assert.ok(!("mfa" in JSON.parse(Buffer.from(mint({ principalId: PRINCIPAL, mfa: false }).split(".")[0] ?? "", "base64url").toString())));
+  assert.throws(() => mint({ mfa: true }), /mfa needs a principal/);
+  assert.throws(() => mint({ principalId: PRINCIPAL, mfa: "yes" as unknown as boolean }), /mfa/);
+});
+test("a correctly signed token with a malformed mfa claim is rejected", () => {
+  for (const mfa of [false, "true", 1, null, {}]) {
+    const payload = Buffer.from(JSON.stringify({ tid: TENANT, sub: PRINCIPAL, mfa, kid: "k1", iat: NOW, exp: NOW + 30, aud: "mr-db" })).toString("base64url");
+    const sig = createHmac("sha256", KEY).update(payload).digest("base64url");
+    assert.deepEqual(verify(`${payload}.${sig}`), { ok: false, reason: "malformed" }, JSON.stringify(mfa));
+  }
+  const noSub = Buffer.from(JSON.stringify({ tid: TENANT, mfa: true, kid: "k1", iat: NOW, exp: NOW + 30, aud: "mr-db" })).toString("base64url");
+  assert.deepEqual(verify(`${noSub}.${createHmac("sha256", KEY).update(noSub).digest("base64url")}`), { ok: false, reason: "malformed" });
+});
