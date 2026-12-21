@@ -91,3 +91,16 @@ test("a refusal never contains the token or key material", () => {
   assert.ok(!r.ok);
   assert.ok(!r.internalReason.includes(t) && !r.internalReason.includes(String(R.jwk.n)));
 });
+
+test("an acr level counts as multi-factor only when configured to, and never by default", () => {
+  const level = (acr: unknown, mfaAcrValues?: string[]) => {
+    const cfg: OidcVerifyConfig = mfaAcrValues ? { ...config, mfaAcrValues } : config;
+    const r = check(token(R, "RS256", goodClaims({ acr })), { config: cfg }); assert.ok(r.ok); return r.assertion.mfa;
+  };
+  assert.equal(level("2"), false);               // not configured: a level means nothing
+  assert.equal(level("2", ["2"]), true);
+  assert.equal(level("1", ["2"]), false);
+  assert.equal(level(2, ["2"]), false);          // must be the exact string
+  assert.equal(level(undefined, ["2"]), false);
+  assert.equal(level("20", ["2"]), false);
+});

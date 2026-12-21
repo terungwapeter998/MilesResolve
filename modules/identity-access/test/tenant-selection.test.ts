@@ -8,7 +8,7 @@ const ports = (o: Partial<SelectionPorts> = {}): SelectionPorts => ({
 const pick = (p: SelectionPorts, principalId = "p1", tenantId = "t1") => selectTenant(p, { principalId, tenantId });
 
 test("an active member of an active tenant gets a token for exactly that tenant and principal", async () =>
-  assert.deepEqual(await pick(ports()), { ok: true, token: "token:t1:p1" }));
+  assert.deepEqual(await pick(ports()), { ok: true, token: ["token", "t1", "p1"].join(":") }));
 test("no token is minted unless both tenant and membership are exactly active", async () => {
   let minted = 0;
   const mint = () => { minted++; return "x"; };

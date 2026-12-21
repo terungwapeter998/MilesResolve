@@ -47,7 +47,7 @@ Data ownership: only the identity migration touches `identity.*`, role assignmen
 | Sign-in decision from a provider-verified assertion: fresh, linked, active only; never creates or links a principal; one public refusal message | IMPLEMENTED as pure logic behind a port; **no provider adapter exists, so nothing yet verifies a real credential** | `sign-in.test.ts` |
 | Session rules: idle and absolute expiry, hashed refresh token, rotation, replay revokes the session | IMPLEMENTED as logic (`session.test.ts`) and **persisted** in `identity.session` with atomic rotation in `identity.refresh_session`: six concurrent refreshes of one token give exactly one success; disabling a principal revokes its sessions at once. **No cookie or transport, no device listing, no TypeScript repository calling these yet** | migration 002; `run_identity_tests.py` |
 | Tenant selection: token minted only for an active membership in an active tenant; uniform refusal; fails closed | IMPLEMENTED against ports; **not wired to the database or a signing-key store** | `tenant-selection.test.ts` |
-| OIDC provider adapter: strict ID-token verification, PKCE login start and callback, session open and refresh over ports | IMPLEMENTED against fake keys and fake HTTP; **never run against a real Keycloak; key-set fetching and caching, SQL-backed ports and HTTP routes not written** | `oidc-verify.test.ts`, `oidc-flow.test.ts`, `sign-in-service.test.ts` |
+| OIDC provider adapter: strict ID-token verification, PKCE login start and callback, signing-key fetch and cache, session open and refresh over ports | IMPLEMENTED and **exercised against a real Keycloak 26.8.1** (development mode, local Docker): 24 checks, 0 failed, including lockout, PKCE, exact redirect, nonce, code reuse and multi-factor levels. **SQL-backed ports in TypeScript and HTTP routes not written; production-mode Keycloak, key rotation and HTTPS untested** | `oidc-*.test.ts`, `jwks.test.ts`, `sign-in-service.test.ts`, `tools/identity/keycloak/e2e.mjs`, doc 04 |
 | Passwords, MFA enrolment and recovery | **Delegated to Keycloak** by decision; platform holds no credentials. Keycloak settings listed in doc 04 are unverified | |
 | Cookies, CSRF, rate limiting, logout, SAML, identity-linking and invitation flows | **NOT STARTED** (no endpoint exists to protect) | |
 | Service identities and credentials, webhook signatures | **NOT STARTED** | |
@@ -75,7 +75,7 @@ All other threats in brief section 18 (credential, session, MFA, token theft, re
 
 | ID | Risk | Owner | Note |
 |---|---|---|---|
-| R1 | The provider adapter has never run against a real Keycloak; realm settings, `amr` output and key rotation are unverified | Owner (operates Keycloak) | blocks end-to-end use |
+| R1 | Keycloak is verified only in development mode on loopback; HTTPS, production hardening, key rotation, password policy, email verification and admin exposure are unverified (doc 04 section 3). Keycloak does not emit `amr` by default; multi-factor depends on the levelled flow and on a platform policy for when to request level 2, which is not yet wired | Owner (operates Keycloak) | |
 | R11 | Self-hosted identity provider: an outage blocks new sign-ins, and its patching, backup and key rotation are the owner's | Owner | accepted with the decision |
 | R2 | Denied attempts are not audited | Phase 6 follow-up | needs autonomous write path |
 | R3 | The first tenant administrator is created by the owner role, unaudited | Phase 6 follow-up | |

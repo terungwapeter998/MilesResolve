@@ -34,7 +34,7 @@ export function validateClient(c: OidcClient): string | undefined {
   return undefined;
 }
 
-export function startLogin(c: OidcClient): { url: string; saved: SavedLogin } {
+export function startLogin(c: OidcClient, opts: { acrValues?: string } = {}): { url: string; saved: SavedLogin } {
   const problem = validateClient(c);
   if (problem) throw new Error(problem);
   const saved: SavedLogin = { state: random(), nonce: random(), codeVerifier: random() };
@@ -47,6 +47,7 @@ export function startLogin(c: OidcClient): { url: string; saved: SavedLogin } {
   url.searchParams.set("nonce", saved.nonce);
   url.searchParams.set("code_challenge", createHash("sha256").update(saved.codeVerifier).digest("base64url"));
   url.searchParams.set("code_challenge_method", "S256");
+  if (opts.acrValues) url.searchParams.set("acr_values", opts.acrValues); // ask the provider for a stronger authentication level
   return { url: url.toString(), saved };
 }
 
@@ -54,9 +55,9 @@ const sameText = (a: string, b: string) => a.length === b.length && timingSafeEq
 
 export async function finishLogin(input: {
   client: OidcClient; params: { code?: string; state?: string; error?: string }; saved: SavedLogin;
-  fetchFn: FetchFn; keys: () => Promise<readonly Jwk[]>; now: number;
+  fetchFn: FetchFn; keys: () => Promise<readonly Jwk[]>; refreshKeys?: () => Promise<readonly Jwk[]>; now: number;
 }): Promise<Verified> {
-  const { client, params, saved, fetchFn, keys, now } = input;
+  const { client, params, saved, fetchFn, keys, refreshKeys, now } = input;
   const fail = (internalReason: string): Verified => ({ ok: false, internalReason });
   if (validateClient(client)) return fail("client misconfigured");
   if (params.error) return fail("provider returned an error");
@@ -77,7 +78,11 @@ export async function finishLogin(input: {
     const parsed: unknown = JSON.parse(text);
     const idToken = parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>)["id_token"] : undefined;
     if (typeof idToken !== "string") return fail("no id token in response");
-    return verifyIdToken({ token: idToken, config: client, keys: await keys(), expectedNonce: saved.nonce, now });
+    const attempt = (k: readonly Jwk[]) => verifyIdToken({ token: idToken, config: client, keys: k, expectedNonce: saved.nonce, now });
+    const first = attempt(await keys());
+    // A key id we have not seen may mean the issuer rotated its keys: refresh once (the source rate-limits this) and retry once.
+    if (!first.ok && first.internalReason === "unknown key id" && refreshKeys) return attempt(await refreshKeys());
+    return first;
   } catch {
     return fail("token exchange failed"); // fail closed, and never echo the cause (it can contain the request)
   }

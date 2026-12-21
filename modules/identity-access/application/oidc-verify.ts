@@ -11,6 +11,7 @@ export interface OidcVerifyConfig {
   issuer: string;                 // exact string the provider puts in `iss`
   clientId: string;               // must be the audience
   algs?: readonly Alg[];          // default: both; algorithms outside this list are refused
+  mfaAcrValues?: readonly string[]; // `acr` values that mean a second factor was used (Keycloak reports a level, not `amr`); default: none
 }
 export type Verified = { ok: true; assertion: VerifiedAssertion } | { ok: false; internalReason: string };
 
@@ -93,6 +94,8 @@ export function verifyIdToken(input: { token: string; config: OidcVerifyConfig; 
   const sub = claims["sub"];
   if (typeof sub !== "string" || sub.length < 1 || sub.length > 255) return refuse("bad subject");
   const amr = claims["amr"];
-  const mfa = Array.isArray(amr) && amr.some((m) => typeof m === "string" && MFA_METHODS.has(m));
+  const acr = claims["acr"];
+  const mfa = (Array.isArray(amr) && amr.some((m) => typeof m === "string" && MFA_METHODS.has(m)))
+    || (typeof acr === "string" && (config.mfaAcrValues ?? []).includes(acr));
   return { ok: true, assertion: { provider: config.provider, subject: sub, authenticatedAt: iat, mfa } };
 }

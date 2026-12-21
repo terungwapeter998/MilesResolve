@@ -4,7 +4,7 @@
 |---|---|
 | Document ID | P6-D04 |
 | Version | 0.1 |
-| Status | DECIDED by the owner, 2026-12-21; independent review pending (Gate 18) |
+| Status | DECIDED by the owner, 2026-12-21; exercised against a real Keycloak 26.8.1 in Docker (local, development mode); independent review pending (Gate 18) |
 | Authoring responsibility | AI engineering agent (Claude), for independent review |
 | Created | 2026-12-21 |
 
@@ -22,36 +22,45 @@ Use **self-hosted Keycloak** as the identity provider, speaking **OpenID Connect
 
 ID tokens are verified with `node:crypto` in `modules/identity-access/application/oidc-verify.ts`. No package, no install script (`.npmrc` `ignore-scripts=true` stays). Verification is strict: the algorithm is chosen from our allow-list (RS256, ES256), never from the token; `none`, HMAC and unlisted algorithms are refused; the key is found by `kid` in the issuer's key set and must match the algorithm and be at least 2048-bit RSA or P-256; issuer, audience, authorized party, expiry (30 s skew), issue time, nonce and subject are all checked; oversized or malformed input is refused. This is narrow, standard-primitive code, not a custom cryptographic algorithm. Replacing it with a maintained library such as `jose` stays possible behind the same function if the owner prefers a dependency.
 
-## 3. What Keycloak must be configured to do (the platform depends on these)
+## 3. Keycloak settings the platform depends on, and how each was checked
 
-| # | Setting | Why |
-|---|---|---|
-| 1 | One realm; one confidential OIDC client for the web application | the audience we check |
-| 2 | Standard flow only; implicit, direct access grants and service accounts off on that client | no password or token shortcuts |
-| 3 | PKCE required, method S256 | code interception |
-| 4 | Valid redirect URI: the exact callback URL, no wildcards | open redirect and code theft |
-| 5 | Realm issuer URL fixed and equal to `OidcClient.issuer`; access over HTTPS only | issuer check |
-| 6 | Signing keys RS256 or ES256 (P-256); rotation scheduled; old key kept until tokens signed with it expire | key set matches the allow-list |
-| 7 | ID token lifetime 5 minutes or less | freshness check in the platform is 300 s |
-| 8 | MFA required for platform operators and tenant administrators; `amr` claim emitted (`otp`, `hwk` or `mfa`) | the platform treats only these as a second factor |
-| 9 | Brute-force detection on; password policy and breached-password checks on | credential attacks (platform has no login endpoint of its own) |
-| 10 | Self-registration off; accounts are created by invitation | an account must be linked to a principal by an explicit act |
-| 11 | Email verification required; email is never used as the identity | the subject (`sub`) is the identity |
-| 12 | Admin console not on the public internet; admin accounts need MFA | administrative compromise |
-| 13 | Database backups and a tested restore for Keycloak | recovery |
+Realm definition: `tools/identity/keycloak/realm.template.json` (secrets and users are generated per run, never stored). Real-server check: `npm run e2e:keycloak` (needs Docker; pulls `quay.io/keycloak/keycloak:26.8.1`, about 750 MB; not part of CI). Result of the last run: **24 checks, 0 failed.**
 
-## 4. Implemented and tested (all with generated keys and fake HTTP; no real Keycloak was involved)
+| # | Setting | Why | Checked |
+|---|---|---|---|
+| 1 | One realm, one confidential OIDC client | the audience we verify | VERIFIED: real login and token exchange |
+| 2 | Standard flow only: implicit and direct password grant off, service accounts off | no shortcuts | VERIFIED for implicit (`unauthorized_client`) and direct grant (HTTP 400); service accounts NOT TESTED |
+| 3 | PKCE required, S256 | code interception | VERIFIED: a request without a challenge returns `invalid_request`; discovery lists S256 |
+| 4 | Exact redirect URI, no wildcards | open redirect | VERIFIED: another path gets an HTTP 400 error page, no redirect |
+| 5 | Issuer fixed and equal to `OidcClient.issuer`; HTTPS only | issuer check | issuer, endpoints and key URL match discovery VERIFIED; HTTPS NOT TESTED (the test instance is plain HTTP on loopback) |
+| 6 | RS256 or ES256 signing keys; scheduled rotation | allow-list | RS256 signature key VERIFIED; **rotation NOT exercised against the real server** (refresh-and-retry logic is tested with fakes only) |
+| 7 | ID token lifetime 5 minutes or less | platform freshness window is 300 s | VERIFIED: measured `exp - iat` = 300 |
+| 8 | Multi-factor expressed as a level: browser flow `mr-browser` with level 1 (password) and level 2 (one-time code); the platform requests `acr_values=2` and configures `mfaAcrValues: ["2"]` | see finding F1 | VERIFIED: OTP user asking for level 2 gets `acr="2"` and is treated as multi-factor; same user not asking gets `acr="1"` and is not; a user with no second factor asking for level 2 gets no code. **Who must be asked for level 2 is a platform policy that is not wired** |
+| 9 | Brute-force detection on; password policy `length(12)` | credential attacks | lockout VERIFIED with a control (the same password logs in before the failures and not after); the password policy is declared and NOT TESTED; breached-password screening is not provided |
+| 10 | Self-registration off | accounts need an explicit link | VERIFIED: no registration link or form |
+| 11 | Email verification required; email is never the identity | `sub` is the identity | the subject is a Keycloak user id, not a username or email, VERIFIED; enforcement of verification NOT TESTED (test users are pre-verified) |
+| 12 | Admin console off the public internet; admin accounts need MFA | admin compromise | NOT VERIFIED (loopback test instance) |
+| 13 | Database backups and a tested restore | recovery | NOT VERIFIED (the test instance uses its built-in development database) |
+
+## 4. Findings from the real run
+
+**F1 (important, fixed).** Keycloak does not emit an `amr` claim by default, and a completed one-time-code login still reports `acr="1"`. The earlier assumption "`amr` is emitted" was wrong: with the default flow every real login would have been treated as password-only, so multi-factor assurance could never be established. Fix: the realm uses a levelled browser flow; the platform can request a level (`startLogin(client, { acrValues: "2" })`) and treats configured `acr` values as multi-factor (`mfaAcrValues`, empty by default, so an unconfigured level means nothing). Unit tests cover the mapping; the real run covers the flow.
+
+**F2.** The realm settings above are only proven against a development-mode instance (HTTP, embedded database, single node). Nothing was tested about production hardening, high availability, hostname and proxy settings, or admin exposure.
+
+## 5. Implemented and tested
 
 | Piece | Where | Tests |
 |---|---|---|
-| ID token verification | `application/oidc-verify.ts` | `oidc-verify.test.ts` (11 cases; signature, nonce and algorithm checks were disabled one at a time and each was caught) |
-| Login start (PKCE, state, nonce) and callback (state check, code exchange, 5 s timeout, 64 KB cap, no redirects, no echo of secrets) | `application/oidc-flow.ts` | `oidc-flow.test.ts` (6 cases) |
-| Session creation and refresh over ports; only digests stored; one generic refusal message | `application/sign-in-service.ts` | `sign-in-service.test.ts` (6 cases) |
+| ID token verification (algorithm allow-list, key by `kid`, issuer, audience, expiry, nonce, subject; `amr` or configured `acr` for multi-factor) | `application/oidc-verify.ts` | `oidc-verify.test.ts` (12 cases); signature, nonce and algorithm checks were each disabled in turn and each was caught; and against real tokens in the e2e run |
+| Login start (PKCE, state, nonce, optional level) and callback (state check, code exchange, 5 s timeout, 64 KB cap, no redirects, no echo of secrets, one refresh-and-retry on an unknown key id) | `application/oidc-flow.ts` | `oidc-flow.test.ts`, `jwks.test.ts`, e2e |
+| Signing-key fetch and cache (https only, size and key-count caps, shared in-flight request, rate-limited refresh, bounded stale use, fail closed) | `application/jwks.ts` | `jwks.test.ts` (7 cases); the real key set loads in the e2e run |
+| Session creation and refresh over ports; only digests stored | `application/sign-in-service.ts` | `sign-in-service.test.ts` |
 
-## 5. Not implemented
+## 6. Not implemented
 
-- No run against a real Keycloak (UNKNOWN: realm settings, `amr` output and key rotation have never been exercised).
-- Fetching and caching the issuer's key set: `finishLogin` takes the keys as an input; the HTTPS fetch with a cache and a limited refresh on an unknown `kid` is not written.
-- SQL-backed implementations of `SignInPorts` (the statements exist in migration 002 and the database tests; no TypeScript repository calls them, so this path is not integration-tested).
+- A TypeScript implementation of `SignInPorts` that calls the session tables, and a database integration test of it (the SQL itself is tested in the identity database suite; the TypeScript that would call it does not exist, and there is no database driver dependency).
 - HTTP routes, cookies, CSRF protection, rate limiting; logout and back-channel logout; the explicit identity-linking and invitation-acceptance flows; SAML.
-- Provisioning Keycloak itself (infrastructure, owner-operated).
+- The platform policy that decides when a user must be asked for level 2 (for example operators, administrators and `REQUIRE_STEP_UP` decisions).
+- Real-server tests of key rotation, HTTPS, production-mode Keycloak, the password policy, email-verification enforcement, service accounts, and the e2e run in CI.
+- The pinned image is 26.8.1 (published 2026-10-31, chosen as the newest release at least two weeks old). A production deployment should use the then-current patch release after reading its security notes.

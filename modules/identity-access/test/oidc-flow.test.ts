@@ -75,3 +75,8 @@ test("bad responses, oversize bodies and network failures all fail closed and ne
   const dead = await finishLogin({ client, params, saved, fetchFn: reply("{}"), keys: async () => { throw new Error("jwks down"); }, now: NOW });
   assert.equal(dead.ok, false);
 });
+
+test("a stronger authentication level can be requested, and is absent unless asked for", () => {
+  assert.equal(new URL(startLogin(client).url).searchParams.get("acr_values"), null);
+  assert.equal(new URL(startLogin(client, { acrValues: "2" }).url).searchParams.get("acr_values"), "2");
+});

@@ -39,3 +39,5 @@ export { startLogin, finishLogin, validateClient } from "../application/oidc-flo
 export type { OidcClient, SavedLogin, FetchFn } from "../application/oidc-flow.ts";
 export { signIn, refreshSession } from "../application/sign-in-service.ts";
 export type { SignInPorts, RefreshStatus, Opened, Refreshed } from "../application/sign-in-service.ts";
+export { createJwksSource } from "../application/jwks.ts";
+export type { JwksSource, JwksFetch, JwksOptions } from "../application/jwks.ts";
