@@ -43,9 +43,9 @@ Data ownership: only the identity migration touches `identity.*`, role assignmen
 | Security events: append only (even for a superuser), same transaction as the change, actor from the token | IMPLEMENTED for membership and role changes | same |
 | Denied attempts recorded | **MISSING** (rolled-back statement cannot keep its audit row; needs an autonomous write path; HAZARD case documents it) | |
 | Delegation for agents: subset of initiator at creation, rechecked at use, expiry, revocation, tenant-bound | IMPLEMENTED as pure logic; **not persisted, no caller** | `delegation.test.ts` |
-| Privileged grants: reason, single tenant, no wildcard, different approver, capped window, break-glass with review owed | IMPLEMENTED as pure logic; **not persisted, no caller; no platform-role integration** | `privileged.test.ts` |
+| Privileged grants: reason, single tenant, no wildcard, different approver, capped window, break-glass with review owed | IMPLEMENTED as logic (`privileged.test.ts`) and **persisted and enforced** in `identity.privileged_grant`; `app.decide` honours an active grant; approval and revocation are stamped by the database and final; a grant cannot be used to assign roles or lock out administrators; the operator's own id is the recorded actor. **No platform role catalogue (who may approve is not enforced beyond approver differs from requester); no token-issuance path for operators** | migration 002; `run_identity_tests.py` |
 | Sign-in decision from a provider-verified assertion: fresh, linked, active only; never creates or links a principal; one public refusal message | IMPLEMENTED as pure logic behind a port; **no provider adapter exists, so nothing yet verifies a real credential** | `sign-in.test.ts` |
-| Session rules: idle and absolute expiry, hashed refresh token, rotation, replay revokes the session | IMPLEMENTED as pure logic; **not persisted, no cookie or transport, no concurrent-session or device listing** | `session.test.ts` |
+| Session rules: idle and absolute expiry, hashed refresh token, rotation, replay revokes the session | IMPLEMENTED as logic (`session.test.ts`) and **persisted** in `identity.session` with atomic rotation in `identity.refresh_session`: six concurrent refreshes of one token give exactly one success; disabling a principal revokes its sessions at once. **No cookie or transport, no device listing, no TypeScript repository calling these yet** | migration 002; `run_identity_tests.py` |
 | Tenant selection: token minted only for an active membership in an active tenant; uniform refusal; fails closed | IMPLEMENTED against ports; **not wired to the database or a signing-key store** | `tenant-selection.test.ts` |
 | Credentials, passwords, MFA enrolment, recovery, provider adapter (OIDC or SAML), CSRF, rate limiting | **NOT STARTED** (ADR-010 open; no endpoint exists to protect) | |
 | Service identities and credentials, webhook signatures | **NOT STARTED** | |
@@ -78,10 +78,12 @@ All other threats in brief section 18 (credential, session, MFA, token theft, re
 | R3 | The first tenant administrator is created by the owner role, unaudited | Phase 6 follow-up | |
 | R4 | Suites have only run on Windows with PostgreSQL 16.6; never on GitHub or Linux; `main` unprotected | Owner | Gate 18 |
 | R5 | `REPEATABLE READ` and real PgBouncer behaviour untested | Phase 6 follow-up | |
-| R6 | Delegation, privileged grants and sessions are logic without storage; they enforce nothing until persisted and called | Phase 6 follow-up | |
+| R6 | Delegations are logic without storage; sessions and grants are stored but nothing outside the tests calls them; they enforce nothing until persisted and called | Phase 6 follow-up | |
 | R7 | No independent review of any Phase 6 work | Owner | the automated review found one real defect, now fixed |
+| R9 | An operator with a grant can use `app.decide`-gated identity actions, but business data (Phase 7) has no decision gate yet; a tenant token alone still reads tenant rows under row security. `selectTenant` refuses non-members, so no operator token path exists until one is designed | Phase 7 | |
+| R10 | `identity.refresh_session` compares hashes with ordinary equality | Engineering | digests of 256-bit random values |
 | R8 | The migration was edited in place after commit because it has never been deployed; once any environment applies it, changes must be new migrations | Engineering | |
 
 ## 6. Recommendation on state
 
-**NOT READY** for a Phase 7 review as a complete Phase 6: authentication, service identity and persisted privileged access are absent. The provider-neutral foundation above is ready for independent review.
+**NOT READY** for a Phase 7 review as a complete Phase 6: the provider adapter, credentials and MFA, service identity, persisted delegations and denied-attempt audit are absent. The provider-neutral foundation above is ready for independent review.

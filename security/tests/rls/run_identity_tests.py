@@ -5,11 +5,13 @@ Usage: python run_identity_tests.py     (needs PostgreSQL binaries and Node >= 2
 Loads the reference schema, migrations 001 and 002 (tenant-context) and identity migration 001, then attacks them as the
 real runtime roles. TEST cases must hold; HAZARD cases pass when a known weakness is reproduced.
 """
+import hashlib
 import os
 import pathlib
 import subprocess
 import sys
 import threading
+import time
 import uuid
 
 from run_rls_tests import A, B, CATALOGUE, HERE, Cluster
@@ -19,6 +21,8 @@ from run_tenant_registry_tests import MIGRATION_002
 # MR_MIGRATION_IDENTITY lets the mutation checks run a deliberately broken copy; CI never sets it.
 MIGRATION_ID = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY")
                             or HERE.parents[2] / "libs" / "identity" / "sql" / "001_identity_foundation.sql")
+MIGRATION_ID2 = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY_2")
+                             or HERE.parents[2] / "libs" / "identity" / "sql" / "002_sessions_and_privileged_grants.sql")
 CATALOGUE_CHECKS = [n for n in CATALOGUE if n != "no security definer function"]
 ALL_PERMISSIONS = ["membership.change_status", "membership.invite", "membership.read", "role.assign", "role.revoke",
                    "security_event.read"]
@@ -567,6 +571,234 @@ def tests(db):
     yield "HAZARD", "denied attempts leave no event: a rolled-back statement cannot keep its own audit row (needs an autonomous write path)", \
         audit_denials_not_recorded
 
+    # ---- sessions (migration 002) ---------------------------------------------------------------------------------------
+    def sha(text):
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def new_session(who, token, absolute="2 hours", idle=600):
+        return idn(f"INSERT INTO identity.session (principal_id, assurance, absolute_expires_at, idle_seconds, current_hash) "
+                   f"VALUES ('{who}', 'password', now() + interval '{absolute}', {idle}, '{sha(token)}') RETURNING id")[0]
+
+    def refresh(sid, presented, new):
+        return idn(f"SELECT identity.refresh_session('{sid}', '{sha(presented)}', '{sha(new)}')")[0]
+
+    def session_rotation_and_replay():
+        who = principal()
+        sid = new_session(who, "t0")
+        assert refresh(sid, "t0", "t1") == "ok"
+        assert refresh(sid, "guess", "tx") == "unknown"
+        assert idn(f"SELECT revoked_at IS NULL FROM identity.session WHERE id = '{sid}'") == ["t"]
+        assert refresh(sid, "t0", "t2") == "replay"
+        assert refresh(sid, "t1", "t3") == "revoked", "the newest token must die with the session"
+        assert idn(f"SELECT cardinality(previous_hashes) FROM identity.session WHERE id = '{sid}'") == ["1"]
+
+    yield "TEST", "a refresh rotates the token; an old token is a replay that revokes the session, the newest token included", \
+        session_rotation_and_replay
+
+    def session_expiry():
+        who = principal()
+        sid = new_session(who, "e0")
+        admin(f"UPDATE identity.session SET last_seen_at = now() - interval '2 hours' WHERE id = '{sid}'")
+        assert refresh(sid, "e0", "e1") == "expired"
+        sid2 = new_session(who, "e2", absolute="1 second")
+        time.sleep(1.3)
+        assert refresh(sid2, "e2", "e3") == "expired"
+
+    yield "TEST", "idle and absolute expiry stop a refresh even with the right token", session_expiry
+
+    def session_race():
+        who = principal()
+        sid = new_session(who, "r0")
+        results = []
+
+        def one(i):
+            results.append(idn(f"SELECT identity.refresh_session('{sid}', '{sha('r0')}', '{sha(f'r-new-{i}')}')")[0]
+               )
+
+        threads = [threading.Thread(target=one, args=(i,)) for i in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert results.count("ok") == 1, results
+        assert results.count("replay") >= 1 and set(results) <= {"ok", "replay", "revoked"}, results
+        assert idn(f"SELECT revoked_at IS NOT NULL FROM identity.session WHERE id = '{sid}'") == ["t"]
+
+    yield "TEST", "six concurrent refreshes of one token: exactly one succeeds, the rest are replays and the session ends", session_race
+
+    def session_principal_disabled():
+        who = principal()
+        s1, s2 = new_session(who, "d0"), new_session(who, "d1")
+        idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{who}'")
+        assert idn(f"SELECT count(*) FROM identity.session WHERE principal_id = '{who}' AND revoked_at IS NOT NULL") == ["2"]
+        assert refresh(s1, "d0", "d2") == "revoked"
+
+    yield "TEST", "disabling a principal revokes all its sessions at once", session_principal_disabled
+
+    def session_integrity():
+        who = principal()
+        sid = new_session(who, "i0")
+        refused(f"UPDATE identity.session SET assurance = 'mfa' WHERE id = '{sid}'", "permission denied", "mr_identity")
+        refused(f"UPDATE identity.session SET idle_seconds = 1800 WHERE id = '{sid}'", "permission denied", "mr_identity")
+        refused(f"DELETE FROM identity.session WHERE id = '{sid}'", "permission denied", "mr_identity")
+        refused(f"DELETE FROM identity.session WHERE id = '{sid}'", "session: rows are never deleted", "postgres")
+        assert refresh(sid, "i0", "i1") == "ok"
+        refused(f"UPDATE identity.session SET previous_hashes = '{{}}' WHERE id = '{sid}'", "used token hashes are kept", "mr_identity")
+        refused(f"INSERT INTO identity.session (principal_id, assurance, absolute_expires_at, idle_seconds, current_hash) "
+                f"VALUES ('{who}', 'password', now() + interval '2 hours', 60, '{sha('i1')}')", "duplicate key", "mr_identity")
+        for absolute, idle, h, needle in (("13 hours", 60, sha("x1"), "violates check constraint"), ("1 hour", 1801, sha("x2"), "violates check constraint"),
+                                           ("1 hour", 60, "plaintext-token", "violates check constraint")):
+            refused(f"INSERT INTO identity.session (principal_id, assurance, absolute_expires_at, idle_seconds, current_hash) "
+                    f"VALUES ('{who}', 'password', now() + interval '{absolute}', {idle}, '{h}')", needle, "mr_identity")
+        idn(f"UPDATE identity.session SET revoked_at = now() WHERE id = '{sid}'")
+        refused(f"UPDATE identity.session SET revoked_at = NULL WHERE id = '{sid}'", "revoked is final", "mr_identity")
+        refused(f"SELECT identity.refresh_session('{sid}', '{sha('i1')}', 'short')", "sha-256", "mr_identity")
+
+    yield "TEST", "session identity, limits and used hashes are fixed; hashes are digests; revoked is final; sessions are never deleted", \
+        session_integrity
+
+    def session_unreadable():
+        for role in ("mr_app", "mr_platform"):
+            refused("SELECT * FROM identity.session", "permission denied", role)
+            refused("SELECT identity.refresh_session(gen_random_uuid(), 'a', 'b')", "permission denied", role)
+
+    yield "TEST", "neither the runtime role nor the platform role can read sessions or refresh one", session_unreadable
+
+    # ---- privileged grants (migration 002) ------------------------------------------------------------------------------
+    OP, APPROVER, OTHER_OP = principal(), principal(), principal()
+    WHY = "customer escalation 4821, investigating failed sync"
+
+    def request(kind="standard", who=None, tenant=None, perms="'membership.read'", expires="NULL", reason=WHY):
+        return idn(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason, expires_at) "
+                   f"VALUES ('{kind}', '{who or OP}', '{tenant or A}', ARRAY[{perms}], '{reason}', {expires}) RETURNING id")[0]
+
+    def approve(gid, by=None, expires="now() + interval '1 hour'"):
+        return idn(f"UPDATE identity.privileged_grant SET approver = '{by or APPROVER}', expires_at = {expires} WHERE id = '{gid}' RETURNING id")
+
+    def op_decision(permission, who=None, tenant=None):
+        return decide(tenant or A, who or OP, permission)
+
+    def grant_needs_approval():
+        assert op_decision("membership.read") == "INVALID_PRINCIPAL", "an operator with no membership and no grant has no access"
+        gid = request()
+        assert op_decision("membership.read") == "INVALID_PRINCIPAL", "a request alone grants nothing"
+        assert approve(gid)
+        assert op_decision("membership.read") == "ALLOW"
+        assert op_decision("security_event.read") == "INVALID_PRINCIPAL", "only the granted permission"
+        assert op_decision("membership.read", tenant=B) == "INVALID_PRINCIPAL", "only the granted tenant"
+        assert op_decision("membership.read", who=OTHER_OP) == "INVALID_PRINCIPAL", "only the grantee"
+
+    yield "TEST", "an operator gets nothing from a request; after approval exactly the granted permission, tenant and person", \
+        grant_needs_approval
+
+    def grant_approval_rules():
+        gid = request()
+        refused(f"UPDATE identity.privileged_grant SET approver = '{OP}', expires_at = now() + interval '1 hour' WHERE id = '{gid}'",
+                "violates check constraint", "mr_identity")
+        refused(f"UPDATE identity.privileged_grant SET approver = '{APPROVER}', expires_at = now() + interval '9 hours' WHERE id = '{gid}'",
+                "violates check constraint", "mr_identity")
+        refused(f"UPDATE identity.privileged_grant SET approver = '{APPROVER}' WHERE id = '{gid}'", "violates check constraint", "mr_identity")
+        dead = principal()
+        idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{dead}'")
+        refused(f"UPDATE identity.privileged_grant SET approver = '{dead}', expires_at = now() + interval '1 hour' WHERE id = '{gid}'",
+                "approver is disabled", "mr_identity")
+        assert approve(gid, expires="now() + interval '8 hours'")
+        refused(f"UPDATE identity.privileged_grant SET expires_at = now() + interval '2 hours' WHERE id = '{gid}'", "approval is final", "mr_identity")
+        refused(f"UPDATE identity.privileged_grant SET approver = '{OTHER_OP}' WHERE id = '{gid}'", "approval is final", "mr_identity")
+        assert idn(f"SELECT starts_at <= now() AND starts_at > now() - interval '1 minute' FROM identity.privileged_grant WHERE id = '{gid}'") == ["t"]
+
+    yield "TEST", "nobody approves their own request or a disabled approver's; the window is capped at 8 hours; approval is final and stamped by the database", \
+        grant_approval_rules
+
+    def grant_request_rules():
+        for kw, needle in ((dict(reason="too short"), "violates check constraint"), (dict(perms="'*'"), "unknown permission"),
+                           (dict(perms="'role.*'"), "unknown permission"), (dict(perms=""), "violates check constraint"),
+                           (dict(perms="'membership.read', 'membership.read'"), "duplicate permission"),
+                           (dict(tenant=str(uuid.uuid4())), "violates foreign key")):
+            refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason) VALUES "
+                    f"('standard', '{OP}', '{kw.get('tenant', A)}', ARRAY[{kw.get('perms', chr(39) + 'membership.read' + chr(39))}]::text[], "
+                    f"'{kw.get('reason', WHY)}')", needle, "mr_identity")
+        dead = principal()
+        idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{dead}'")
+        refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason) VALUES "
+                f"('standard', '{dead}', '{A}', ARRAY['membership.read'], '{WHY}')", "requester is disabled", "mr_identity")
+        gid = request(expires="now() + interval '5 hours'")
+        assert idn(f"SELECT approver IS NULL AND starts_at IS NULL AND expires_at IS NULL FROM identity.privileged_grant WHERE id = '{gid}'") == ["t"], \
+            "a standard request cannot carry its own approval or window"
+
+    yield "TEST", "a request needs a real reason, known explicit permissions, a registered tenant and an active requester, and cannot pre-fill its approval", \
+        grant_request_rules
+
+    def grant_revoke_and_expire():
+        fresh = principal()
+        gid = request(who=fresh)
+        approve(gid)
+        assert op_decision("membership.read", who=fresh) == "ALLOW"
+        idn(f"UPDATE identity.privileged_grant SET revoked_at = now() WHERE id = '{gid}'")
+        assert op_decision("membership.read", who=fresh) == "INVALID_PRINCIPAL", "revocation is effective on the next statement"
+        refused(f"UPDATE identity.privileged_grant SET revoked_at = NULL WHERE id = '{gid}'", "revoked is final", "mr_identity")
+        refused(f"DELETE FROM identity.privileged_grant WHERE id = '{gid}'", "permission denied", "mr_identity")
+        refused(f"DELETE FROM identity.privileged_grant WHERE id = '{gid}'", "rows are never deleted", "postgres")
+        who = principal()
+        g2 = request(kind="break_glass", who=who, expires="now() + interval '1 second'")
+        assert op_decision("membership.read", who=who) == "ALLOW"
+        time.sleep(1.4)
+        assert op_decision("membership.read", who=who) == "INVALID_PRINCIPAL", "an expired grant stops working"
+
+    yield "TEST", "a revoked grant stops on the next statement and cannot be restored; an expired grant stops by itself; grants are never deleted", \
+        grant_revoke_and_expire
+
+    def break_glass_rules():
+        who = principal()
+        refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason, expires_at) VALUES "
+                f"('break_glass', '{who}', '{A}', ARRAY['membership.read'], '{WHY}', now() + interval '61 minutes')", "violates check constraint", "mr_identity")
+        refused(f"INSERT INTO identity.privileged_grant (kind, requester, tenant_id, permissions, reason) VALUES "
+                f"('break_glass', '{who}', '{A}', ARRAY['membership.read'], '{WHY}')", "violates check constraint", "mr_identity")
+        gid = request(kind="break_glass", who=who, expires="now() + interval '1 hour'")
+        assert idn(f"SELECT review_due AND reviewed_at IS NULL AND approver IS NULL FROM identity.privileged_grant WHERE id = '{gid}'") == ["t"]
+        assert op_decision("membership.read", who=who) == "ALLOW"
+        refused(f"UPDATE identity.privileged_grant SET approver = '{APPROVER}', expires_at = now() + interval '1 hour' WHERE id = '{gid}'",
+                "approval is final", "mr_identity")
+        idn(f"UPDATE identity.privileged_grant SET reviewed_at = now() WHERE id = '{gid}'")
+        refused(f"UPDATE identity.privileged_grant SET reviewed_at = NULL WHERE id = '{gid}'", "review is final", "mr_identity")
+        std = request()
+        refused(f"UPDATE identity.privileged_grant SET reviewed_at = now() WHERE id = '{std}'", "violates check constraint", "mr_identity")
+
+    yield "TEST", "break-glass is active at once, capped at one hour, always owes a review, and has no approver", break_glass_rules
+
+    def grant_is_not_membership_power():
+        who = principal()
+        gid = request(kind="break_glass", who=who, perms="'role.assign', 'membership.invite', 'membership.change_status'",
+                      expires="now() + interval '30 minutes'")
+        assert op_decision("role.assign", who=who) == "ALLOW"
+        ok, _, err = as_a(who, f"INSERT INTO app.role_assignment (tenant_id, membership_id, role) VALUES ('{A}', '{m_mem}', 'tenant_admin')")
+        assert not ok and "role exceeds granter" in err, err
+        ok, _, err = as_a(who, f"UPDATE app.membership SET status = 'suspended' WHERE id = '{m_adm}'")
+        assert not ok and "target exceeds actor" in err, err
+        new = principal()
+        ok, out, err = as_a(who, f"INSERT INTO app.membership (tenant_id, principal_id) VALUES ('{A}', '{new}') RETURNING status")
+        assert ok and out == ["invited"], err
+        assert run(with_token(tok(A, ADM), f"SELECT actor_principal = '{who}' FROM app.security_event ORDER BY id DESC LIMIT 1"), "mr_app") == ["t"], \
+            "the operator's own identity is the recorded actor"
+        ok, out, err = as_a(who, "SELECT count(*) FROM app.security_event")
+        assert ok and out == ["0"], "security_event.read was not granted, so no events are visible"
+
+    yield "TEST", "a grant cannot be used to take roles or lock out administrators, and what an operator does is recorded under the operator's own id", \
+        grant_is_not_membership_power
+
+    def grants_are_private():
+        gid = request(who=OTHER_OP)
+        approve(gid)
+        sees(with_token(tok(A, OP), f"SELECT count(*) FROM identity.privileged_grant WHERE requester = '{OTHER_OP}'"), ["0"])
+        sees(with_token(tok(A, OTHER_OP), f"SELECT count(*) FROM identity.privileged_grant WHERE id = '{gid}'"), ["1"])
+        sees(with_token(tok(B, OTHER_OP), "SELECT count(*) FROM identity.privileged_grant"), ["0"])
+        refused(with_token(tok(A, OTHER_OP), f"UPDATE identity.privileged_grant SET revoked_at = now() WHERE id = '{gid}'"), "permission denied")
+        refused(with_token(tok(A, OTHER_OP), "SELECT reason FROM identity.privileged_grant"), "permission denied")
+        refused("SELECT * FROM identity.privileged_grant", "permission denied", "mr_platform")
+
+    yield "TEST", "the runtime role sees only the caller's own grants for the current tenant, cannot change them and cannot read the reason", \
+        grants_are_private
+
     # ---- privileges and catalogue on the full migrated schema ---------------------------------------------------------
     # Two checks have exactly-named, individually asserted exceptions; every other catalogue check must be empty.
     EXCEPTIONS = {
@@ -624,7 +856,7 @@ def main():
         assert ok, err
         for sql in ((HERE / "reference_schema.sql").read_text(encoding="utf-8"),
                     MIGRATION_001.read_text(encoding="utf-8"), MIGRATION_002.read_text(encoding="utf-8"),
-                    MIGRATION_ID.read_text(encoding="utf-8")):
+                    MIGRATION_ID.read_text(encoding="utf-8"), MIGRATION_ID2.read_text(encoding="utf-8")):
             ok, _, err = db.session(sql, "postgres")
             assert ok, err
         for kind, name, check in tests(db):

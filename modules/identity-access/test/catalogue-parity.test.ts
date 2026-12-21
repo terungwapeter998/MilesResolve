@@ -22,3 +22,17 @@ test("the TypeScript roles equal the roles and role-permission rows seeded in th
 test("no permission or role name is a wildcard", () => {
   for (const n of [...PERMISSIONS, ...Object.keys(ROLES)]) assert.ok(!n.includes("*"));
 });
+
+const sql2 = readFileSync(new URL("../../../libs/identity/sql/002_sessions_and_privileged_grants.sql", import.meta.url), "utf8");
+
+test("the TypeScript limits for grants and sessions equal the limits the migration enforces", async () => {
+  const { privileged, session } = await import("../api/index.ts");
+  assert.match(sql2, /WHEN 'standard' THEN interval '8 hours' ELSE interval '1 hour'/);
+  assert.equal(privileged.MAX_SECONDS.standard, 8 * 3600);
+  assert.equal(privileged.MAX_SECONDS.break_glass, 3600);
+  assert.match(sql2, new RegExp(`length\\(btrim\\(reason\\)\\) >= ${privileged.MIN_REASON_LENGTH}\\)`));
+  assert.match(sql2, /idle_seconds\s+integer\s+NOT NULL CHECK \(idle_seconds BETWEEN 1 AND 1800\)/);
+  assert.equal(session.MAX_IDLE_SECONDS, 1800);
+  assert.match(sql2, /absolute_expires_at <= issued_at \+ interval '12 hours'/);
+  assert.equal(session.MAX_ABSOLUTE_SECONDS, 12 * 3600);
+});

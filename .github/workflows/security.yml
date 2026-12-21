@@ -38,6 +38,7 @@ jobs:
       - run: python3 security/tests/rls/run_rls_tests.py
       - run: python3 security/tests/rls/run_signed_context_tests.py
       - run: python3 security/tests/rls/run_tenant_registry_tests.py
+      - run: python3 security/tests/rls/run_identity_tests.py
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
