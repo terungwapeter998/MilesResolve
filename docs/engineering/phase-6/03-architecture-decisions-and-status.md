@@ -44,7 +44,10 @@ Data ownership: only the identity migration touches `identity.*`, role assignmen
 | Denied attempts recorded | **MISSING** (rolled-back statement cannot keep its audit row; needs an autonomous write path; HAZARD case documents it) | |
 | Delegation for agents: subset of initiator at creation, rechecked at use, expiry, revocation, tenant-bound | IMPLEMENTED as pure logic; **not persisted, no caller** | `delegation.test.ts` |
 | Privileged grants: reason, single tenant, no wildcard, different approver, capped window, break-glass with review owed | IMPLEMENTED as pure logic; **not persisted, no caller; no platform-role integration** | `privileged.test.ts` |
-| Authentication, sessions, credentials, MFA, recovery, identity provider | **NOT STARTED** (ADR-010 open) | |
+| Sign-in decision from a provider-verified assertion: fresh, linked, active only; never creates or links a principal; one public refusal message | IMPLEMENTED as pure logic behind a port; **no provider adapter exists, so nothing yet verifies a real credential** | `sign-in.test.ts` |
+| Session rules: idle and absolute expiry, hashed refresh token, rotation, replay revokes the session | IMPLEMENTED as pure logic; **not persisted, no cookie or transport, no concurrent-session or device listing** | `session.test.ts` |
+| Tenant selection: token minted only for an active membership in an active tenant; uniform refusal; fails closed | IMPLEMENTED against ports; **not wired to the database or a signing-key store** | `tenant-selection.test.ts` |
+| Credentials, passwords, MFA enrolment, recovery, provider adapter (OIDC or SAML), CSRF, rate limiting | **NOT STARTED** (ADR-010 open; no endpoint exists to protect) | |
 | Service identities and credentials, webhook signatures | **NOT STARTED** | |
 | Invitation acceptance flow, permission cache | **NOT STARTED** (no cache exists; decisions read live rows) | |
 | API authorization matrix | **NOT APPLICABLE YET**: no endpoint exists (I-F01). A coverage check must be added with the first route | |
@@ -70,12 +73,12 @@ All other threats in brief section 18 (credential, session, MFA, token theft, re
 
 | ID | Risk | Owner | Note |
 |---|---|---|---|
-| R1 | No authentication exists; nothing can yet mint a token from a verified person | Owner (ADR-010) | blocks end-to-end use |
+| R1 | No provider adapter exists; the sign-in decision and session rules have never handled a real credential | Owner (ADR-010) | blocks end-to-end use |
 | R2 | Denied attempts are not audited | Phase 6 follow-up | needs autonomous write path |
 | R3 | The first tenant administrator is created by the owner role, unaudited | Phase 6 follow-up | |
 | R4 | Suites have only run on Windows with PostgreSQL 16.6; never on GitHub or Linux; `main` unprotected | Owner | Gate 18 |
 | R5 | `REPEATABLE READ` and real PgBouncer behaviour untested | Phase 6 follow-up | |
-| R6 | Delegation and privileged grants are logic without storage; they enforce nothing until persisted and called | Phase 6 follow-up | |
+| R6 | Delegation, privileged grants and sessions are logic without storage; they enforce nothing until persisted and called | Phase 6 follow-up | |
 | R7 | No independent review of any Phase 6 work | Owner | the automated review found one real defect, now fixed |
 | R8 | The migration was edited in place after commit because it has never been deployed; once any environment applies it, changes must be new migrations | Engineering | |
 

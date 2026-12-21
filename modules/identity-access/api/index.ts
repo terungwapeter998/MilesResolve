@@ -11,6 +11,11 @@ export type { Permission } from "../domain/permissions.ts";
 export { delegate, authorizeDelegated, MAX_DELEGATION_SECONDS } from "../domain/delegation.ts";
 export type { Delegation, DelegateResult } from "../domain/delegation.ts";
 export * as privileged from "../domain/privileged-grant.ts";
+export { resolveSignIn, GENERIC_REFUSAL, MAX_ASSERTION_AGE_SECONDS } from "../domain/sign-in.ts";
+export type { VerifiedAssertion, LinkedIdentity, SignInResult } from "../domain/sign-in.ts";
+export * as session from "../domain/session.ts";
+export { selectTenant } from "../application/tenant-selection.ts";
+export type { SelectionPorts, Selection } from "../application/tenant-selection.ts";
 
 const FROM_DATABASE: readonly DecisionKind[] = ["ALLOW", "DENY", "INVALID_PRINCIPAL", "POLICY_UNAVAILABLE"];
 
