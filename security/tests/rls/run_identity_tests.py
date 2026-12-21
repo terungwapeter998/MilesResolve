@@ -328,6 +328,19 @@ def tests(db):
 
     yield "TEST", "changing a member's status needs the change-status permission", membership_status_authority
 
+    def membership_ceiling():
+        ok, _, err = as_a(MGR, f"UPDATE app.membership SET status = 'suspended' WHERE id = '{m_adm}'")
+        assert not ok and "authorization denied: target exceeds actor" in err, err
+        peer = principal()
+        m_peer = member(A, peer, role="membership_manager")
+        ok, out, err = as_a(MGR, f"UPDATE app.membership SET status = 'suspended' WHERE id = '{m_peer}' RETURNING status")
+        assert ok and out == ["suspended"], err
+        ok, out, err = as_a(ADM, f"UPDATE app.membership SET status = 'active' WHERE id = '{m_peer}' RETURNING status")
+        assert ok and out == ["active"], err
+        assert run(f"SELECT status FROM app.membership WHERE id = '{m_adm}'", "postgres") == ["active"]
+
+    yield "TEST", "a manager cannot suspend or revoke a member who holds permissions the manager lacks; an equal can be", membership_ceiling
+
     def membership_no_self_service():
         ok, _, err = as_a(ADM, f"UPDATE app.membership SET status = 'revoked' WHERE id = '{m_adm}'")
         assert not ok and "authorization denied: own membership" in err, err

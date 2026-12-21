@@ -6,7 +6,7 @@
   "description": "MilesResolve repository root. Tooling only; see docs/engineering/phase-4.",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:unit": "node --test \"libs/tenant-context/test/*.test.ts\"",
+    "test:unit": "node --test \"libs/tenant-context/test/*.test.ts\" \"modules/*/test/*.test.ts\"",
     "test:arch": "node --test \"tools/architecture/test/*.test.mjs\"",
     "check:arch": "node tools/architecture/check-deps.mjs",
     "verify": "npm run typecheck && npm run test:unit && npm run test:arch && npm run check:arch",

@@ -255,6 +255,13 @@ BEGIN
     IF OLD.principal_id = app.current_principal() THEN
       RAISE EXCEPTION 'authorization denied: own membership' USING ERRCODE = '42501';
     END IF;
+    -- Ceiling: nobody may suspend or revoke a member who holds a permission they lack themselves (a manager cannot lock out an administrator).
+    IF EXISTS (SELECT 1 FROM app.role_assignment ra JOIN identity.role_permission rp ON rp.role = ra.role
+               WHERE ra.membership_id = OLD.id AND ra.state = 'active' AND NOT EXISTS (
+                 SELECT 1 FROM app.role_assignment ma JOIN identity.role_permission mp ON mp.role = ma.role
+                 WHERE ma.membership_id = app.current_member() AND ma.state = 'active' AND mp.permission = rp.permission)) THEN
+      RAISE EXCEPTION 'authorization denied: target exceeds actor' USING ERRCODE = '42501';
+    END IF;
   END IF;
   RETURN NEW;
 END

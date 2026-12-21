@@ -1,0 +1,29 @@
+// The only entry point other modules may import (architecture rule FF-01). Policy logic is in domain/; this file adds the
+// one thing that touches the database: asking app.decide, the access decision enforced next to the data.
+import type { Tx } from "../../../libs/tenant-context/src/with-tenant.ts";
+import { type Decision, type DecisionKind } from "../domain/decision.ts";
+import { isPermission } from "../domain/permissions.ts";
+
+export { evaluate, allowed, DEFAULT_POLICY } from "../domain/decision.ts";
+export type { Decision, DecisionKind, AccessContext, Assurance, PermissionPolicy } from "../domain/decision.ts";
+export { PERMISSIONS, ROLES, isPermission, permissionsOf } from "../domain/permissions.ts";
+export type { Permission } from "../domain/permissions.ts";
+export { delegate, authorizeDelegated, MAX_DELEGATION_SECONDS } from "../domain/delegation.ts";
+export type { Delegation, DelegateResult } from "../domain/delegation.ts";
+export * as privileged from "../domain/privileged-grant.ts";
+
+const FROM_DATABASE: readonly DecisionKind[] = ["ALLOW", "DENY", "INVALID_PRINCIPAL", "POLICY_UNAVAILABLE"];
+
+// Fails closed: an unexpected answer, a missing row, or any error (bad token, suspended tenant, lost connection) is
+// never ALLOW. Must run inside withTenant so the signed token names the tenant and the principal.
+export async function decideInDatabase(tx: Tx, permission: string): Promise<Decision> {
+  if (!isPermission(permission)) return { kind: "POLICY_UNAVAILABLE", reason: "unknown permission" };
+  try {
+    const res = (await tx.query("SELECT app.decide($1) AS decision", [permission])) as { rows?: { decision?: unknown }[] };
+    const value = res?.rows?.length === 1 ? res.rows[0]?.decision : undefined;
+    const kind = FROM_DATABASE.find((k) => k === value);
+    return kind ? { kind, reason: "database decision" } : { kind: "POLICY_UNAVAILABLE", reason: "unrecognised decision" };
+  } catch {
+    return { kind: "POLICY_UNAVAILABLE", reason: "decision could not be made" };
+  }
+}
