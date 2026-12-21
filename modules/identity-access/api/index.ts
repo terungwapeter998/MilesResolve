@@ -17,7 +17,7 @@ export * as session from "../domain/session.ts";
 export { selectTenant } from "../application/tenant-selection.ts";
 export type { SelectionPorts, Selection } from "../application/tenant-selection.ts";
 
-const FROM_DATABASE: readonly DecisionKind[] = ["ALLOW", "DENY", "INVALID_PRINCIPAL", "POLICY_UNAVAILABLE"];
+const FROM_DATABASE: readonly DecisionKind[] = ["ALLOW", "DENY", "INVALID_PRINCIPAL", "POLICY_UNAVAILABLE", "REQUIRE_STEP_UP"];
 
 // Fails closed: an unexpected answer, a missing row, or any error (bad token, suspended tenant, lost connection) is
 // never ALLOW. Must run inside withTenant so the signed token names the tenant and the principal.
@@ -33,6 +33,19 @@ export async function decideInDatabase(tx: Tx, permission: string): Promise<Deci
   }
 }
 
+// A denial cannot record itself (the refused statement rolls back), so the caller records it afterwards, in a transaction of its own.
+// Only outcomes the database accepts are sent, and a failure to record never changes the refusal the caller already decided on.
+const RECORDABLE: readonly DecisionKind[] = ["DENY", "INVALID_PRINCIPAL", "REQUIRE_STEP_UP"];
+export async function recordDenial(tx: Tx, permission: string, outcome: DecisionKind): Promise<boolean> {
+  if (!isPermission(permission) || !RECORDABLE.includes(outcome)) return false;
+  try {
+    await tx.query("SELECT identity_audit.record_denial($1, $2)", [permission, outcome]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export { verifyIdToken } from "../application/oidc-verify.ts";
 export type { Jwk, Alg, OidcVerifyConfig, Verified } from "../application/oidc-verify.ts";
 export { startLogin, finishLogin, validateClient } from "../application/oidc-flow.ts";
@@ -41,7 +54,11 @@ export { signIn, refreshSession, signOut } from "../application/sign-in-service.
 export type { SignInPorts, RefreshStatus, Opened, Refreshed } from "../application/sign-in-service.ts";
 export { createJwksSource } from "../application/jwks.ts";
 export type { JwksSource, JwksFetch, JwksOptions } from "../application/jwks.ts";
-export { createPgSignInPorts, SQL as SIGN_IN_SQL } from "../infrastructure/pg-session-ports.ts";
+export { createPgSignInPorts, createPgSessionReader, SQL as SIGN_IN_SQL } from "../infrastructure/pg-session-ports.ts";
 export type { Queryable } from "../infrastructure/pg-session-ports.ts";
+export { createAuthHandler } from "../infrastructure/http-auth.ts";
+export type { AuthHttpConfig, SessionReader } from "../infrastructure/http-auth.ts";
+export { createLimiter, createPendingStore } from "../infrastructure/http-guards.ts";
+export type { Limiter, PendingStore } from "../infrastructure/http-guards.ts";
 export { createIdentityPool } from "../infrastructure/pg-pool.ts";
 export type { IdentityPool, IdentityPoolConfig } from "../infrastructure/pg-pool.ts";

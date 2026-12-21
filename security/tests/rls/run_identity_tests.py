@@ -929,6 +929,21 @@ def tests(db):
 
     yield "TEST", "revoking the operator role stops an already approved grant on the next statement", operator_role_revoked
 
+    def revoke_ceiling():
+        # A role that may revoke but holds little else, so the ceiling (not the permission check) is what must stop it.
+        admin("INSERT INTO identity.role (name) VALUES ('revoker_only') ON CONFLICT DO NOTHING")
+        admin("INSERT INTO identity.role_permission (role, permission) VALUES ('revoker_only', 'role.revoke') ON CONFLICT DO NOTHING")
+        weak = principal()
+        member(A, weak, role="revoker_only")
+        victim = principal()
+        mv = member(A, victim, role="membership_manager")
+        ok, _, err = as_a(weak, f"UPDATE app.role_assignment SET state = 'revoked' WHERE membership_id = '{mv}'")
+        assert not ok and "role exceeds revoker" in err, err
+        ok, _, err = as_a(ADM, f"UPDATE app.role_assignment SET state = 'revoked' WHERE membership_id = '{mv}'")
+        assert ok, f"an administrator holds every permission and may revoke: {err}"
+
+    yield "TEST", "nobody can revoke a role that carries a permission they lack", revoke_ceiling
+
     # ---- delegations (migration 003) ----------------------------------------------------------------------------------------
     INIT = principal()
     m_init = member(A, INIT, role="membership_manager")

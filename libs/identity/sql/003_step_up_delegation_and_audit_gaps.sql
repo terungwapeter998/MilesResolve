@@ -224,6 +224,12 @@ BEGIN
     IF OLD.membership_id = app.current_member() THEN
       RAISE EXCEPTION 'authorization denied: self assignment' USING ERRCODE = '42501';
     END IF;
+    -- Ceiling, as for assignment: nobody may revoke a role that carries a permission they lack themselves.
+    IF EXISTS (SELECT 1 FROM identity.role_permission rp WHERE rp.role = OLD.role AND NOT EXISTS (
+                 SELECT 1 FROM app.role_assignment ma JOIN identity.role_permission mp ON mp.role = ma.role
+                 WHERE ma.membership_id = app.current_member() AND ma.state = 'active' AND mp.permission = rp.permission)) THEN
+      RAISE EXCEPTION 'authorization denied: role exceeds revoker' USING ERRCODE = '42501';
+    END IF;
   END IF;
   RETURN NEW;
 END

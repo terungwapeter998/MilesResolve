@@ -3,6 +3,7 @@
 // Row-level work (rotation, replay revocation, expiry) is done by identity.refresh_session in the database, atomically.
 import type { LinkedIdentity } from "../domain/sign-in.ts";
 import type { RefreshStatus, SignInPorts } from "../application/sign-in-service.ts";
+import type { SessionReader } from "./http-auth.ts";
 
 export interface Queryable {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
@@ -15,11 +16,30 @@ export const SQL = {
     "INSERT INTO identity.session (principal_id, assurance, absolute_expires_at, idle_seconds, current_hash) " +
     "VALUES ($1, $2, now() + make_interval(secs => $3::int), $4, $5) RETURNING id",
   rotate: "SELECT identity.refresh_session($1::uuid, $2, $3) AS status",
+  // Read only, and the same conditions refresh_session applies: current token, not revoked, inside both lifetimes, principal active.
+  lookup:
+    "SELECT s.principal_id, s.assurance FROM identity.session s JOIN identity.principal p ON p.id = s.principal_id " +
+    "WHERE s.id = $1::uuid AND s.current_hash = $2 AND s.revoked_at IS NULL AND s.absolute_expires_at > now() " +
+    "AND s.last_seen_at + make_interval(secs => s.idle_seconds) > now() AND p.state = 'active'",
   revoke: "UPDATE identity.session SET revoked_at = now() WHERE id = $1::uuid AND current_hash = $2 AND revoked_at IS NULL RETURNING id",
 } as const;
 
 const STATUSES: readonly RefreshStatus[] = ["ok", "replay", "expired", "revoked", "unknown"];
 const text = (v: unknown): string => { if (typeof v !== "string" || v === "") throw new Error("unexpected row shape"); return v; };
+
+export function createPgSessionReader(db: Queryable): SessionReader {
+  return {
+    async lookup(sessionId, presentedHash) {
+      const { rows } = await db.query(SQL.lookup, [sessionId, presentedHash]);
+      if (rows.length === 0) return undefined;
+      if (rows.length > 1) throw new Error("ambiguous session");
+      const r = rows[0] as Record<string, unknown>;
+      const assurance = r["assurance"];
+      if (assurance !== "password" && assurance !== "mfa") throw new Error("unexpected row shape");
+      return { principalId: text(r["principal_id"]), assurance };
+    },
+  };
+}
 
 export function createPgSignInPorts(db: Queryable): SignInPorts {
   return {

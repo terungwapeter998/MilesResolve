@@ -3,11 +3,12 @@
 // Prints one line per check and exits non-zero if any failed. No mocks: pg driver, real TCP connection, real migrations.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { createIdentityPool, createPgSignInPorts, signIn, refreshSession, signOut, GENERIC_REFUSAL } from "../../../modules/identity-access/api/index.ts";
+import { createIdentityPool, createPgSignInPorts, createPgSessionReader, signIn, refreshSession, signOut, GENERIC_REFUSAL } from "../../../modules/identity-access/api/index.ts";
 
 const port = Number(process.argv[2]);
 const pool = createIdentityPool({ host: "127.0.0.1", port, database: "mr", user: "mr_identity", max: 12 });
 const ports = createPgSignInPorts(pool);
+const reader = createPgSessionReader(pool);
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const now = () => Math.floor(Date.now() / 1000);
 const results = [];
@@ -116,6 +117,29 @@ try {
     assert.deepEqual(await signOut(ports, r1.refreshToken), { ok: true });
     assert.deepEqual(await signOut(ports, r1.refreshToken), { ok: false }, "already ended");
     assert.deepEqual(await refreshSession(ports, r1.refreshToken), { ok: false, reason: "revoked" });
+  });
+
+  await check("the session reader sees a live session only for its current token, and stops at revoke, rotation, expiry, idleness and a disabled principal", async () => {
+    const mk = async (mfa) => { const a = await linkedPrincipal(); const r = await signIn(ports, { assertion: { ...a.assertion, mfa }, now: now() }); assert.ok(r.ok); return { a, r, secret: r.refreshToken.split(".")[1] }; };
+    const live = await mk(true);
+    assert.deepEqual(await reader.lookup(live.r.sessionId, sha(live.secret)), { principalId: live.a.p, assurance: "mfa" });
+    assert.equal(await reader.lookup(live.r.sessionId, sha("wrong")), undefined, "wrong secret");
+    assert.equal(await reader.lookup("00000000-0000-4000-8000-000000000000", sha(live.secret)), undefined, "other session id");
+    const rot = await refreshSession(ports, live.r.refreshToken);
+    assert.ok(rot.ok);
+    assert.equal(await reader.lookup(live.r.sessionId, sha(live.secret)), undefined, "the rotated-away token no longer identifies the session");
+    assert.ok(await reader.lookup(live.r.sessionId, sha(rot.refreshToken.split(".")[1])));
+    const out = await mk(false);
+    await signOut(ports, out.r.refreshToken);
+    assert.equal(await reader.lookup(out.r.sessionId, sha(out.secret)), undefined, "revoked");
+    const idle = await mk(false);
+    await pool.query("UPDATE identity.session SET last_seen_at = now() - interval '31 minutes' WHERE id = $1", [idle.r.sessionId]);
+    assert.equal(await reader.lookup(idle.r.sessionId, sha(idle.secret)), undefined, "idle too long");
+    const dis = await mk(false);
+    await pool.query("UPDATE identity.principal SET state = 'disabled' WHERE id = $1", [dis.a.p]);
+    assert.equal(await reader.lookup(dis.r.sessionId, sha(dis.secret)), undefined, "disabled principal");
+    assert.equal(await count("SELECT count(*) AS n FROM identity.session WHERE id = $1 AND revoked_at IS NOT NULL", [dis.r.sessionId]), 1);
+    await assert.rejects(reader.lookup("not-a-uuid", sha("x")), "a malformed id is an error, never a session");
   });
 
   await check("a database that cannot be reached refuses sign-in and refresh instead of failing open", async () => {
