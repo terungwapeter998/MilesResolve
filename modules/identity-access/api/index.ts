@@ -32,3 +32,10 @@ export async function decideInDatabase(tx: Tx, permission: string): Promise<Deci
     return { kind: "POLICY_UNAVAILABLE", reason: "decision could not be made" };
   }
 }
+
+export { verifyIdToken } from "../application/oidc-verify.ts";
+export type { Jwk, Alg, OidcVerifyConfig, Verified } from "../application/oidc-verify.ts";
+export { startLogin, finishLogin, validateClient } from "../application/oidc-flow.ts";
+export type { OidcClient, SavedLogin, FetchFn } from "../application/oidc-flow.ts";
+export { signIn, refreshSession } from "../application/sign-in-service.ts";
+export type { SignInPorts, RefreshStatus, Opened, Refreshed } from "../application/sign-in-service.ts";

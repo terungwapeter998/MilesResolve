@@ -151,8 +151,8 @@ Deliverables 24 and 48. **No ADR is approved.** E-04 §14 approved a stack as a 
 - **Alternatives:** Managed identity service; self-hosted open source; library in application
 - **Evaluation criteria:** Federation, MFA, tenant model, cost, exit
 - **Security and reliability:** Provider outage blocks sign-in
-- **Decision:** Open
-- **Consequences:** Phase 6 waits on it
+- **Decision:** Self-hosted Keycloak using OpenID Connect (authorization code with PKCE); SAML federation added later where an enterprise tenant requires it. Approved by the owner 2026-12-21 on the condition that the owner can operate it. Detail: docs/engineering/phase-6/04-adr-010-identity-provider.md
+- **Consequences:** Phase 6 authentication proceeds behind the provider-neutral assertion interface
 - **Migration implications:** Keep our own user IDs and map external subjects
 - **Approval status:** Not approved
 
