@@ -4,7 +4,7 @@
 |---|---|
 | Document ID | P6-D04 |
 | Version | 0.1 |
-| Status | DECIDED by the owner, 2026-12-21; exercised against a real Keycloak 26.8.1 in Docker (local, development mode); independent review pending (Gate 18) |
+| Status | DECIDED by the owner, 2026-12-21; exercised against a real Keycloak 26.8.1 in Docker (local; development mode over HTTP and production mode over HTTPS with a throwaway certificate; 40 and 42 checks, 0 failed); independent review pending (Gate 18) |
 | Authoring responsibility | AI engineering agent (Claude), for independent review |
 | Created | 2026-12-21 |
 
@@ -29,17 +29,17 @@ Realm definition: `tools/identity/keycloak/realm.template.json` (secrets and use
 | # | Setting | Why | Checked |
 |---|---|---|---|
 | 1 | One realm, one confidential OIDC client | the audience we verify | VERIFIED: real login and token exchange |
-| 2 | Standard flow only: implicit and direct password grant off, service accounts off | no shortcuts | VERIFIED for implicit (`unauthorized_client`) and direct grant (HTTP 400); service accounts NOT TESTED |
+| 2 | Standard flow only: implicit and direct password grant off, service accounts off | no shortcuts | VERIFIED against the real server over HTTP and HTTPS: implicit (`unauthorized_client`), direct grant (HTTP 400), `client_credentials` (HTTP 401 `unauthorized_client`), and the client's stored settings read back through the admin API (confidential, one redirect URI, service accounts off) |
 | 3 | PKCE required, S256 | code interception | VERIFIED: a request without a challenge returns `invalid_request`; discovery lists S256 |
 | 4 | Exact redirect URI, no wildcards | open redirect | VERIFIED: another path gets an HTTP 400 error page, no redirect |
-| 5 | Issuer fixed and equal to `OidcClient.issuer`; HTTPS only | issuer check | issuer, endpoints and key URL match discovery VERIFIED; HTTPS NOT TESTED (the test instance is plain HTTP on loopback) |
-| 6 | RS256 or ES256 signing keys; scheduled rotation | allow-list | RS256 signature key VERIFIED; **rotation NOT exercised against the real server** (refresh-and-retry logic is tested with fakes only) |
+| 5 | Issuer fixed and equal to `OidcClient.issuer`; HTTPS only | issuer check | VERIFIED: issuer, endpoints and key URL match discovery; the whole suite also ran in production mode over HTTPS (throwaway certificate, `--http-enabled=false`): plain http on the same port is refused. A real certificate chain, hostname and proxy setup are NOT verified |
+| 6 | RS256 or ES256 signing keys; scheduled rotation | allow-list | RS256 signature key VERIFIED. Rotation VERIFIED against the real server with the key source at its production defaults: a new key was made active, a token signed by it is refused with the old cache (unknown key id), accepted after one refresh-and-retry, and the refreshed set holds both keys. Scheduled rotation policy and retiring a compromised key are NOT exercised |
 | 7 | ID token lifetime 5 minutes or less | platform freshness window is 300 s | VERIFIED: measured `exp - iat` = 300 |
 | 8 | Multi-factor expressed as a level: browser flow `mr-browser` with level 1 (password) and level 2 (one-time code); the platform requests `acr_values=2` and configures `mfaAcrValues: ["2"]` | see finding F1 | VERIFIED: OTP user asking for level 2 gets `acr="2"` and is treated as multi-factor; same user not asking gets `acr="1"` and is not; a user with no second factor asking for level 2 gets no code. **Who must be asked for level 2 is a platform policy that is not wired** |
-| 9 | Brute-force detection on; password policy `length(12)` | credential attacks | lockout VERIFIED with a control (the same password logs in before the failures and not after); the password policy is declared and NOT TESTED; breached-password screening is not provided |
+| 9 | Brute-force detection on; password policy `length(12) and notUsername` | credential attacks | lockout VERIFIED with a control; the password policy VERIFIED through the admin API: 7 characters refused, a password equal to the username refused, a 19-character password accepted |
 | 10 | Self-registration off | accounts need an explicit link | VERIFIED: no registration link or form |
-| 11 | Email verification required; email is never the identity | `sub` is the identity | the subject is a Keycloak user id, not a username or email, VERIFIED; enforcement of verification NOT TESTED (test users are pre-verified) |
-| 12 | Admin console off the public internet; admin accounts need MFA | admin compromise | NOT VERIFIED (loopback test instance) |
+| 11 | Email verification required; email is never the identity | `sub` is the identity | VERIFIED: the subject is a Keycloak user id; a user whose email is not verified is sent to the required-action step and gets no code; a disabled user gets no code. Mail delivery (SMTP) is NOT configured or tested |
+| 12 | Admin console off the public internet; admin accounts need MFA | admin compromise | PARTLY VERIFIED: the admin API refuses no token, a forged token and a platform user's ID token. Network exposure of the console, and MFA for admin accounts, are deployment settings NOT verified here |
 | 13 | Database backups and a tested restore | recovery | NOT VERIFIED (the test instance uses its built-in development database) |
 
 ## 4. Findings from the real run
@@ -64,7 +64,9 @@ Approved by the owner 2026-12-21. Exact version, MIT licence, published 2026-09-
 
 ## 7. Not implemented
 
-- HTTP routes, cookies, CSRF protection, rate limiting; logout and back-channel logout; the explicit identity-linking and invitation-acceptance flows; SAML.
-- The platform policy that decides when a user must be asked for level 2 (for example operators, administrators and `REQUIRE_STEP_UP` decisions).
-- Real-server tests of key rotation, HTTPS, production-mode Keycloak, the password policy, email-verification enforcement, service accounts, and the e2e run in CI.
+- Back-channel logout (Keycloak telling the platform that a session ended there); the explicit identity-linking and invitation-acceptance flows (an owner decision on how a person proves they were invited is pending); SAML.
+- Cookies, CSRF, rate limiting and the sign-in routes now exist (`infrastructure/http-auth.ts`, tested with fakes and a loopback server). They have not run behind a real reverse proxy or in a browser. The rate limiter and pending-login store are in memory and per process; more than one server instance needs a shared store.
+- The platform policy that decides when a user must be asked for level 2. The database now refuses sensitive actions without it (`REQUIRE_STEP_UP`), and `/auth/login` can ask Keycloak for it (`loginAcr`), but nothing yet sends a user back to log in again at level 2 when they are refused.
+- Looking up tenant state and membership for the real tenant-selection step (the ports exist; no database implementation). Membership rows are tenant-scoped, so this needs a narrow definer function or role, which touches Phase 5 and is recorded as an open decision.
+- The Keycloak run is in CI (`identity-provider` job, both modes) but has never run on GitHub or Linux. The image is referenced by tag 26.8.1, not by digest; pin a digest before relying on it.
 - The pinned image is 26.8.1 (published 2026-10-31, chosen as the newest release at least two weeks old). A production deployment should use the then-current patch release after reading its security notes.
