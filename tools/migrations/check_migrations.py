@@ -83,7 +83,7 @@ def check_file(name, sql):
     contract_ok = meta.get("compatibility") == "contract" and bool(meta.get("destructive-approved"))
     high_ok = meta.get("tenant-impact") == "high" and bool(meta.get("security-review"))
     for s in up:
-        if (re.search(r"\bDROP (TABLE|SCHEMA|DATABASE)\b", s) or "DROP COLUMN" in s or re.search(r"\bTRUNCATE\b", s)
+        if (re.search(r"\bDROP (TABLE|SCHEMA|DATABASE)\b", s) or "DROP COLUMN" in s or (re.search(r"\bTRUNCATE\b", s) and not re.match(r"\s*CREATE TRIGGER\b", s))
                 or re.search(r"ALTER COLUMN \S+ (SET DATA )?TYPE\b", s)
                 or (re.search(r"\bDELETE FROM\b", s) and " WHERE " not in s)) and not contract_ok:
             add("MG-03", f"destructive statement needs 'compatibility: contract' and 'destructive-approved: <ref>': {s[:60]}")

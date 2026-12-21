@@ -81,6 +81,11 @@ class MigrationLint(unittest.TestCase):
         self.assertIn("MG-08", rules(GOOD + "DO $$ BEGIN EXECUTE 'DROP TABLE app.widget'; END $$;\n"))
         self.assertNotIn("MG-08", rules(GOOD + "GRANT EXECUTE ON FUNCTION app.f() TO mr_app;\n"))
 
+    def test_a_truncate_trigger_is_not_a_destructive_statement(self):
+        self.assertNotIn("MG-03", rules(GOOD + "CREATE TRIGGER t BEFORE TRUNCATE ON app.widget FOR EACH STATEMENT EXECUTE FUNCTION app.f();\n"))
+        for body in ("TRUNCATE app.widget;\n", "TRUNCATE TABLE app.widget;\n", "CREATE TABLE x (a int); TRUNCATE app.widget;\n"):
+            self.assertIn("MG-03", rules(GOOD + body))
+
     def test_trigger_definitions_are_not_dynamic_sql(self):
         for body in ("CREATE TRIGGER t BEFORE UPDATE ON app.widget FOR EACH ROW EXECUTE FUNCTION app.f();\n",
                      "CREATE TRIGGER t BEFORE UPDATE ON app.widget FOR EACH ROW EXECUTE PROCEDURE app.f();\n"):

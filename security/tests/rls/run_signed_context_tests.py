@@ -22,10 +22,12 @@ EMAILS = "SELECT email FROM app.customer ORDER BY email"
 CATALOGUE_CHECKS = [n for n in CATALOGUE if n != "no security definer function"]
 
 
-def mint(tenant, kid="k1", key=KEY1, offset=0, ttl=None):
+def mint(tenant, kid="k1", key=KEY1, offset=0, ttl=None, sub=None):
     args = ["node", str(HERE / "mint_token.mjs"), tenant, kid, key, str(int(time.time()) + offset)]
-    if ttl:
-        args.append(str(ttl))
+    if ttl or sub:
+        args.append(str(ttl) if ttl else "-")
+    if sub:
+        args.append(sub)
     done = subprocess.run(args, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     return done.stdout

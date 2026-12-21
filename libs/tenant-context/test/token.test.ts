@@ -95,3 +95,31 @@ test("no failure reason or error text contains key material", () => {
     assert.ok(!String(e).includes(Buffer.alloc(16, 7).toString("hex")));
   }
 });
+
+const PRINCIPAL = "bbbbbbbb-0000-0000-0000-000000000000";
+
+test("a token minted with a principal carries it as sub and verification returns it", () => {
+  const token = mint({ principalId: PRINCIPAL });
+  const claims = JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString());
+  assert.equal(claims.sub, PRINCIPAL);
+  assert.deepEqual(verify(token), { ok: true, tenantId: TENANT, principalId: PRINCIPAL });
+});
+
+test("a token without a principal has no sub claim", () => {
+  const claims = JSON.parse(Buffer.from(mint().split(".")[0] ?? "", "base64url").toString());
+  assert.ok(!("sub" in claims));
+});
+
+test("a principal that is not a lowercase UUID is refused at minting", () => {
+  for (const bad of ["", "not-a-uuid", PRINCIPAL.toUpperCase(), `${PRINCIPAL} `]) {
+    assert.throws(() => mint({ principalId: bad }), /principalId/);
+  }
+});
+
+test("a correctly signed token whose sub is not a UUID is rejected as malformed", () => {
+  const payload = Buffer.from(
+    JSON.stringify({ tid: TENANT, sub: "someone@example.test", kid: "k1", iat: NOW, exp: NOW + 30, aud: "mr-db" }),
+  ).toString("base64url");
+  const sig = createHmac("sha256", KEY).update(payload).digest("base64url");
+  assert.deepEqual(verify(`${payload}.${sig}`), { ok: false, reason: "malformed" });
+});
