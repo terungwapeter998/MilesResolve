@@ -8,6 +8,8 @@ export interface SignInPorts {
   findLink(provider: string, subject: string): Promise<LinkedIdentity | undefined>;
   openSession(input: { principalId: string; assurance: "password" | "mfa"; refreshHash: string; absoluteSeconds: number; idleSeconds: number }): Promise<string>;
   rotate(sessionId: string, presentedHash: string, newHash: string): Promise<RefreshStatus>;
+  /** Ends the session only if the presented digest is its current refresh token. True when a session was ended. */
+  revoke(sessionId: string, presentedHash: string): Promise<boolean>;
 }
 export const SESSION_ABSOLUTE_SECONDS = 8 * 3600;
 export const SESSION_IDLE_SECONDS = 30 * 60;
@@ -33,18 +35,36 @@ export async function signIn(ports: SignInPorts, input: { assertion: VerifiedAss
   }
 }
 
+function split(token: string): { sessionId: string; secret: string } | undefined {
+  const dot = typeof token === "string" ? token.indexOf(".") : -1;
+  const sessionId = dot > 0 ? token.slice(0, dot) : "";
+  const secret = dot > 0 ? token.slice(dot + 1) : "";
+  return UUID.test(sessionId) && secret.length >= 32 && secret.length <= 128 ? { sessionId, secret } : undefined;
+}
+
 export type Refreshed = { ok: true; refreshToken: string } | { ok: false; reason: RefreshStatus | "malformed" | "dependency" };
 
 export async function refreshSession(ports: SignInPorts, presentedToken: string): Promise<Refreshed> {
-  const dot = typeof presentedToken === "string" ? presentedToken.indexOf(".") : -1;
-  const sessionId = dot > 0 ? presentedToken.slice(0, dot) : "";
-  const secret = dot > 0 ? presentedToken.slice(dot + 1) : "";
-  if (!UUID.test(sessionId) || secret.length < 32 || secret.length > 128) return { ok: false, reason: "malformed" };
+  const parts = split(presentedToken);
+  if (!parts) return { ok: false, reason: "malformed" };
+  const { sessionId, secret } = parts;
   const next = newSecret();
   try {
     const status = await ports.rotate(sessionId, digest(secret), digest(next));
     return status === "ok" ? { ok: true, refreshToken: `${sessionId}.${next}` } : { ok: false, reason: status };
   } catch {
     return { ok: false, reason: "dependency" };
+  }
+}
+
+// Logout needs the session's current refresh token, so possessing a session id alone cannot end someone else's session.
+// A stale (already rotated) or unknown token ends nothing; the caller should still clear its own cookie either way.
+export async function signOut(ports: SignInPorts, presentedToken: string): Promise<{ ok: boolean }> {
+  const parts = split(presentedToken);
+  if (!parts) return { ok: false };
+  try {
+    return { ok: await ports.revoke(parts.sessionId, digest(parts.secret)) };
+  } catch {
+    return { ok: false };
   }
 }

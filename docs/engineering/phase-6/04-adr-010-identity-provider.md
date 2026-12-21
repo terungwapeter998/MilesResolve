@@ -55,11 +55,15 @@ Realm definition: `tools/identity/keycloak/realm.template.json` (secrets and use
 | ID token verification (algorithm allow-list, key by `kid`, issuer, audience, expiry, nonce, subject; `amr` or configured `acr` for multi-factor) | `application/oidc-verify.ts` | `oidc-verify.test.ts` (12 cases); signature, nonce and algorithm checks were each disabled in turn and each was caught; and against real tokens in the e2e run |
 | Login start (PKCE, state, nonce, optional level) and callback (state check, code exchange, 5 s timeout, 64 KB cap, no redirects, no echo of secrets, one refresh-and-retry on an unknown key id) | `application/oidc-flow.ts` | `oidc-flow.test.ts`, `jwks.test.ts`, e2e |
 | Signing-key fetch and cache (https only, size and key-count caps, shared in-flight request, rate-limited refresh, bounded stale use, fail closed) | `application/jwks.ts` | `jwks.test.ts` (7 cases); the real key set loads in the e2e run |
-| Session creation and refresh over ports; only digests stored | `application/sign-in-service.ts` | `sign-in-service.test.ts` |
+| Session creation, refresh and logout over ports; only digests stored; logout needs the current refresh token | `application/sign-in-service.ts` | `sign-in-service.test.ts` |
+| SQL-backed ports (constant parameterised statements; five-status allow-list for rotation; any unexpected row shape is an error) and the connection pool (timeouts, credentials supplied by the caller) | `infrastructure/pg-session-ports.ts`, `infrastructure/pg-pool.ts` | `pg-session-ports.test.ts` (5 cases with a fake driver) and `security/tests/rls/session_ports_check.mjs` (11 checks over a real connection as `mr_identity`, run inside the identity database suite and therefore in CI). Logout-token and replay-status handling were each broken on purpose and the real-database test caught both |
 
-## 6. Not implemented
+## 6. Dependency added: `pg` 8.23.1
 
-- A TypeScript implementation of `SignInPorts` that calls the session tables, and a database integration test of it (the SQL itself is tested in the identity database suite; the TypeScript that would call it does not exist, and there is no database driver dependency).
+Approved by the owner 2026-12-21. Exact version, MIT licence, published 2026-09-30; with `@types/pg` 8.23.1 as a development dependency. It brings 14 packages in total, none declares an install script, `npm audit` reported 0 vulnerabilities at install, and the optional native driver (`pg-native`) is not installed. `.npmrc` `ignore-scripts=true` and `save-exact=true` stand; CI installs with `npm ci --ignore-scripts`. Used only under `modules/identity-access/infrastructure`; the domain layer is still forbidden to import it.
+
+## 7. Not implemented
+
 - HTTP routes, cookies, CSRF protection, rate limiting; logout and back-channel logout; the explicit identity-linking and invitation-acceptance flows; SAML.
 - The platform policy that decides when a user must be asked for level 2 (for example operators, administrators and `REQUIRE_STEP_UP` decisions).
 - Real-server tests of key rotation, HTTPS, production-mode Keycloak, the password policy, email-verification enforcement, service accounts, and the e2e run in CI.

@@ -35,6 +35,7 @@ jobs:
         with:
           node-version: 24.19.0
       - run: python3 --version && node --version && ls /usr/lib/postgresql
+      - run: npm ci --ignore-scripts
       - run: python3 security/tests/rls/run_rls_tests.py
       - run: python3 security/tests/rls/run_signed_context_tests.py
       - run: python3 security/tests/rls/run_tenant_registry_tests.py

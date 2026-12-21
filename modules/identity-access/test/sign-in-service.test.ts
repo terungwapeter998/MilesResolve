@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { signIn, refreshSession, GENERIC_REFUSAL, type SignInPorts, type VerifiedAssertion, type RefreshStatus } from "../api/index.ts";
+import { signIn, refreshSession, signOut, GENERIC_REFUSAL, type SignInPorts, type VerifiedAssertion, type RefreshStatus } from "../api/index.ts";
 
 const SID = "11111111-1111-4111-8111-111111111111";
 const NOW = 10_000;
@@ -14,6 +14,7 @@ function ports(over: Partial<SignInPorts> = {}) {
     findLink: async () => ({ principalId: "p1", linkState: "active", principalState: "active" }),
     openSession: async (i) => { log.opened.push(i); return SID; },
     rotate: async (sid, a, b) => { log.rotated.push([sid, a, b]); return "ok"; },
+    revoke: async () => true,
     ...over,
   };
   return { p, log };
@@ -73,4 +74,19 @@ test("malformed refresh tokens never touch storage", async () => {
     assert.deepEqual(await refreshSession(p, t), { ok: false, reason: "malformed" });
   }
   assert.equal(log.rotated.length, 0);
+});
+
+test("logout presents the digest of the current secret and reports whether a session ended", async () => {
+  const seen: [string, string][] = [];
+  const p = ports({ revoke: async (sid, h) => { seen.push([sid, h]); return true; } }).p;
+  assert.deepEqual(await signOut(p, `${SID}.${"o".repeat(43)}`), { ok: true });
+  assert.deepEqual(seen, [[SID, sha("o".repeat(43))]]);
+  assert.deepEqual(await signOut(ports({ revoke: async () => false }).p, `${SID}.${"o".repeat(43)}`), { ok: false });
+});
+test("logout with a malformed token or a failing store ends nothing and does not throw", async () => {
+  let calls = 0;
+  const p = ports({ revoke: async () => { calls++; throw new Error("db down"); } }).p;
+  for (const t of ["", "nodot", `${SID}.short`, undefined as unknown as string]) assert.deepEqual(await signOut(p, t), { ok: false });
+  assert.equal(calls, 0);
+  assert.deepEqual(await signOut(p, `${SID}.${"o".repeat(43)}`), { ok: false });
 });

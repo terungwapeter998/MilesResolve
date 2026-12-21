@@ -664,6 +664,14 @@ def tests(db):
 
     yield "TEST", "neither the runtime role nor the platform role can read sessions or refresh one", session_unreadable
 
+    def typescript_session_code():
+        done = subprocess.run(["node", str(HERE / "session_ports_check.mjs"), str(db.port)], capture_output=True, text=True, encoding="utf-8")
+        shown = "\n".join(l for l in done.stdout.splitlines() if not l.startswith("PASS"))
+        assert done.returncode == 0, (shown or done.stderr)[-1500:]
+
+    yield "TEST", "the TypeScript session code (pg driver, real connection as the identity role) behaves correctly against the migrated database", \
+        typescript_session_code
+
     # ---- privileged grants (migration 002) ------------------------------------------------------------------------------
     OP, APPROVER, OTHER_OP = principal(), principal(), principal()
     WHY = "customer escalation 4821, investigating failed sync"
