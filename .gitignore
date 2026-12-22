@@ -14,3 +14,6 @@ __pycache__/
 
 # dependencies
 node_modules/
+
+# local deployment secrets
+deploy/secrets/

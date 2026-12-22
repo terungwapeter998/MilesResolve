@@ -17,5 +17,14 @@
   "identity.privileged_grant": "BC-02 identity-access",
   "identity.platform_role": "BC-02 identity-access",
   "identity.admin_change": "BC-02 identity-access",
-  "app.idempotency_record": "platform kernel"
+  "app.idempotency_record": "platform kernel",
+  "events.event_type": "platform kernel",
+  "events.subscription": "platform kernel",
+  "app.event": "platform kernel",
+  "app.event_delivery": "platform kernel",
+  "app.event_replay": "platform kernel",
+  "app.inbound_connection": "BC-03 interaction",
+  "app.content_hold": "BC-03 interaction",
+  "app.content_erasure": "BC-03 interaction",
+  "app.inbound_receipt": "BC-03 interaction"
 }

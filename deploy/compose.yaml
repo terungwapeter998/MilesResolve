@@ -1,0 +1,69 @@
+# A single-host deployment for evaluation. Secrets are files you create in deploy/secrets/ (see deploy/README.md);
+# none are stored in the repository. Run from the repository root: docker compose -f deploy/compose.yaml up --build
+name: milesresolve
+x-app: &app
+  build: { context: .., dockerfile: deploy/Dockerfile, target: app }
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  depends_on:
+    setup: { condition: service_completed_successfully }
+services:
+  database:
+    image: postgres:16
+    environment: { POSTGRES_DB: mr, POSTGRES_PASSWORD_FILE: /run/secrets/postgres }
+    secrets: [postgres]
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres", "-d", "mr"], interval: 3s, retries: 30 }
+    restart: unless-stopped
+  setup:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: setup }
+    depends_on:
+      database: { condition: service_healthy }
+    environment: { PGHOST: database, PGDATABASE: mr, PGUSER: postgres }
+    secrets: [postgres, mr_ingress, mr_relay, mr_app, mr_maintenance, mr_platform, token.key, token.kid]
+    entrypoint: ["sh", "-c", "export PGPASSWORD=$$(cat /run/secrets/postgres) && python3 tools/db/migrate.py && python3 tools/db/provision.py /run/secrets"]
+  ingest:
+    <<: *app
+    command: ["node", "apps/ingest/main.ts"]
+    environment:
+      PGHOST: database
+      PGDATABASE: mr
+      MR_HOST: 0.0.0.0
+      MR_PORT: "8080"
+      MR_ADMIN_HOST: 0.0.0.0
+      MR_ADMIN_PORT: "9090"
+      MR_SECRETS_DIR: /srv/connection-secrets
+      MR_TOKEN_KEY_FILE: /run/secrets/token.key
+      MR_TOKEN_KID: k1
+      MR_PASSWORD_FILE_MR_INGRESS: /run/secrets/mr_ingress
+    secrets: [mr_ingress, token.key]
+    volumes: ["./secrets/connections:/srv/connection-secrets:ro"]
+    # Only the loopback interface: put a TLS-terminating proxy in front, or set MR_TLS_CERT_FILE and MR_TLS_KEY_FILE.
+    ports: ["127.0.0.1:8080:8080"]
+  worker:
+    <<: *app
+    command: ["node", "apps/worker/main.ts"]
+    environment:
+      PGHOST: database
+      PGDATABASE: mr
+      MR_ADMIN_HOST: 0.0.0.0
+      MR_ADMIN_PORT: "9090"
+      MR_TOKEN_KEY_FILE: /run/secrets/token.key
+      MR_TOKEN_KID: k1
+      MR_PASSWORD_FILE_MR_RELAY: /run/secrets/mr_relay
+      MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
+      MR_PASSWORD_FILE_MR_MAINTENANCE: /run/secrets/mr_maintenance
+    secrets: [mr_relay, mr_app, mr_maintenance, token.key]
+secrets:
+  postgres: { file: ./secrets/postgres }
+  mr_ingress: { file: ./secrets/mr_ingress }
+  mr_relay: { file: ./secrets/mr_relay }
+  mr_app: { file: ./secrets/mr_app }
+  mr_maintenance: { file: ./secrets/mr_maintenance }
+  mr_platform: { file: ./secrets/mr_platform }
+  token.key: { file: ./secrets/token.key }
+  token.kid: { file: ./secrets/token.kid }
+volumes:
+  data:

@@ -1157,7 +1157,23 @@ def tests(db):
     EXCEPTIONS = {
         "every foreign key includes tenant_id": ["membership_principal_fk", "role_assignment_role_fkey"],
         "every policy is exactly the tenant predicate, except the dispatcher on the outbox":
-            ["membership.administrator_guard", "role_assignment.administrator_guard", "security_event.readable"],
+            [  # Phase 8: keys, routing, retention and erasure, exercised in run_event_tests.py
+             "content_erasure.operator_erasure",
+             "content_erasure.retention_log",
+             "content_hold.operator_hold",
+             "content_hold.retention_holds",
+             "event_delivery.operator_redrive",
+             "event_delivery.relay_keys",
+             "event_replay.operator_log",
+             "inbound_connection.ingress_route",
+             "inbound_connection.operator_manage",
+             "inbound_connection.retention_connections",
+             "inbound_receipt.operator_content",
+             "inbound_receipt.retention_receipts",
+             "membership.administrator_guard",
+             "role_assignment.administrator_guard",
+             "security_event.readable",
+            ],
     }
     for name in CATALOGUE_CHECKS:
         yield "TEST", "migrated schema keeps: " + name, \

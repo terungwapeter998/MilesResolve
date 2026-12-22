@@ -1,7 +1,8 @@
 {
   "modulesRoot": "modules",
   "modules": {
-    "identity-access": { "allow": [] }
+    "identity-access": { "allow": [] },
+    "interaction": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],

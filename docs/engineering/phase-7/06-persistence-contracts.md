@@ -40,6 +40,8 @@ unique on `(tenant_id, source_system, source_account, object_type, external_id)`
 
 ## 4. Events and outbox (PROPOSED, Phase 8)
 
+Update: the outbox and delivery are now built; see `../phase-8/PHASE_8_OUTBOX_INBOX_AND_IDEMPOTENCY_DESIGN.md`. The candidate events below still have no consumer and are not published.
+
 When the first consumer exists: an outbox row in the same transaction as the change, with `tenant_id`, event id, type, schema version, aggregate id and version, and references rather than content. Consumers must tolerate duplicates and reorder; exactly-once is not claimed. The dispatcher reads envelopes only, as the reference fixture's `dispatcher_read` policy illustrates.
 
 | Candidate event | Owner | Trigger |

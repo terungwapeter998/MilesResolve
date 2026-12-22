@@ -16,6 +16,6 @@
     "noEmit": true,
     "skipLibCheck": false
   },
-  "include": ["libs/**/*.ts", "modules/**/*.ts"],
+  "include": ["libs/**/*.ts", "modules/**/*.ts", "apps/**/*.ts"],
   "exclude": ["node_modules"]
 }

@@ -1,0 +1,26 @@
+# Prometheus alerting rules for the metrics served on each process's admin port. Thresholds are starting values, not agreed
+# service levels: tune them against real traffic.
+groups:
+  - name: milesresolve-events
+    rules:
+      - alert: DeliveriesParked
+        expr: mr_backlog{state="parked"} > 0
+        for: 5m
+        annotations: { summary: "Work is not happening: deliveries are parked and need an operator." }
+      - alert: DeliveriesDelayed
+        expr: mr_backlog_oldest_seconds{state="pending"} > 300
+        for: 5m
+        annotations: { summary: "Consumers are behind: the oldest waiting delivery is over five minutes old." }
+      - alert: WorkerFailing
+        expr: increase(mr_events_total{name="worker.failed"}[5m]) > 0
+        annotations: { summary: "The worker loop is failing." }
+      - alert: IntakeFailing
+        expr: increase(mr_events_total{name="ingest.failed"}[5m]) > 5
+        annotations: { summary: "Senders are getting 503." }
+      - alert: IntakeRefusing
+        expr: increase(mr_events_total{name="ingest.rejected"}[5m]) > 50
+        annotations: { summary: "Many refused requests: a wrong secret, a changed sender or probing." }
+      - alert: ProcessDown
+        expr: up{job=~"milesresolve.*"} == 0
+        for: 2m
+        annotations: { summary: "A MilesResolve process is not being scraped." }

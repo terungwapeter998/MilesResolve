@@ -15,4 +15,6 @@ LATER = [
     _file("IDENTITY", "identity", "sql", "004_integrity_and_concurrency.sql"),
     _file("ADMINS", "identity", "sql", "005_tenant_keeps_administrator.sql"),
     _file("IDEMPOTENCY", "idempotency", "sql", "001_idempotency_record.sql"),
+    _file("EVENTS", "events", "sql", "001_event_delivery.sql"),  # MR_MIGRATION_PHASE7_EVENTS substitutes a broken copy
+    _file("INTERACTION", "interaction", "sql", "001_inbound_webhook.sql"),
 ]

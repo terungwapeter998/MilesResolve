@@ -1,0 +1,13 @@
+# Every migration, in the order it is applied. tools/db/migrate.py reads this; a migration not listed here is an error.
+libs/foundation/sql/001_foundation.sql
+libs/tenant-context/sql/001_signed_tenant_context.sql
+libs/tenant-context/sql/002_tenant_registry.sql
+libs/identity/sql/001_identity_foundation.sql
+libs/identity/sql/002_sessions_and_privileged_grants.sql
+libs/identity/sql/003_step_up_delegation_and_audit_gaps.sql
+libs/tenant-context/sql/003_registry_history_integrity.sql
+libs/identity/sql/004_integrity_and_concurrency.sql
+libs/identity/sql/005_tenant_keeps_administrator.sql
+libs/idempotency/sql/001_idempotency_record.sql
+libs/events/sql/001_event_delivery.sql
+libs/interaction/sql/001_inbound_webhook.sql
