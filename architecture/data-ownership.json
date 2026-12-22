@@ -1,0 +1,21 @@
+{
+  "_comment": "One authoritative owner per persisted table (Phase 7). security/tests/rls/run_data_integrity_tests.py fails when a table has no entry or an entry has no table.",
+  "app_private.tenant_keys": "BC-01 tenancy",
+  "platform.tenant": "BC-01 tenancy",
+  "platform.tenant_transition": "BC-01 tenancy",
+  "platform.tenant_lifecycle_event": "BC-01 tenancy",
+  "app.membership": "BC-02 identity-access",
+  "app.role_assignment": "BC-02 identity-access",
+  "app.delegation": "BC-02 identity-access",
+  "app.security_event": "BC-02 identity-access (interim, until BC-13 evidence and audit exists)",
+  "identity.principal": "BC-02 identity-access",
+  "identity.external_identity": "BC-02 identity-access",
+  "identity.permission": "BC-02 identity-access",
+  "identity.role": "BC-02 identity-access",
+  "identity.role_permission": "BC-02 identity-access",
+  "identity.session": "BC-02 identity-access",
+  "identity.privileged_grant": "BC-02 identity-access",
+  "identity.platform_role": "BC-02 identity-access",
+  "identity.admin_change": "BC-02 identity-access",
+  "app.idempotency_record": "platform kernel"
+}

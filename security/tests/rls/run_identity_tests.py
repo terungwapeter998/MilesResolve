@@ -20,6 +20,7 @@ import uuid
 from run_rls_tests import A, B, CATALOGUE, HERE, Cluster
 from run_signed_context_tests import KEY1, MIGRATION as MIGRATION_001, craft, mint, with_token
 from run_tenant_registry_tests import MIGRATION_002
+from schema_files import LATER
 
 # MR_MIGRATION_IDENTITY lets the mutation checks run a deliberately broken copy; CI never sets it.
 MIGRATION_ID = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY")
@@ -123,10 +124,11 @@ def tests(db):
     def principal_state():
         p = principal()
         sees(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{p}' RETURNING state", ["disabled"], "mr_identity")
-        sees(f"UPDATE identity.principal SET state = 'active' WHERE id = '{p}' RETURNING state", ["active"], "mr_identity")
-        refused(f"UPDATE identity.principal SET state = 'deleted' WHERE id = '{p}'", "violates check constraint", "mr_identity")
+        # owner decision 2026-12-21 (identity 005): a disabled principal is never re-enabled
+        refused(f"UPDATE identity.principal SET state = 'active' WHERE id = '{p}'", "principal: disabled is final", "mr_identity")
+        refused(f"UPDATE identity.principal SET state = 'deleted' WHERE id = '{principal()}'", "violates check constraint", "mr_identity")
 
-    yield "TEST", "a principal can be disabled and re-enabled and nothing else", principal_state
+    yield "TEST", "a principal can be disabled, never re-enabled, and nothing else", principal_state
 
     def runtime_cannot_write_identity():
         refused("INSERT INTO identity.principal (kind) VALUES ('human')", "permission denied", "mr_app")
@@ -293,7 +295,8 @@ def tests(db):
         assert decide(A, p, "role.assign") == "ALLOW"
         idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{p}'")
         assert decide(A, p, "role.assign") == "INVALID_PRINCIPAL"
-        idn(f"UPDATE identity.principal SET state = 'active' WHERE id = '{p}'")
+        p = principal()
+        m = member(A, p, role="tenant_admin")
         assert decide(A, p, "role.assign") == "ALLOW"
         admin(f"UPDATE app.role_assignment SET state = 'revoked' WHERE membership_id = '{m}'")
         assert decide(A, p, "role.assign") == "DENY"
@@ -1023,10 +1026,14 @@ def tests(db):
         admin(f"UPDATE app.membership SET status = 'suspended' WHERE id = '{m_i2}'")
         assert can() == "DENY", "a suspended initiator cannot back an agent"
         admin(f"UPDATE app.membership SET status = 'active' WHERE id = '{m_i2}'")
-        idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{init2}'")
-        assert can() == "DENY", "a disabled initiator cannot back an agent"
-        idn(f"UPDATE identity.principal SET state = 'active' WHERE id = '{init2}'")
-        assert can() == "ALLOW"
+        # disabling is final, so it gets its own initiator and agent
+        init3, ag3 = principal(), principal("service")
+        m_i3, m_a3 = member(A, init3, role="membership_manager"), member(A, ag3)
+        ok, _, err = as_a(init3, delegation_sql(m_i3, m_a3, "'membership.invite'"))
+        assert ok, err
+        assert decide(A, ag3, "membership.invite", mfa=False) == "ALLOW"
+        idn(f"UPDATE identity.principal SET state = 'disabled' WHERE id = '{init3}'")
+        assert decide(A, ag3, "membership.invite", mfa=False) == "DENY", "a disabled initiator cannot back an agent"
         admin(f"UPDATE app.membership SET status = 'suspended' WHERE id = '{m_a2}'")
         assert can() == "INVALID_PRINCIPAL", "a suspended agent has no access"
         admin(f"UPDATE app.membership SET status = 'active' WHERE id = '{m_a2}'")
@@ -1149,25 +1156,27 @@ def tests(db):
     # Two checks have exactly-named, individually asserted exceptions; every other catalogue check must be empty.
     EXCEPTIONS = {
         "every foreign key includes tenant_id": ["membership_principal_fk", "role_assignment_role_fkey"],
-        "every policy is exactly the tenant predicate, except the dispatcher on the outbox": ["security_event.readable"],
+        "every policy is exactly the tenant predicate, except the dispatcher on the outbox":
+            ["membership.administrator_guard", "role_assignment.administrator_guard", "security_event.readable"],
     }
     for name in CATALOGUE_CHECKS:
         yield "TEST", "migrated schema keeps: " + name, \
-            lambda name=name: sees(CATALOGUE[name], EXCEPTIONS.get(name, []), "postgres")
+            lambda name=name: sees(f"SELECT * FROM ({CATALOGUE[name]}) found ORDER BY 1", EXCEPTIONS.get(name, []), "postgres")
 
     yield "TEST", "the two foreign keys without tenant_id point at global catalogues in the identity schema, not at tenant data", lambda: sees(
         "SELECT k.conname || '>' || k.confrelid::regclass FROM pg_constraint k WHERE k.conname IN "
         "('membership_principal_fk', 'role_assignment_role_fkey') ORDER BY 1",
         ["membership_principal_fk>identity.principal", "role_assignment_role_fkey>identity.role"], "postgres")
 
-    yield "TEST", "the only policy that is not the plain tenant predicate is the event read gate, which only narrows it", lambda: sees(
+    yield "TEST", "the event read gate only narrows the tenant predicate; the guard policies are read-only and for mr_guard alone", lambda: sees(
         "SELECT qual FROM pg_policies WHERE schemaname = 'app' AND tablename = 'security_event' AND policyname = 'readable'",
         ["((tenant_id = app.current_tenant()) AND (app.decide('security_event.read'::text) = 'ALLOW'::text))"], "postgres")
 
-    yield "TEST", "migrated schema: security definer functions are exactly the four allow-listed ones", lambda: sees(
+    yield "TEST", "migrated schema: security definer functions are exactly the five allow-listed ones", lambda: sees(
         "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
         "WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
-        ["app_verify.verify_active_tenant", "app_verify.verify_tenant", "identity_audit.record", "identity_audit.record_denial"], "postgres")
+        ["app_verify.verify_active_tenant", "app_verify.verify_tenant", "identity_audit.record", "identity_audit.record_denial",
+         "identity_guard.keep_administrator"], "postgres")
 
     yield "TEST", "migrated schema: no security definer function in the app or identity schemas", lambda: sees(
         "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
@@ -1203,7 +1212,8 @@ def main():
         for sql in ((HERE / "reference_schema.sql").read_text(encoding="utf-8"),
                     MIGRATION_001.read_text(encoding="utf-8"), MIGRATION_002.read_text(encoding="utf-8"),
                     MIGRATION_ID.read_text(encoding="utf-8"), MIGRATION_ID2.read_text(encoding="utf-8"),
-                    MIGRATION_ID3.read_text(encoding="utf-8")):
+                    MIGRATION_ID3.read_text(encoding="utf-8"),
+                    *(pathlib.Path(p).read_text(encoding="utf-8") for p in LATER)):
             ok, _, err = db.session(sql, "postgres")
             assert ok, err
         for kind, name, check in tests(db):
