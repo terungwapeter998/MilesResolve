@@ -4,7 +4,8 @@
     "identity-access": { "allow": [] },
     "interaction": { "allow": [] },
     "customer": { "allow": [] },
-    "ai-runtime": { "allow": [] }
+    "ai-runtime": { "allow": [] },
+    "interpretation": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],
