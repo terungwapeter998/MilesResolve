@@ -12,3 +12,7 @@ test("only the words of a message are taken", () => {
   assert.equal(of("message/rfc822", multi), "Hi");
   assert.equal(of("message/rfc822", "Content-Type: text/html\r\n\r\n<b>x</b>"), null);
 });
+
+test("a byte order mark is not part of the words", () => {
+  assert.equal(of("application/json", '\uFEFF{"text":"help"}'), "help");
+});

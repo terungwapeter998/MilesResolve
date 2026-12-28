@@ -55,6 +55,17 @@ async function expire() {
   }
 }
 
+// Each job on its own: a failed sweep must not also silence the backlog figures that alerts are raised from.
+async function housekeep() {
+  const jobs = [expire, async () => { // expiry first, so that the same sweep erases the messages
+    const erased = await purgeExpiredContent(maintenance);
+    if (erased > 0) log("content.expired", { count: erased });
+  }, report];
+  for (const job of jobs) {
+    await job().catch((error) => log("worker.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) }));
+  }
+}
+
 log("process.started", { consumers: consumers.length, aiProviders: providers.size });
 const ai = runAi();
 let nextHousekeeping = 0;
@@ -63,10 +74,7 @@ while (!stopping.signal.aborted) {
   try {
     claimed = (await relayOnce({ relayPool, appPool, mintToken, consumers, log })).claimed;
     if (Date.now() >= nextHousekeeping) {
-      await expire(); // before the purge, so that the same sweep erases the messages
-      const erased = await purgeExpiredContent(maintenance);
-      if (erased > 0) log("content.expired", { count: erased });
-      await report();
+      await housekeep();
       nextHousekeeping = Date.now() + housekeeping;
     }
   } catch (error) {

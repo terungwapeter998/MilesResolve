@@ -3,7 +3,7 @@ export function textOf(contentType: string, body: Uint8Array): string | null {
   const raw = Buffer.from(body).toString("utf8");
   if (contentType === "application/json") {
     let parsed: Record<string, unknown>;
-    try { parsed = JSON.parse(raw); } catch { return null; }
+    try { parsed = JSON.parse(raw.replace(/^\uFEFF/, "")); } catch { return null; }
     const value = [parsed?.text, parsed?.message].find((v) => typeof v === "string" && v.trim() !== "");
     return typeof value === "string" ? value.trim() : null;
   }

@@ -21,6 +21,7 @@ LATER = [
     _file("CUSTOMER", "customer", "sql", "001_customer_identity.sql"),  # MR_MIGRATION_PHASE7_CUSTOMER substitutes a broken copy
     LIBS / "interaction" / "sql" / "003_erased_customer_content.sql",
     LIBS / "interaction" / "sql" / "004_content_reader.sql",
+    LIBS / "interaction" / "sql" / "005_hold_race.sql",
     _file("AI", "ai-runtime", "sql", "001_ai_runtime.sql"),
     LIBS / "ai-runtime" / "sql" / "002_interpret_task.sql",
     LIBS / "ai-runtime" / "sql" / "003_erasure_race.sql",

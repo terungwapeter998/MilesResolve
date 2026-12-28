@@ -16,3 +16,17 @@ test("a webhook names its sender in one documented place", () => {
   assert.equal(hook({ sender: { name: "Only a name" } }), undefined);
   assert.deepEqual(hook({ sender: { id: 7, phone: "+2348030001111", verified: "yes" } }), { phone: "+2348030001111", verified: false });
 });
+
+test("a byte order mark does not stop a webhook being read", () => {
+  assert.deepEqual(senderOf("webhook", Buffer.from('\uFEFF{"sender":{"id":"u1"}}')), { externalId: "u1", verified: false });
+});
+test("a value the database would refuse is dropped, not passed on to sink the whole message", () => {
+  assert.equal(hook({ sender: { email: "a" } }), undefined);
+  assert.equal(hook({ sender: { id: "a\u0000b", phone: "1" } }), undefined);
+  assert.deepEqual(hook({ sender: { id: "u1", email: "a@", name: "x\u0000" } }), { externalId: "u1", verified: false });
+});
+test("an enormous From header is given up on quickly", () => {
+  const started = Date.now();
+  assert.equal(mail(`From: <${"@".repeat(64_000)}\n\nx`), undefined);
+  assert.ok(Date.now() - started < 1000);
+});

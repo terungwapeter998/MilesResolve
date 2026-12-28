@@ -15,6 +15,7 @@ libs/interaction/sql/002_sender_assertion.sql
 libs/customer/sql/001_customer_identity.sql
 libs/interaction/sql/003_erased_customer_content.sql
 libs/interaction/sql/004_content_reader.sql
+libs/interaction/sql/005_hold_race.sql
 libs/ai-runtime/sql/001_ai_runtime.sql
 libs/ai-runtime/sql/002_interpret_task.sql
 libs/ai-runtime/sql/003_erasure_race.sql

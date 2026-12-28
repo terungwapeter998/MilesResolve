@@ -284,5 +284,29 @@ await check("asking again needs ai.use even when the task is already queued", as
   await run(provider());
 });
 
+await check("an erasure requested while a hold is being placed waits for it and is refused (interaction 005)", async () => {
+  const receipt = await receive("order under dispute");
+  const operatorTx = async () => {
+    const c = await platform.connect();
+    await c.query("BEGIN");
+    await c.query("SELECT set_config('platform.session_id', $1, true), set_config('platform.session_secret', $2, true)", [session, secret]);
+    return c;
+  };
+  const holder = await operatorTx(), eraser = await operatorTx();
+  try {
+    await holder.query(`INSERT INTO app.content_hold (tenant_id, receipt_id, operator, db_user, reason)
+      VALUES ($1, $2, $3, session_user, 'held for a dispute under test')`, [A, receipt, operator]);
+    const erasing = eraser.query("SELECT app.erase_content($1, $2, $3, 'erasure requested under test')", [A, receipt, operator])
+      .then(() => eraser.query("COMMIT")).then(() => "erased", (e) => e.message);
+    await new Promise((r) => setTimeout(r, 300));
+    await holder.query("COMMIT");
+    assert.match(await erasing, /on hold/);
+    assert.equal((await sql(admin, "SELECT has_body FROM app.inbound_receipt WHERE id = $1", [receipt]))[0].has_body, true);
+  } finally {
+    await eraser.query("ROLLBACK").catch(() => {});
+    holder.release(); eraser.release();
+  }
+});
+
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));
 process.exit(failed ? 1 : 0);
