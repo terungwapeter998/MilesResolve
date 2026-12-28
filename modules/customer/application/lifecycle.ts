@@ -41,6 +41,24 @@ export async function identityStats(maintenance: Tx): Promise<{ metric: string; 
     .map((r) => ({ metric: r.metric, label: r.label, value: Number(r.value) }));
 }
 
+// ---- identity sources ---------------------------------------------------------------------------------------------------------
+export interface Source {
+  id: string; system: "connection" | "provider" | "manual"; account: string; label: string; authoritative: boolean; revokedAt: Date | null;
+}
+
+export async function identitySources(tx: Tx): Promise<Source[]> {
+  await tx.query("SELECT app.require('customer.administer')");
+  return rows<Source>(await tx.query(
+    `SELECT id, system, account, label, authoritative, revoked_at AS "revokedAt" FROM app.identity_source ORDER BY created_at`));
+}
+
+/** Until a source is registered, what it says is recorded as nobody's. The database decides who may register one. */
+export async function registerSource(tx: Tx, s: Pick<Source, "system" | "account" | "label" | "authoritative">): Promise<string> {
+  return rows<{ id: string }>(await tx.query(
+    `INSERT INTO app.identity_source (tenant_id, system, account, label, authoritative)
+     VALUES (app.current_tenant(), $1, $2, $3, $4) RETURNING id`, [s.system, s.account, s.label, s.authoritative]))[0]!.id;
+}
+
 // ---- finding records ----------------------------------------------------------------------------------------------------------
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export interface Found { id: string; kind: string; state: string; name: string | null; identifier: string | null }

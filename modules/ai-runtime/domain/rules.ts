@@ -150,6 +150,8 @@ export function authorizeTool(call: { name: string; input: unknown }, held: Read
 // ---- resilience --------------------------------------------------------------------------------------------------------------
 export const MAX_TRIES = 2; // per model
 export const retryable = (category: ErrorCategory) => TRANSIENT.has(category);
+/** A failed task worth asking for again: nothing answered, and only because of how things were at the time. */
+export const passing = (outcome: string) => outcome === "providers_unavailable" || TRANSIENT.has(outcome as ErrorCategory);
 export function backoffMs(attempt: number, retryAfterMs: number | null, random = Math.random()): number | null {
   if (retryAfterMs !== null && retryAfterMs > 10_000) return null; // too long to hold a worker: try another model
   return Math.max(retryAfterMs ?? 0, Math.round(500 * 2 ** (attempt - 1) * (0.5 + random)));

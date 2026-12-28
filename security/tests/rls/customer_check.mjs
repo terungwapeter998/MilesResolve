@@ -411,6 +411,74 @@ await check("the console answers only a signed-in person with permission, and se
   }
 });
 
+async function withConsole(work) {
+  const server = createServer(createConsoleHandler({ appPool: app, auth: async (_q, res) => void res.end(), log: () => {} }));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  // who: a principal id, or undefined for a system token. With a body the request is a POST.
+  const call = async (path, who, body, { tenant = A, mfa = true } = {}) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+      headers: { authorization: `Bearer ${token(tenant, who, mfa)}`, ...(body ? { "content-type": "application/json" } : {}) },
+      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+    return { status: res.status, body: await res.json() };
+  };
+  try { await work(call); } finally { server.close(); server.closeAllConnections(); }
+}
+
+await check("a person with customer.administer registers a source in the console, and messages from it then resolve", () => withConsole(async (call) => {
+  const connection = (await sql(admin, `INSERT INTO app.inbound_connection (tenant_id, channel, label, secret_ref, max_per_minute, retention_days)
+    VALUES ($1, 'webhook', 'console source', 'conn-src', 600, 30) RETURNING id`, [A]))[0].id;
+  const secret = "w".repeat(48);
+  const send = async () => {
+    const body = Buffer.from(JSON.stringify({ text: "hello", sender: { id: `ext-${unique()}` } }));
+    const headers = signWebhook({ secret, messageId: `m-${randomUUID()}`, timestamp: Math.floor(Date.now() / 1000), body });
+    const r = await ingest({ ingressPool, mintToken: token, secrets: async () => [secret] },
+      { connectionId: connection, headers, body, contentType: "application/json" });
+    assert.equal(r.kind, "accepted");
+    await relayOnce({ relayPool, appPool: app, mintToken: (t) => token(t), consumers, log() {} });
+    return count("app.interaction_customer WHERE receipt_id = $1", [r.receiptId]);
+  };
+  assert.equal(await send(), 0, "nothing is linked before the source is registered");
+
+  const wanted = { system: "connection", account: connection.toUpperCase(), label: "Web shop", authoritative: true };
+  for (const who of [agent, steward, nobody, undefined]) assert.equal((await call("/api/sources", who, wanted)).status, 403);
+  assert.equal((await call("/api/sources", boss, wanted, { mfa: false })).status, 403);
+  for (const bad of [{ system: "other" }, { account: "not-a-connection-id" }, { label: " " }, { label: "x".repeat(101) }, { authoritative: "yes" }]) {
+    assert.equal((await call("/api/sources", boss, { ...wanted, ...bad })).status, 400, JSON.stringify(bad));
+  }
+  const made = await call("/api/sources", boss, wanted);
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.equal((await call("/api/sources", boss, wanted)).status, 409);
+  assert.equal(await send(), 1);
+
+  const listed = await call("/api/sources", boss);
+  assert.deepEqual(listed.body.filter((s) => s.id === made.body.id).map((s) => [s.system, s.account, s.label, s.authoritative, s.revokedAt]),
+    [["connection", connection, "Web shop", true, null]]);
+  assert.equal((await call("/api/sources", agent)).status, 403);
+  assert.ok(!(await call("/api/sources", bossB, undefined, { tenant: B })).body.some((s) => s.id === made.body.id));
+}));
+
+await check("the console verifies and unlinks an identifier for those the database allows", () => withConsole(async (call) => {
+  const customer = await newCustomer({ email: `${unique()}@x.test` });
+  const context = await call(`/api/customers/${customer}/context`, agent);
+  const mail = context.body.identifiers.find((i) => i.kind === "email");
+  assert.equal(mail.id, (await identifiers(customer)).find((i) => i.kind === "email").id);
+  const verify = `/api/identifiers/${mail.id}/verify`, unlink = `/api/identifiers/${mail.id}/unlink`;
+  const how = { method: "code sent to the address" };
+
+  for (const who of [agent, nobody, undefined]) assert.equal((await call(verify, who, how)).status, 403);
+  assert.equal((await call(verify, steward, how, { mfa: false })).status, 403);
+  for (const method of [undefined, " ", "x".repeat(101)]) assert.equal((await call(verify, steward, { method })).status, 400);
+  assert.equal((await call(verify, bossB, how, { tenant: B })).status, 404);
+  assert.equal((await call(unlink, bossB, {}, { tenant: B })).status, 404);
+  assert.equal((await call(verify, steward, how)).status, 200);
+  assert.equal((await call(verify, steward, how)).status, 404);
+
+  assert.equal((await call(unlink, agent, {})).status, 403, "a verified identifier needs customer.verify");
+  assert.equal((await call(unlink, steward, {})).status, 200);
+  assert.equal((await call(unlink, steward, {})).status, 409);
+  assert.deepEqual((await identifiers(customer)).map((i) => i.kind), ["external"]);
+}));
+
 await check("erasure names the living record, once: a merged or already erased one is refused", async () => {
   const from = await newCustomer({ email: `${unique()}@x.test` }), to = await newCustomer({}, "shop");
   await inTenant(A, steward, (tx) => merge(tx, from, to, "same person confirmed by invoice"));
