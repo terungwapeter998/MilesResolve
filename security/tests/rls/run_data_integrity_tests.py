@@ -453,7 +453,7 @@ def tests(db, seeded):
         # reference_schema.sql is a test fixture, not product schema
         fixtures = {"app.customer", "app.support_case", "app.business_intent", "app.ledger", "app.outbox"}
         actual = set(run("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                         "WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution')")) - fixtures
+                         "WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution', 'ai')")) - fixtures
         assert actual == listed, f"unowned: {sorted(actual - listed)}; listed but absent: {sorted(listed - actual)}"
 
     yield "every persisted table has exactly one recorded owner", every_table_has_one_owner
