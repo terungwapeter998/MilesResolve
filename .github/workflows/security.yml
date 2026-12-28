@@ -46,6 +46,7 @@ jobs:
       - run: python3 security/tests/rls/run_customer_tests.py
       - run: python3 security/tests/rls/run_ai_tests.py
       - run: python3 security/tests/rls/run_interpretation_tests.py
+      - run: python3 security/tests/rls/run_knowledge_tests.py
       - run: python3 security/tests/rls/data_dictionary.py --check
   identity-provider:
     runs-on: ubuntu-24.04

@@ -53,5 +53,10 @@
   "app.ai_attempt": "BC-07 ai-runtime",
   "app.ai_event": "BC-07 ai-runtime",
   "app.ai_proposal": "BC-07 ai-runtime",
-  "app.interpretation": "BC-08 interpretation"
+  "app.interpretation": "BC-08 interpretation",
+  "app.knowledge_source": "BC-06 knowledge",
+  "app.knowledge_document": "BC-06 knowledge",
+  "app.knowledge_version": "BC-06 knowledge",
+  "app.knowledge_passage": "BC-06 knowledge",
+  "app.knowledge_retrieval": "BC-06 knowledge"
 }

@@ -1,0 +1,10 @@
+{
+  "$comment": "knowledge.withdrawn v1. Owner BC-06. Identifiers only; the text stays in app.knowledge_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["documentId", "versionId"],
+  "properties": {
+    "documentId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "versionId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }
+  }
+}

@@ -6,7 +6,7 @@ import { PERMISSIONS, ROLES } from "../api/index.ts";
 const read = (path: string) => readFileSync(new URL(`../../../libs/${path}`, import.meta.url), "utf8");
 const sql = read("identity/sql/001_identity_foundation.sql");
 const added = read("customer/sql/001_customer_identity.sql") // permissions and roles added after the foundation
-  + read("ai-runtime/sql/001_ai_runtime.sql");
+  + read("ai-runtime/sql/001_ai_runtime.sql") + read("knowledge/sql/001_knowledge.sql");
 
 test("the TypeScript permission list equals the permissions seeded in the migration", () => {
   const block = /INSERT INTO identity\.permission \(code, description\) VALUES([\s\S]*?);/.exec(sql)?.[1] ?? "";
@@ -17,8 +17,9 @@ test("the TypeScript permission list equals the permissions seeded in the migrat
 });
 test("the TypeScript roles equal the roles and role-permission rows seeded in the migration", () => {
   const roles = [...(/INSERT INTO identity\.role \(name\) VALUES([\s\S]*?);/.exec(sql)?.[1] ?? "").matchAll(/\('([a-z_]+)'\)/g)].map((m) => m[1]).sort();
-  const extra = /INSERT INTO identity\.role \(name\) VALUES([\s\S]*?);/.exec(added)?.[1] ?? "";
-  roles.push(...[...extra.matchAll(/\('([a-z_]+)'\)/g)].map((m) => m[1] as string));
+  for (const insert of added.matchAll(/INSERT INTO identity\.role \(name\) VALUES([\s\S]*?);/g)) {
+    roles.push(...[...insert[1]!.matchAll(/\('([a-z_]+)'\)/g)].map((m) => m[1] as string));
+  }
   assert.deepEqual(roles.sort(), Object.keys(ROLES).sort());
   const granted: Record<string, Set<string>> = {};
   for (const m of (sql + added).matchAll(/\('([a-z_]+)', '([a-z_.]+)'\)/g)) (granted[m[1] as string] ??= new Set()).add(m[2] as string);
