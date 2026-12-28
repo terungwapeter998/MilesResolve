@@ -301,7 +301,7 @@ Indexes:
 - `btree (tenant_id, id) (ai_proposal_pkey)`
 - `btree (tenant_id, task_id) (ai_proposal_tenant_id_task_id_key)`
 
-Triggers: guard, record, record_new
+Triggers: guard, record, record_new, with_content
 
 ## app.ai_task
 
@@ -485,7 +485,7 @@ Indexes:
 
 - `btree (tenant_id, id) (customer_erasure_pkey)`
 
-Triggers: erase_apply, erase_check, no_delete, no_truncate, no_update
+Triggers: erase_apply, erase_check, erase_living_record, no_delete, no_truncate, no_update
 
 ## app.customer_fact
 
@@ -598,7 +598,7 @@ Indexes:
 
 - `btree (tenant_id, id) (customer_merge_pkey)`
 
-Triggers: merge_apply, merge_check, merge_restore, merge_reverse, no_delete, no_truncate
+Triggers: merge_apply, merge_check, merge_keeps_verification, merge_restore, merge_reverse, merge_zreopen, no_delete, no_truncate
 
 ## app.customer_reassignment
 
@@ -1163,7 +1163,7 @@ Indexes:
 - `btree (tenant_id, receipt_id, generation) (interpretation_tenant_id_receipt_id_generation_key)`
 - `btree (tenant_id, task_id) (interpretation_tenant_id_task_id_key)`
 
-Triggers: guard
+Triggers: guard, with_content
 
 ## app.membership
 
