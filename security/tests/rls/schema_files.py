@@ -23,5 +23,6 @@ LATER = [
     LIBS / "interaction" / "sql" / "004_content_reader.sql",
     _file("AI", "ai-runtime", "sql", "001_ai_runtime.sql"),
     LIBS / "ai-runtime" / "sql" / "002_interpret_task.sql",
+    LIBS / "ai-runtime" / "sql" / "003_erasure_race.sql",
     LIBS / "interpretation" / "sql" / "001_interpretation.sql",
 ]

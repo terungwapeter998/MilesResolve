@@ -17,4 +17,5 @@ libs/interaction/sql/003_erased_customer_content.sql
 libs/interaction/sql/004_content_reader.sql
 libs/ai-runtime/sql/001_ai_runtime.sql
 libs/ai-runtime/sql/002_interpret_task.sql
+libs/ai-runtime/sql/003_erasure_race.sql
 libs/interpretation/sql/001_interpretation.sql

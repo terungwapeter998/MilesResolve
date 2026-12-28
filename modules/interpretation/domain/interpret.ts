@@ -23,7 +23,7 @@ export type Outcome =
 
 export function interpret(answer: Answer, input: Input): Outcome {
   const lists = [answer.languages, answer.intents, answer.topics, answer.entities, answer.urgencySignals];
-  if (lists.some((l) => l.length > MAX_ITEMS)) return { ok: false, problem: "too_many" };
+  if (lists.some((l) => l.length > MAX_ITEMS) || input.spans.length > MAX_ITEMS) return { ok: false, problem: "too_many" };
   if (answer.languages.some((l) => !/^[a-z]{2,3}$/.test(l.code))) return { ok: false, problem: "invalid_language" };
 
   let unfound = false;

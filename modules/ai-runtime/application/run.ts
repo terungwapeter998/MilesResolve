@@ -26,6 +26,7 @@ export interface SinkInput {
 export type Sink = (tx: Tx, input: SinkInput) => Promise<string | null>;
 // These have no review queue of their own: without a sink there is nowhere for an answer to go, so no model is called.
 const NEEDS_SINK: ReadonlySet<TaskName> = new Set(["interpret"]);
+const MAX_UNSTORED = 3;
 
 export async function enqueue(tx: Tx, task: TaskName, receiptId: string, correlationId: string, generation = 0): Promise<string | null> {
   return rows<{ id: string }>(await tx.query(
@@ -38,6 +39,7 @@ export async function requestAgain(tx: Tx, task: TaskName, receiptId: string, co
   const latest = async () => rows<{ id: string; generation: number; status: string }>(await tx.query(
     "SELECT id, generation, status FROM app.ai_task WHERE task = $1 AND receipt_id = $2 ORDER BY generation DESC LIMIT 1",
     [task, receiptId]))[0];
+  await tx.query("SELECT app.require('ai.use')"); // the early return below would otherwise skip the database's check
   const last = await latest();
   if (last && (last.status === "queued" || last.status === "running")) return last.id;
   return await enqueue(tx, task, receiptId, correlationId, last ? last.generation + 1 : 0)
@@ -67,6 +69,10 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
      FROM app.ai_policy`))[0];
   if (!policy?.enabled) return deny("ai_disabled");
   if (NEEDS_SINK.has(t.task) && !deps.sinks?.[t.task]) return deny("no_sink");
+  // A model answered, or may have, and nothing came of it, more than once: the fault is ours and paying again will not mend it.
+  const unfinished = rows<{ n: number }>(await tx.query(
+    "SELECT count(*)::int AS n FROM app.ai_attempt WHERE task_id = $1 AND (outcome = 'ok' OR outcome IS NULL)", [t.id]))[0]!.n;
+  if (unfinished >= MAX_UNSTORED) return deny("too_many_attempts");
   const route = rows<{ version: number; promptVersion: number; models: string[]; system: string }>(await tx.query(
     `SELECT r.version, r.prompt_version AS "promptVersion", r.models, p.system FROM ai.route r
      JOIN ai.prompt p ON p.task = r.task AND p.version = r.prompt_version WHERE r.task = $1 ORDER BY r.version DESC LIMIT 1`, [t.task]))[0];
@@ -162,6 +168,11 @@ export async function runNext(deps: Deps): Promise<boolean> {
       await sleep(got.waitMs);
     }
   }
+  // Too busy is not a fault of this task: it goes back to wait.
+  if (outcome === "concurrency_limit") {
+    await deps.inTenant((tx) => tx.query("UPDATE app.ai_task SET status = 'queued' WHERE id = $1 AND status = 'running'", [plan.id]));
+    return false;
+  }
   if (outcome !== DONE) {
     await deps.inTenant((tx) => finish(tx, plan.id, "failed", outcome));
     deps.log("ai.task_failed", { code: outcome });
@@ -175,7 +186,7 @@ async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string
   const checked = validate(plan.task, text, plan.input);
   if (!checked.ok) return `invalid_${checked.problem}`;
   const reasons = riskReasons(plan.raw);
-  return deps.inTenant(async (tx) => {
+  const store = () => deps.inTenant(async (tx) => {
     // Another worker may have taken the task over and finished it while this one waited for the model.
     const open = rows(await tx.query("SELECT 1 FROM app.ai_task WHERE id = $1 AND status = 'running' FOR UPDATE", [plan.id]));
     if (open.length === 0) return DONE;
@@ -198,4 +209,12 @@ async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string
     await finish(tx, plan.id, "succeeded", "proposed");
     return DONE;
   });
+  try {
+    return await store();
+  } catch (error) {
+    const { code, message } = error as { code?: string; message?: string };
+    if (code === "55000" && message === "receipt: content is erased") return "no_content";
+    if (code?.startsWith("22") || code?.startsWith("23")) return "not_stored"; // the data will be refused every time
+    throw error;
+  }
 }

@@ -22,7 +22,7 @@ test("a quote around a removed address points at the whole address in the origin
   const spans = [{ kind: "email" as const, start: 9, end: 25 }];
   assert.equal(slice(original, locate("to [email removed] today", sent, original, spans)!), "to ada@example.test today");
   assert.equal(slice(original, locate("today", sent, original, spans)!), "today");
-  assert.equal(slice(original, locate("email", sent, original, spans)!), "ada@example.test");
+  assert.equal(slice(original, locate("[email removed]", sent, original, spans)!), "ada@example.test");
 });
 
 test("a quote that is not there, or is empty, is not located", () => {
@@ -37,4 +37,14 @@ test("the first occurrence is taken and marked as repeated", () => {
 
 test("half of an emoji is not a quote", () => {
   assert.equal(locate("\ud83d", "😀", "😀", []), null);
+});
+
+test("a word that only occurs inside a placeholder is not the customer's word", () => {
+  const original = "Call +44 20 7946 0958, my phone is broken";
+  const sent = "Call [phone removed], my phone is broken";
+  const spans = [{ kind: "phone" as const, start: 5, end: 21 }];
+  const at = locate("phone", sent, original, spans)!;
+  assert.equal(slice(original, at), "phone");
+  assert.equal(at.repeated, false);
+  assert.equal(locate("removed", sent, original, spans), null);
 });

@@ -220,5 +220,69 @@ await check("erasing a message empties its interpretation and keeps the fact tha
   assert.ok(after.length > 0 && after.every((r) => r.result === null));
 });
 
+await inTenant(A, boss, (tx) => setPolicy(tx, policy));
+const connectionKept = () => sql(admin, "UPDATE app.inbound_connection SET retention_days = 30 WHERE id = $1", [connection]);
+await connectionKept();
+
+await check("a message erased between the last check and the write leaves nothing behind", async () => {
+  const receipt = await receive("order erased at the last moment");
+  await deliver();
+  await run(provider(), { sinks: { interpret: async (tx, input) => { await expire(input.receiptId); return record(tx, input); } } });
+  assert.equal((await stored(receipt)).length, 0);
+  assert.equal((await tasks(receipt))[0].outcome, "no_content");
+  await connectionKept();
+});
+
+await check("an answer that cannot be stored fails the task once and is not paid for again", async () => {
+  const many = Array.from({ length: 500 }, (_, i) => `a${i}@b.co`).join(" ");
+  let receipt = await receive(`order ${many}`);
+  await deliver();
+  await run(provider());
+  assert.deepEqual([(await tasks(receipt))[0].status, (await tasks(receipt))[0].outcome], ["failed", "too_many"]);
+  receipt = await receive("order the database refuses");
+  await deliver();
+  await run(provider(), { sinks: { interpret: async (tx) => { await tx.query("SELECT 1/0"); return null; } } });
+  assert.deepEqual([(await tasks(receipt))[0].status, (await tasks(receipt))[0].outcome], ["failed", "not_stored"]);
+});
+
+await check("a task that keeps dying after the model answered is given up", async () => {
+  const receipt = await receive("order that keeps failing to save");
+  await deliver();
+  const p = provider();
+  const broken = { sinks: { interpret: async () => { throw new Error("process trouble"); } } };
+  for (let i = 0; i < 5; i++) {
+    await run(p, broken).catch(() => {});
+    await sql(admin, "ALTER TABLE app.ai_task DISABLE TRIGGER USER");
+    await sql(admin, "UPDATE app.ai_task SET started_at = now() - interval '11 minutes' WHERE receipt_id = $1 AND status = 'running'", [receipt]);
+    await sql(admin, "ALTER TABLE app.ai_task ENABLE TRIGGER USER");
+  }
+  assert.equal(p.seen.length, 3);
+  assert.deepEqual([(await tasks(receipt))[0].status, (await tasks(receipt))[0].outcome], ["denied", "too_many_attempts"]);
+});
+
+await check("work refused for being too busy waits its turn and is not failed", async () => {
+  await sql(admin, "ALTER TABLE app.ai_policy DISABLE TRIGGER USER");
+  await sql(admin, "UPDATE app.ai_policy SET max_concurrent = 1 WHERE tenant_id = $1", [A]);
+  await sql(admin, "ALTER TABLE app.ai_policy ENABLE TRIGGER USER");
+  const first = await receive("order first");
+  await deliver();
+  const second = await receive("order second");
+  await deliver();
+  let did;
+  await run(provider(async () => { did = await run(provider()); return answer(); }));
+  assert.equal(did, false);
+  assert.equal((await tasks(second))[0].status, "queued");
+  await run(provider());
+  assert.deepEqual([(await stored(first)).length, (await stored(second)).length], [1, 1]);
+});
+
+await check("asking again needs ai.use even when the task is already queued", async () => {
+  const receipt = await receive("order permission");
+  await deliver();
+  const stranger = await person(A, "member");
+  await assert.rejects(inTenant(A, stranger, (tx) => requestAgain(tx, "interpret", receipt, randomUUID())), denied);
+  await run(provider());
+});
+
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));
 process.exit(failed ? 1 : 0);

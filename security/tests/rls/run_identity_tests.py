@@ -1189,6 +1189,8 @@ def tests(db):
              "interaction_customer.retention_links",
              "interaction_sender.operator_erases",
              "interaction_sender.retention_erases",
+             "interpretation.operator_erases",  # run_interpretation_tests.py
+             "interpretation.retention_erases",
              "membership.administrator_guard",
              "role_assignment.administrator_guard",
              "security_event.readable",

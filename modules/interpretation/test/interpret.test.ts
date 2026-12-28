@@ -68,3 +68,10 @@ test("scoring compares the primary intent, the intent set and abstention, and fa
   assert.deepEqual(score(value(), text), { primary: "refund.request", intents: "order.tracking,refund.request", abstention: "none" });
   assert.equal(score(value({ entities: [{ type: "sku", quote: "nope" }] }), text), null);
 });
+
+test("a message full of addresses is refused rather than overflowing what can be stored", () => {
+  const spans = Array.from({ length: 41 }, (_, i) => ({ kind: "email" as const, start: i, end: i + 1 }));
+  const r = interpret(value({ languages: [], intents: [], topics: [], entities: [] }) as never,
+    { sent: "x".repeat(41), original: "x".repeat(41), spans, riskReasons: [] });
+  assert.deepEqual(r, { ok: false, problem: "too_many" });
+});

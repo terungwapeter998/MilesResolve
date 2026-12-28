@@ -7,7 +7,7 @@
 -- security-review: Phase 10 slice 1 design; independent review pending
 -- dynamic-sql-reviewed: none; EXECUTE appears only as a trigger clause
 -- index-lock-ack: new table, nothing to block
--- Requires interaction 001, events 001 and ai-runtime 002. Holds codes and positions only, never words of a message.
+-- Requires interaction 001, events 001 and ai-runtime 003. Holds codes and positions only, never words of a message.
 
 BEGIN;
 
@@ -52,10 +52,12 @@ BEGIN
 END
 $$;
 CREATE TRIGGER guard BEFORE INSERT OR UPDATE OR DELETE ON app.interpretation FOR EACH ROW EXECUTE FUNCTION app.interpretation_guard();
+CREATE TRIGGER with_content BEFORE INSERT ON app.interpretation FOR EACH ROW EXECUTE FUNCTION app.require_content();
 
 CREATE FUNCTION app.interpretation_erased_with_content() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog
 AS $$
 BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('receipt_erasure:' || OLD.tenant_id::text || ':' || OLD.id::text, 0));
   UPDATE app.interpretation SET result = NULL WHERE tenant_id = OLD.tenant_id AND receipt_id = OLD.id AND has_result;
   RETURN NULL;
 END

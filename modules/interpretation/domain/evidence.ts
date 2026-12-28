@@ -23,12 +23,25 @@ const splits = (text: string, at: number) => // between the two halves of one ch
 
 export function locate(quote: string, sent: string, original: string, spans: Span[]): Evidence | null {
   if (quote === "") return null;
-  const found = sent.indexOf(quote);
+  // Words inside a placeholder are ours, not the customer's. A quote of the whole placeholder stands for what it replaced.
+  let shift = 0;
+  const ours = spans.map((s) => {
+    const from = s.start - shift, to = from + placeholder(s).length;
+    shift += s.end - s.start - placeholder(s).length;
+    return [from, to] as const;
+  });
+  const theirs = (at: number) => !ours.some(([from, to]) => at >= from && at + quote.length <= to && quote.length < to - from);
+  const next = (after: number) => {
+    let at = sent.indexOf(quote, after);
+    while (at >= 0 && !theirs(at)) at = sent.indexOf(quote, at + 1);
+    return at;
+  };
+  const found = next(0);
   if (found < 0 || splits(sent, found) || splits(sent, found + quote.length)) return null;
   const points = (end: number) => [...original.slice(0, end)].length;
   return {
     start: points(toOriginal(found, spans, "start")),
     end: points(toOriginal(found + quote.length, spans, "end")),
-    repeated: sent.indexOf(quote, found + 1) >= 0,
+    repeated: next(found + 1) >= 0,
   };
 }
