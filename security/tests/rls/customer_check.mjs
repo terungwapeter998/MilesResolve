@@ -406,5 +406,38 @@ await check("the console answers only a signed-in person with permission, and se
   server.closeAllConnections();
 });
 
+await check("erasure names the living record, once: a merged or already erased one is refused", async () => {
+  const from = await newCustomer({ email: `${unique()}@x.test` }), to = await newCustomer({}, "shop");
+  await inTenant(A, steward, (tx) => merge(tx, from, to, "same person confirmed by invoice"));
+  const erase = (id) => inTenant(A, boss, (tx) => eraseCustomer(tx, id, "subject request 21, identity checked"));
+  await assert.rejects(erase(from), /active record/);
+  await erase(to);
+  assert.deepEqual([(await state(from)).state, (await state(to)).state], ["erased", "erased"]);
+  await assert.rejects(erase(to), /active record/);
+});
+
+await check("a merge never leaves a verification behind on the record that goes away", async () => {
+  const email = `${unique()}@x.test`;
+  const a = await newCustomer({ email }), b = await newCustomer({ email }, "shop");
+  const mail = (await identifiers(a)).find((i) => i.kind === "email");
+  await inTenant(A, steward, (tx) => verifyIdentifier(tx, mail.id, "code sent to the address"));
+  await assert.rejects(inTenant(A, steward, (tx) => merge(tx, a, b, "same person confirmed by invoice")), /other way round/);
+  await inTenant(A, steward, (tx) => merge(tx, b, a, "same person confirmed by invoice"));
+  assert.equal((await identifiers(a)).find((i) => i.kind === "email").state, "verified");
+});
+
+await check("reversing a merge brings back the other comparisons the merge set aside", async () => {
+  const email = `${unique()}@x.test`;
+  const a = await newCustomer({ email }, "crm"), c = await newCustomer({ email }, "shop"), b = await newCustomer({}, "shop");
+  await say("shop", { externalId: (await identifiers(c)).find((i) => i.kind === "external").value, email });
+  const [low, high] = [a, c].sort();
+  const pair = async () => (await sql(admin, "SELECT state FROM app.duplicate_candidate WHERE customer_a = $1 AND customer_b = $2", [low, high]))[0].state;
+  assert.equal(await pair(), "open");
+  const id = await inTenant(A, steward, (tx) => merge(tx, a, b, "same person confirmed by invoice"));
+  assert.equal(await pair(), "superseded");
+  await inTenant(A, steward, (tx) => reverseMerge(tx, id, "they are twins after all"));
+  assert.equal(await pair(), "open");
+});
+
 await Promise.all([admin, app, ingressPool, relayPool].map((p) => p.end()));
 process.exitCode = failed ? 1 : 0;

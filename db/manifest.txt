@@ -13,6 +13,7 @@ libs/events/sql/001_event_delivery.sql
 libs/interaction/sql/001_inbound_webhook.sql
 libs/interaction/sql/002_sender_assertion.sql
 libs/customer/sql/001_customer_identity.sql
+libs/customer/sql/002_merge_and_erasure_gaps.sql
 libs/interaction/sql/003_erased_customer_content.sql
 libs/interaction/sql/004_content_reader.sql
 libs/interaction/sql/005_hold_race.sql

@@ -19,6 +19,7 @@ LATER = [
     _file("INTERACTION", "interaction", "sql", "001_inbound_webhook.sql"),
     LIBS / "interaction" / "sql" / "002_sender_assertion.sql",
     _file("CUSTOMER", "customer", "sql", "001_customer_identity.sql"),  # MR_MIGRATION_PHASE7_CUSTOMER substitutes a broken copy
+    LIBS / "customer" / "sql" / "002_merge_and_erasure_gaps.sql",
     LIBS / "interaction" / "sql" / "003_erased_customer_content.sql",
     LIBS / "interaction" / "sql" / "004_content_reader.sql",
     LIBS / "interaction" / "sql" / "005_hold_race.sql",
