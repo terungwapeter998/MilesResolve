@@ -180,7 +180,7 @@ const poolOf = (answer: (sql: string) => unknown[]) => {
 test("intake: accepted, rejected and refused messages are logged without what they carried", async () => {
   const body = Buffer.from(`{"text":"${CANARY}","sender":{"email":"${CANARY}@example.test"}}`);
   const now = Math.floor(Date.now() / 1000);
-  const headers = signWebhook({ secret: SECRET, messageId: `m-${CANARY}`, timestamp: now, body });
+  const headers: Record<string, string> = { ...signWebhook({ secret: SECRET, messageId: `m-${CANARY}`, timestamp: now, body }) };
   const connectionRow = { tenant_id: ID, channel: "webhook", secret_ref: "c", max_per_minute: 10 };
   const output = await captured(async (log) => {
     const send = (answer: (sql: string) => unknown[], request: Partial<Parameters<typeof ingest>[1]> = {}) => ingest(
