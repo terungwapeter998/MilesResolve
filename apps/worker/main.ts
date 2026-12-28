@@ -1,8 +1,11 @@
-// The background process: delivers events, erases expired content, reports the backlog.
+// The background process: delivers events, erases expired content and inactive customers, reports backlog and identity counts.
 import { setTimeout as sleep } from "node:timers/promises";
 import { relayOnce } from "../../libs/events/src/relay.ts";
+import { expireCustomers, identityStats, tenantsWithRetention } from "../../modules/customer/api/index.ts";
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
+import { withTenant } from "../../libs/tenant-context/src/with-tenant.ts";
 import { adminServer, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
+import { configuredProviders, createAiRunner } from "./ai.ts";
 import { consumers } from "./consumers.ts";
 
 const { metrics, log } = observability("worker");
@@ -14,6 +17,21 @@ const admin = adminServer(metrics.render, () => relayPool.query("SELECT 1"));
 process.on("SIGTERM", () => stopping.abort());
 process.on("SIGINT", () => stopping.abort());
 
+// Model calls take seconds, so they run beside event delivery, never inside it.
+const providers = configuredProviders();
+const contentPool = providers.size > 0 ? pool("mr_content") : undefined;
+async function runAi() {
+  if (!contentPool) return;
+  const pass = createAiRunner({ appPool, contentPool, maintenance, mintToken, providers, log });
+  while (!stopping.signal.aborted) {
+    const done = await pass().catch((error) => {
+      log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
 async function report() {
   const { rows } = await relayPool.query(
     `SELECT consumer, state, count(*)::int AS n, extract(epoch FROM now() - min(created_at))::int AS oldest
@@ -23,15 +41,29 @@ async function report() {
     metrics.gauge("mr_backlog", { consumer: r.consumer, state: r.state }, r.n);
     metrics.gauge("mr_backlog_oldest_seconds", { consumer: r.consumer, state: r.state }, r.oldest);
   }
+  for (const s of await identityStats(maintenance)) metrics.gauge(`mr_identity_${s.metric}`, { kind: s.label }, s.value);
 }
 
-log("process.started", { consumers: consumers.length });
+async function expire() {
+  for (const tenant of await tenantsWithRetention(maintenance)) {
+    try {
+      const erased = await withTenant(appPool, mintToken(tenant), (tx) => expireCustomers(tx));
+      if (erased > 0) log("customer.expired", { count: erased });
+    } catch (error) { // one tenant's failure does not stop the others
+      log("customer.expiry_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+    }
+  }
+}
+
+log("process.started", { consumers: consumers.length, aiProviders: providers.size });
+const ai = runAi();
 let nextHousekeeping = 0;
 while (!stopping.signal.aborted) {
   let claimed = 0;
   try {
     claimed = (await relayOnce({ relayPool, appPool, mintToken, consumers, log })).claimed;
     if (Date.now() >= nextHousekeeping) {
+      await expire(); // before the purge, so that the same sweep erases the messages
       const erased = await purgeExpiredContent(maintenance);
       if (erased > 0) log("content.expired", { count: erased });
       await report();
@@ -43,4 +75,5 @@ while (!stopping.signal.aborted) {
   if (claimed === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
 }
 admin.close();
-await Promise.all([relayPool.end(), appPool.end(), maintenance.end()]);
+await ai;
+await Promise.all([relayPool.end(), appPool.end(), maintenance.end(), contentPool?.end()]);

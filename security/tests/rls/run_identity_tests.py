@@ -30,7 +30,10 @@ MIGRATION_ID2 = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY_2")
 MIGRATION_ID3 = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY_3")
                              or HERE.parents[2] / "libs" / "identity" / "sql" / "003_step_up_delegation_and_audit_gaps.sql")
 CATALOGUE_CHECKS = [n for n in CATALOGUE if n != "no security definer function"]
-ALL_PERMISSIONS = ["membership.change_status", "membership.invite", "membership.read", "role.assign", "role.revoke",
+ALL_PERMISSIONS = ["ai.administer", "ai.read", "ai.review", "ai.use",
+                   "customer.administer", "customer.erase", "customer.merge", "customer.read", "customer.read_sensitive",
+                   "customer.verify", "customer.write",  # Phase 9
+                   "membership.change_status", "membership.invite", "membership.read", "role.assign", "role.revoke",
                    "security_event.read"]
 
 
@@ -197,7 +200,7 @@ def tests(db):
     yield "TEST", "a disabled principal cannot gain a new external identity", external_disabled
 
     # ---- catalogue ----------------------------------------------------------------------------------------------------
-    yield "TEST", "the permission catalogue is exactly the six defined permissions", lambda: sees(
+    yield "TEST", "the permission catalogue is exactly the defined permissions", lambda: sees(
         "SELECT code FROM identity.permission ORDER BY code", ALL_PERMISSIONS, "mr_identity")
 
     def role_catalogue():
@@ -205,6 +208,10 @@ def tests(db):
         sees("SELECT permission FROM identity.role_permission WHERE role = 'membership_manager' ORDER BY 1",
              ["membership.change_status", "membership.invite", "membership.read", "role.assign"], "mr_identity")
         sees("SELECT permission FROM identity.role_permission WHERE role = 'member'", ["membership.read"], "mr_identity")
+        sees("SELECT permission FROM identity.role_permission WHERE role = 'support_agent' ORDER BY 1",
+             ["ai.read", "ai.review", "ai.use", "customer.read", "customer.write"], "mr_identity")
+        sees("SELECT permission FROM identity.role_permission WHERE role = 'identity_steward' ORDER BY 1",
+             ["customer.merge", "customer.read", "customer.read_sensitive", "customer.verify", "customer.write"], "mr_identity")
 
     yield "TEST", "roles map to exactly the permissions documented, with no wildcard", role_catalogue
 
@@ -834,7 +841,8 @@ def tests(db):
     # ---- step-up authentication (migration 003) -----------------------------------------------------------------------------
     def stepup_flags():
         sees("SELECT code FROM identity.permission WHERE requires_mfa ORDER BY 1",
-             ["membership.change_status", "role.assign", "role.revoke"], "postgres")
+             ["ai.administer", "customer.administer", "customer.erase", "customer.merge", "customer.read_sensitive", "customer.verify",
+              "membership.change_status", "role.assign", "role.revoke"], "postgres")
 
     yield "TEST", "exactly the role-changing and status-changing permissions need a level-2 session", stepup_flags
 
@@ -1155,21 +1163,32 @@ def tests(db):
     # ---- privileges and catalogue on the full migrated schema ---------------------------------------------------------
     # Two checks have exactly-named, individually asserted exceptions; every other catalogue check must be empty.
     EXCEPTIONS = {
-        "every foreign key includes tenant_id": ["membership_principal_fk", "role_assignment_role_fkey"],
+        "every foreign key includes tenant_id": ["ai_attempt_model_fkey", "customer_fact_attribute_fkey", "membership_principal_fk",
+                                                  "role_assignment_role_fkey"],
         "every policy is exactly the tenant predicate, except the dispatcher on the outbox":
             [  # Phase 8: keys, routing, retention and erasure, exercised in run_event_tests.py
+             "ai_proposal.operator_erases", "ai_proposal.retention_erases", "ai_task.queue_discovery",  # run_ai_tests.py
              "content_erasure.operator_erasure",
              "content_erasure.retention_log",
              "content_hold.operator_hold",
              "content_hold.retention_holds",
+             "customer_entity.retention_erased_customers",
+             "customer_erasure.monitoring",
+             "customer_merge.monitoring",
+             "customer_retention.retention_tenants",
+             "duplicate_candidate.monitoring",
              "event_delivery.operator_redrive",
              "event_delivery.relay_keys",
              "event_replay.operator_log",
+             "identity_decision.monitoring",
              "inbound_connection.ingress_route",
              "inbound_connection.operator_manage",
              "inbound_connection.retention_connections",
              "inbound_receipt.operator_content",
              "inbound_receipt.retention_receipts",
+             "interaction_customer.retention_links",
+             "interaction_sender.operator_erases",
+             "interaction_sender.retention_erases",
              "membership.administrator_guard",
              "role_assignment.administrator_guard",
              "security_event.readable",

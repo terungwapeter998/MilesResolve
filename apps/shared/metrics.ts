@@ -1,5 +1,5 @@
 // Counters and gauges in the Prometheus text format. Labels are a fixed allow-list: ids never become labels.
-const LABELS = ["reason", "consumer", "code", "state"];
+const LABELS = ["reason", "consumer", "code", "state", "provider"];
 
 export function createMetrics() {
   const counts = new Map<string, number>();

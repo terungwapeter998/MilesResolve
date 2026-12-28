@@ -1,3 +1,5 @@
 {
+  "customer.link_changed.v1.schema.json": "b5a401d0862a2bb225c57863a78bdb38544811d6a6177c227ba36290acf19994",
+  "customer.resolved.v1.schema.json": "2b67a05836b5eb569060677084698f05ef24fa120abd30671867fe3159c74c28",
   "interaction.received.v1.schema.json": "e413080c623184b40672ab65165f526da90e2b5acd00d098ba0da370f48cf39b"
 }

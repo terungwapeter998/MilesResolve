@@ -52,7 +52,9 @@ def sql_cases(db):
         ("tenant B sees its own events", with_token(b, "SELECT count(*) > 0 FROM app.event"), "mr_app", None, ["t"]),
         ("no token, no events", "SELECT count(*) FROM app.event", "mr_app", "tenant token rejected", None),
         ("the application role cannot publish a received interaction",
-         with_token(a, f"INSERT INTO app.event (tenant_id) VALUES ('{A}')"), "mr_app", denied, None),
+         with_token(a, f"INSERT INTO app.event (tenant_id, type, version, aggregate_type, aggregate_id, correlation_id, "
+                       f"occurred_at, data) VALUES ('{A}', 'interaction.received', 1, 'x', gen_random_uuid(), gen_random_uuid(), "
+                       f"now(), '{{}}')"), "mr_app", "does not publish", None),
         ("the application role cannot invent a delivery",
          with_token(a, f"INSERT INTO app.event_delivery (tenant_id, consumer, event_id, seq) SELECT tenant_id, 'test.other', id, seq "
                        f"FROM app.event LIMIT 1"), "mr_app", "created only with its event", None),
@@ -101,7 +103,11 @@ def sql_cases(db):
         *[("catalogue: " + name, f"SELECT count(*) FROM ({query}) x WHERE x::text !~ '(membership_principal_fk|role_assignment_role_fkey|"
            f"readable|administrator_guard|relay_keys|operator_redrive|operator_log|ingress_route|operator_manage|"
            f"operator_hold|operator_erasure|operator_content|retention_receipts|retention_connections|retention_holds|"
-           f"retention_log|operator_session_lookup)'", "postgres", None, ["0"])
+           f"retention_log|operator_session_lookup|"
+           # Phase 9 and AI: maintenance discovery and erasure (their column grants are tested in those suites), and two
+           # references to platform-wide catalogues
+           f"retention_erased_customers|retention_tenants|retention_links|monitoring|retention_erases|operator_erases|"
+           f"queue_discovery|customer_fact_attribute_fkey|ai_attempt_model_fkey)'", "postgres", None, ["0"])
           for name, query in CATALOGUE.items()],
     ]
 

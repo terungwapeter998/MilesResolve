@@ -1,0 +1,49 @@
+// What a person in a tenant sees and decides. The database enforces who may; reads check their permission here.
+import { rows, type Tx } from "./run.ts";
+
+export interface PolicyInput {
+  enabled: boolean; providers: string[]; maxClassification: string; maxRetentionDays: number | null;
+  monthlyBudgetMicros: number; maxRequestMicros: number; automaticTriage: boolean;
+}
+const read = (tx: Tx) => tx.query("SELECT app.require('ai.read')");
+
+export async function overview(tx: Tx) {
+  await read(tx);
+  const policy = rows(await tx.query(
+    `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays",
+       monthly_budget_micros::float8 AS "monthlyBudgetMicros", max_request_micros::float8 AS "maxRequestMicros",
+       automatic_triage AS "automaticTriage", version FROM app.ai_policy`))[0] ?? null;
+  const usage = rows(await tx.query(
+    `SELECT model, count(*)::int AS requests, count(*) FILTER (WHERE outcome <> 'ok')::int AS failed,
+       sum(coalesce(cost_micros, reserved_micros))::float8 AS "costMicros", sum(input_tokens)::float8 AS "inputTokens",
+       sum(output_tokens)::float8 AS "outputTokens", count(*) FILTER (WHERE estimated)::int AS estimated,
+       round(avg(latency_ms))::int AS "averageMs"
+     FROM app.ai_attempt WHERE started_at >= date_trunc('month', now()) GROUP BY model ORDER BY model`));
+  const tasks = rows(await tx.query(
+    `SELECT id, task, status, outcome, routing, created_at AS "createdAt" FROM app.ai_task ORDER BY created_at DESC LIMIT 30`));
+  const broken = rows<{ seq: string | null }>(await tx.query("SELECT app.ai_ledger_broken_at() AS seq"))[0]!.seq;
+  return { policy, usage, tasks, ledger: { intact: broken === null, brokenAt: broken } };
+}
+
+export async function setPolicy(tx: Tx, p: PolicyInput): Promise<void> {
+  await tx.query(
+    `INSERT INTO app.ai_policy (tenant_id, enabled, providers, max_classification, max_retention_days, monthly_budget_micros,
+       max_request_micros, automatic_triage) VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, providers = $2, max_classification = $3, max_retention_days = $4,
+       monthly_budget_micros = $5, max_request_micros = $6, automatic_triage = $7`,
+    [p.enabled, p.providers, p.maxClassification, p.maxRetentionDays, p.monthlyBudgetMicros, p.maxRequestMicros, p.automaticTriage]);
+}
+
+export async function pendingProposals(tx: Tx) {
+  await read(tx);
+  return rows(await tx.query(
+    `SELECT id, kind, payload, risk, risk_reasons AS "riskReasons", receipt_id AS "receiptId", created_at AS "createdAt"
+     FROM app.ai_proposal WHERE state = 'pending' AND payload IS NOT NULL ORDER BY (risk = 'high') DESC, created_at LIMIT 50`));
+}
+
+/** Approval records a judgement. Nothing is sent or changed because of it: the platform has no operation that would. */
+export async function decide(tx: Tx, proposalId: string, approve: boolean, reason: string): Promise<void> {
+  const done = rows(await tx.query("UPDATE app.ai_proposal SET state = $2, review_reason = $3 WHERE id = $1 AND state = 'pending' RETURNING 1",
+    [proposalId, approve ? "approved" : "rejected", reason]));
+  if (done.length === 0) throw new Error("no such pending proposal");
+}

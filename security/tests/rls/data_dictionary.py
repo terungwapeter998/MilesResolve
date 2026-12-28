@@ -10,7 +10,7 @@ from run_data_integrity_tests import BEFORE, PHASE7, ROOT
 from run_rls_tests import Cluster
 
 OUT = ROOT / "docs" / "engineering" / "phase-7" / "03-data-dictionary.md"
-SCHEMAS = "('app', 'app_private', 'platform', 'identity', 'events')"
+SCHEMAS = "('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution', 'ai')"
 FIXTURES = "('customer', 'support_case', 'business_intent', 'ledger', 'outbox')"
 COLUMNS = f"""SELECT n.nspname || '.' || c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
   CASE WHEN a.attnotnull THEN 'no' ELSE 'yes' END,

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { withTenant, type Pool } from "../../../libs/tenant-context/src/with-tenant.ts";
 import { publish } from "../../../libs/events/src/publish.ts";
 import { verifyWebhook } from "../domain/webhook.ts";
+import { senderOf } from "../domain/sender.ts";
 
 export const NORMALIZATION_VERSION = 1;
 
@@ -101,6 +102,12 @@ export async function ingest(deps: IngestDeps, request: IngestRequest): Promise<
         NORMALIZATION_VERSION, valid ? "accepted" : "quarantined", valid ? null : "unreadable_body", correlationId, contentType]))[0];
     if (!inserted) return repeat((await existing())!); // the same message arrived at the same moment and committed first
     if (!valid) return { kind: "quarantined", receiptId: inserted.id };
+    const sender = senderOf(connection.channel, request.body);
+    if (sender) {
+      await tx.query(`INSERT INTO app.interaction_sender (tenant_id, receipt_id, external_id, email, phone, name, verified)
+                      VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`,
+        [inserted.id, sender.externalId ?? null, sender.email ?? null, sender.phone ?? null, sender.name ?? null, sender.verified]);
+    }
     await publish(tx, {
       type: "interaction.received", version: 1, aggregateType: "inbound_receipt", aggregateId: inserted.id, correlationId,
       data: { receiptId: inserted.id, connectionId: request.connectionId, channel: connection.channel, bodySha256: sha },

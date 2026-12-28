@@ -355,7 +355,8 @@ def tests(db, seeded):
                    "AND NOT (roles = '{mr_dispatcher}' AND tablename = 'outbox') AND NOT roles = '{mr_guard}' AND policyname <> 'readable' "
                    "AND policyname NOT IN ('operator_redrive', 'relay_keys', 'operator_log', 'ingress_route', 'operator_manage', "
                    "'operator_hold', 'operator_erasure', 'operator_content', 'retention_receipts', 'retention_connections', "
-                   "'retention_holds', 'retention_log') "
+                   "'retention_holds', 'retention_log', 'operator_erases', 'retention_erases', 'queue_discovery', "
+                   "'retention_erased_customers', 'retention_links', 'retention_tenants', 'monitoring') "
                    "AND (coalesce(qual, with_check) <> '(tenant_id = app.current_tenant())' "
                    "OR coalesce(with_check, qual) <> '(tenant_id = app.current_tenant())')") == []
 
@@ -452,7 +453,7 @@ def tests(db, seeded):
         # reference_schema.sql is a test fixture, not product schema
         fixtures = {"app.customer", "app.support_case", "app.business_intent", "app.ledger", "app.outbox"}
         actual = set(run("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                         "WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('app', 'app_private', 'platform', 'identity', 'events')")) - fixtures
+                         "WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution')")) - fixtures
         assert actual == listed, f"unowned: {sorted(actual - listed)}; listed but absent: {sorted(listed - actual)}"
 
     yield "every persisted table has exactly one recorded owner", every_table_has_one_owner

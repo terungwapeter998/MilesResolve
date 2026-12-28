@@ -2,7 +2,9 @@
   "modulesRoot": "modules",
   "modules": {
     "identity-access": { "allow": [] },
-    "interaction": { "allow": [] }
+    "interaction": { "allow": [] },
+    "customer": { "allow": [] },
+    "ai-runtime": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],

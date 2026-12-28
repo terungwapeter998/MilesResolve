@@ -1,0 +1,161 @@
+// The console's HTTP surface: fixed routes over BC-04's module functions. The browser sends a tenant token in a header (never a
+// cookie, so a foreign page cannot make it act); the database verifies it and checks every permission. No route takes SQL or a path.
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { withTenant, type Pool } from "../../libs/tenant-context/src/with-tenant.ts";
+import {
+  arrivals, assembleContext, compare, eraseCustomer, findCustomers, merge, mergesOf, openCandidates, reassign, rejectCandidate,
+  retentionDays, reverseMerge, setRetention, type Selected,
+} from "../../modules/customer/api/index.ts";
+import { decide, enqueue, overview, pendingProposals, setPolicy } from "../../modules/ai-runtime/api/index.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MAX_BODY = 16_384;
+type Tx = Parameters<Parameters<typeof withTenant>[2]>[0];
+type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown> };
+
+export class BadRequest extends Error {}
+const uuid = (v: unknown) => {
+  if (typeof v !== "string" || !UUID.test(v)) throw new BadRequest("an id is missing or malformed");
+  return v;
+};
+const reason = (v: unknown) => {
+  if (typeof v !== "string" || v.trim().length < 20 || v.length > 1000) throw new BadRequest("give a reason of at least 20 characters");
+  return v.trim();
+};
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[]) => {
+  if (typeof v !== "string" || !allowed.includes(v as T)) throw new BadRequest("a choice is missing or not allowed");
+  return v as T;
+};
+const whole = (v: unknown, max: number) => {
+  if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > max) throw new BadRequest("a number is out of range");
+  return v as number;
+};
+const aiPolicy = (b: Record<string, unknown>) => {
+  if (!Array.isArray(b.providers) || b.providers.length > 3) throw new BadRequest("choose providers");
+  return {
+    enabled: b.enabled === true, automaticTriage: b.automaticTriage === true,
+    providers: b.providers.map((p) => oneOf(p, ["openai", "anthropic", "gemini"] as const)),
+    maxClassification: oneOf(b.maxClassification, ["public", "personal", "sensitive"] as const),
+    maxRetentionDays: b.maxRetentionDays === null ? null : whole(b.maxRetentionDays, 3650),
+    monthlyBudgetMicros: whole(b.monthlyBudgetMicros, 1e12), maxRequestMicros: whole(b.maxRequestMicros, 1e9),
+  };
+};
+const chosen = (v: unknown) => {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > 200) throw new BadRequest("too many items");
+  return v.map(uuid);
+};
+
+const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Promise<unknown>][] = [
+  ["GET", /^\/api\/customers$/, (tx, i) => findCustomers(tx, i.query.get("q") ?? "")],
+  ["GET", /^\/api\/customers\/([^/]+)\/context$/, (tx, i) => assembleContext(tx, {
+    customerId: uuid(i.ids[0]), purpose: "support", categories: ["profile", "identifiers", "relationships", "interactions"],
+    includeSensitive: i.query.get("sensitive") === "1" })],
+  ["GET", /^\/api\/customers\/([^/]+)\/merges$/, (tx, i) => mergesOf(tx, uuid(i.ids[0]))],
+  ["GET", /^\/api\/duplicates$/, (tx) => openCandidates(tx)],
+  ["GET", /^\/api\/compare$/, (tx, i) => compare(tx, uuid(i.query.get("a")), uuid(i.query.get("b")))],
+  ["GET", /^\/api\/merges\/([^/]+)\/arrivals$/, (tx, i) => arrivals(tx, uuid(i.ids[0]))],
+  ["GET", /^\/api\/ai$/, async (tx) => ({ ...(await overview(tx)), proposals: await pendingProposals(tx) })],
+  ["POST", /^\/api\/ai\/policy$/, (tx, i) => setPolicy(tx, aiPolicy(i.body))],
+  ["POST", /^\/api\/ai\/tasks$/, async (tx, i) => ({
+    id: await enqueue(tx, oneOf(i.body.task, ["triage", "reply_draft"] as const), uuid(i.body.receiptId), randomUUID()) })],
+  ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],
+  ["GET", /^\/api\/retention$/, async (tx) => ({ days: await retentionDays(tx) })],
+  ["POST", /^\/api\/merge$/, async (tx, i) => ({ id: await merge(tx, uuid(i.body.sourceId), uuid(i.body.survivorId), reason(i.body.reason)) })],
+  ["POST", /^\/api\/duplicates\/reject$/, (tx, i) => rejectCandidate(tx, uuid(i.body.a), uuid(i.body.b), reason(i.body.reason))],
+  ["POST", /^\/api\/merges\/([^/]+)\/reverse$/, (tx, i) => reverseMerge(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/merges\/([^/]+)\/reassign$/, (tx, i) => {
+    const items: Selected = { identifiers: chosen(i.body.identifiers), facts: chosen(i.body.facts),
+      relationships: chosen(i.body.relationships), interactions: chosen(i.body.interactions) };
+    if (Object.values(items).every((v) => v!.length === 0)) throw new BadRequest("choose what to move");
+    return reassign(tx, uuid(i.ids[0]), items, reason(i.body.reason));
+  }],
+  ["POST", /^\/api\/customers\/([^/]+)\/erase$/, (tx, i) => eraseCustomer(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/retention$/, (tx, i) => {
+    const days = i.body.days;
+    if (days !== null && !(Number.isInteger(days) && (days as number) >= 30 && (days as number) <= 3650)) {
+      throw new BadRequest("days must be between 30 and 3650, or empty to keep records");
+    }
+    return setRetention(tx, days as number | null);
+  }],
+];
+
+/** What a failure may say. Database guard messages are fixed text; anything unrecognised says nothing. */
+export function failure(error: unknown): [status: number, message: string] {
+  const { code, message } = error as { code?: string; message?: string };
+  if (error instanceof BadRequest) return [400, error.message];
+  if (code === "28000") return [401, "your access has expired"];
+  if (code === "42501") return [403, /step-up/.test(message ?? "") ? "sign in again with a second factor to do this" : "you do not have permission to do this"];
+  if (code === "55000") return [409, message ?? "not allowed in the current state"];
+  if (code === "23505") return [409, "that already belongs to another record"];
+  if (code === "23514" || code === "23503") return [409, "the request breaks a data rule"];
+  if (/^no such /.test(message ?? "")) return [404, message!];
+  return [500, "something went wrong; nothing was changed"];
+}
+
+const file = (name: string, type: string) => [type, readFileSync(new URL(`public/${name}`, import.meta.url))] as const;
+const STATIC: Record<string, readonly [string, Buffer]> = {
+  "/": file("index.html", "text/html; charset=utf-8"),
+  "/app.js": file("app.js", "text/javascript; charset=utf-8"),
+  "/app.css": file("app.css", "text/css; charset=utf-8"),
+};
+const HEADERS = {
+  "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store",
+};
+
+export function createConsoleHandler(deps: {
+  appPool: Pool;
+  auth: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  log: (name: string, fields?: Record<string, string | number>) => void;
+}) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const url = new URL(req.url ?? "/", "http://local");
+    if (url.pathname.startsWith("/auth/")) return deps.auth(req, res);
+    for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body ?? {}));
+    };
+    const page = req.method === "GET" && Object.hasOwn(STATIC, url.pathname) ? STATIC[url.pathname] : undefined;
+    if (page) return void res.writeHead(200, { "content-type": page[0] }).end(page[1]);
+    if (url.pathname === "/favicon.ico") return void res.writeHead(204).end();
+
+    const route = routes.find(([method, path]) => method === req.method && path.test(url.pathname));
+    if (!route) return send(404, { error: "not found" });
+    const token = /^Bearer ([A-Za-z0-9_.-]{20,2048})$/.exec(req.headers.authorization ?? "")?.[1];
+    if (!token) return send(401, { error: "sign in first" });
+    try {
+      let body: Record<string, unknown> = {};
+      if (req.method === "POST") body = await readJson(req);
+      const input: Input = { ids: route[1].exec(url.pathname)!.slice(1), query: url.searchParams, body };
+      const result = await withTenant(deps.appPool, token, async (tx) => {
+        // The console acts only for people: a token without one is the system's and is refused here.
+        const who = (await tx.query("SELECT app.current_principal() AS who")) as { rows: { who: string | null }[] };
+        if (!who.rows[0]?.who) throw Object.assign(new Error("no person"), { code: "42501" });
+        return route[2](tx, input);
+      });
+      send(200, result);
+    } catch (error) {
+      const [status, message] = failure(error);
+      if (status === 500) deps.log("console.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      send(status, { error: message });
+    }
+  };
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if ((req.headers["content-type"] ?? "").split(";")[0]!.trim() !== "application/json") throw new BadRequest("send JSON");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new BadRequest("too large");
+    chunks.push(chunk as Buffer);
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new BadRequest("not JSON"); }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new BadRequest("send an object");
+  return parsed as Record<string, unknown>;
+}

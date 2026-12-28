@@ -1,0 +1,26 @@
+{
+  "$comment": "customer.resolved v1. Owner BC-04. Identifiers and codes only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decisionId",
+    "outcome"
+  ],
+  "properties": {
+    "decisionId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "customerId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "receiptId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    }
+  }
+}

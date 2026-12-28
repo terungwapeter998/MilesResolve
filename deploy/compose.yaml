@@ -22,7 +22,7 @@ services:
     depends_on:
       database: { condition: service_healthy }
     environment: { PGHOST: database, PGDATABASE: mr, PGUSER: postgres }
-    secrets: [postgres, mr_ingress, mr_relay, mr_app, mr_maintenance, mr_platform, token.key, token.kid]
+    secrets: [postgres, mr_ingress, mr_relay, mr_app, mr_maintenance, mr_platform, mr_identity, mr_content, token.key, token.kid]
     entrypoint: ["sh", "-c", "export PGPASSWORD=$$(cat /run/secrets/postgres) && python3 tools/db/migrate.py && python3 tools/db/provision.py /run/secrets"]
   ingest:
     <<: *app
@@ -55,7 +55,39 @@ services:
       MR_PASSWORD_FILE_MR_RELAY: /run/secrets/mr_relay
       MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
       MR_PASSWORD_FILE_MR_MAINTENANCE: /run/secrets/mr_maintenance
-    secrets: [mr_relay, mr_app, mr_maintenance, token.key]
+      MR_PASSWORD_FILE_MR_CONTENT: /run/secrets/mr_content
+      # AI stays off unless a key file is named here, for example /srv/ai-keys/openai
+      MR_AI_OPENAI_KEY_FILE: ${MR_AI_OPENAI_KEY_FILE:-}
+      MR_AI_ANTHROPIC_KEY_FILE: ${MR_AI_ANTHROPIC_KEY_FILE:-}
+      MR_AI_GEMINI_KEY_FILE: ${MR_AI_GEMINI_KEY_FILE:-}
+    secrets: [mr_relay, mr_app, mr_maintenance, mr_content, token.key]
+    volumes: ["./secrets/ai:/srv/ai-keys:ro"]
+  # Review and context interface. Needs an OpenID Connect provider: docker compose -f deploy/compose.yaml --profile console up
+  console:
+    <<: *app
+    profiles: [console]
+    command: ["node", "apps/console/main.ts"]
+    environment:
+      PGHOST: database
+      PGDATABASE: mr
+      MR_HOST: 0.0.0.0
+      MR_PORT: "8081"
+      MR_ADMIN_HOST: 0.0.0.0
+      MR_ADMIN_PORT: "9090"
+      MR_TOKEN_KEY_FILE: /run/secrets/token.key
+      MR_TOKEN_KID: k1
+      MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
+      MR_PASSWORD_FILE_MR_IDENTITY: /run/secrets/mr_identity
+      MR_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client
+      MR_PUBLIC_URL: ${MR_PUBLIC_URL:-http://localhost:8081}
+      MR_OIDC_PROVIDER: ${MR_OIDC_PROVIDER:-}
+      MR_OIDC_ISSUER: ${MR_OIDC_ISSUER:-}
+      MR_OIDC_CLIENT_ID: ${MR_OIDC_CLIENT_ID:-}
+      MR_OIDC_AUTHORIZATION_URL: ${MR_OIDC_AUTHORIZATION_URL:-}
+      MR_OIDC_TOKEN_URL: ${MR_OIDC_TOKEN_URL:-}
+      MR_OIDC_JWKS_URL: ${MR_OIDC_JWKS_URL:-}
+    secrets: [mr_app, mr_identity, oidc_client, token.key]
+    ports: ["127.0.0.1:8081:8081"]
 secrets:
   postgres: { file: ./secrets/postgres }
   mr_ingress: { file: ./secrets/mr_ingress }
@@ -63,6 +95,9 @@ secrets:
   mr_app: { file: ./secrets/mr_app }
   mr_maintenance: { file: ./secrets/mr_maintenance }
   mr_platform: { file: ./secrets/mr_platform }
+  mr_identity: { file: ./secrets/mr_identity }
+  mr_content: { file: ./secrets/mr_content }
+  oidc_client: { file: ./secrets/oidc_client }
   token.key: { file: ./secrets/token.key }
   token.kid: { file: ./secrets/token.kid }
 volumes:

@@ -20,7 +20,36 @@ groups:
       - alert: IntakeRefusing
         expr: increase(mr_events_total{name="ingest.rejected"}[5m]) > 50
         annotations: { summary: "Many refused requests: a wrong secret, a changed sender or probing." }
+      - alert: IdentityConflicts
+        expr: mr_identity_decisions{kind="CONFLICT"} > 5
+        for: 10m
+        annotations: { summary: "Sources disagree about who people are: check for a misconfigured or compromised source." }
+      - alert: ConflictingDuplicatesWaiting
+        expr: mr_identity_open_candidates{kind="conflicting_verified"} > 0
+        for: 1h
+        annotations: { summary: "Records with contradictory verified identifiers are waiting for a reviewer." }
+      - alert: DuplicateReviewBacklog
+        expr: mr_identity_open_candidates{kind="shared_unverified"} > 100
+        for: 1h
+        annotations: { summary: "Possible duplicates are piling up." }
+      - alert: UnusualMerging
+        expr: mr_identity_merges{kind="merged"} > 20
+        annotations: { summary: "Many merges in an hour: confirm they were intended." }
+      - alert: MergesReversed
+        expr: mr_identity_merges{kind="reversed"} > 0
+        annotations: { summary: "A merge was reversed: check what arrived while the records were one." }
+      - alert: CustomerExpiryFailing
+        expr: increase(mr_events_total{name="customer.expiry_failed"}[15m]) > 0
+        annotations: { summary: "Retention is not being applied for at least one tenant." }
       - alert: ProcessDown
         expr: up{job=~"milesresolve.*"} == 0
         for: 2m
         annotations: { summary: "A MilesResolve process is not being scraped." }
+      - alert: AiRequestsFailing
+        expr: sum by (provider) (increase(mr_events_total{name="ai.request",code!="ok"}[10m])) > 10
+        for: 10m
+      - alert: AiTasksFailing
+        expr: sum(increase(mr_events_total{name="ai.task_failed"}[15m])) > 10
+        for: 5m
+      - alert: AiBudgetExhausted
+        expr: sum(increase(mr_events_total{name="ai.task_failed",code="budget_exceeded"}[1h])) > 0

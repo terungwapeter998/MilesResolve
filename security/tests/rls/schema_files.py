@@ -17,4 +17,9 @@ LATER = [
     _file("IDEMPOTENCY", "idempotency", "sql", "001_idempotency_record.sql"),
     _file("EVENTS", "events", "sql", "001_event_delivery.sql"),  # MR_MIGRATION_PHASE7_EVENTS substitutes a broken copy
     _file("INTERACTION", "interaction", "sql", "001_inbound_webhook.sql"),
+    LIBS / "interaction" / "sql" / "002_sender_assertion.sql",
+    _file("CUSTOMER", "customer", "sql", "001_customer_identity.sql"),  # MR_MIGRATION_PHASE7_CUSTOMER substitutes a broken copy
+    LIBS / "interaction" / "sql" / "003_erased_customer_content.sql",
+    LIBS / "interaction" / "sql" / "004_content_reader.sql",
+    _file("AI", "ai-runtime", "sql", "001_ai_runtime.sql"),
 ]

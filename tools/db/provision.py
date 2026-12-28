@@ -15,7 +15,7 @@ from pathlib import Path
 
 from migrate import must
 
-ROLES = ("mr_app", "mr_platform", "mr_identity", "mr_ingress", "mr_relay", "mr_maintenance")
+ROLES = ("mr_app", "mr_platform", "mr_identity", "mr_ingress", "mr_relay", "mr_maintenance", "mr_content")
 
 
 def scram(password, salt=None, iterations=4096):
