@@ -31,8 +31,8 @@ def scan(root):
 
 
 def main(argv):
-    repo = Path(__file__).resolve().parents[2]
-    problems = [p for d in ("libs", "tools", "security") for p in scan(repo / d)]
+    repo = Path(argv[1]).resolve() if len(argv) > 1 else Path(__file__).resolve().parents[2]
+    problems = [p for d in ("libs", "modules", "apps", "tools", "security") for p in scan(repo / d)]
     for path, n, line in problems:
         print(f"SK-01 {Path(path).relative_to(repo).as_posix()}:{n}: skipped, todo, expected-failure or focused test: {line}", file=sys.stderr)
     print(f"test skips: {len(problems)} violation(s)")
