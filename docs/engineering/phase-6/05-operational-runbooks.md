@@ -137,6 +137,8 @@ Operator access is never permanent and never self-approved. **Who:** a requester
 
 ## RB-06 Rotate the tenant-token signing key (Phase 5 key store)
 
+**Tooling now exists:** `tools/db/rotate_key.py`, steps in `deploy/README.md`. Use it instead of the SQL below.
+
 **Who:** the owner of the key store (`mr_verifier`). **Status:** the states and their effect are EXERCISED ("rotation: verify-only still verifies, retired is rejected at once, new key signs"); the key-generation and distribution tooling does **not exist**, so steps 1 and 3 are PROPOSED.
 
 Keys have states `active` (signs and verifies), `verify-only` (verifies only), `retired` (rejected at once). Tokens live 60 seconds, so a routine rotation needs about one minute of overlap.
@@ -205,6 +207,8 @@ Compromised Keycloak key: disable the key provider at once. Tokens signed by it 
 The sign-in routes are limited per remote address and route (default 30 per minute), with answers `429`. The limiter and the pending-login store are in memory and per process: a restart clears them, and several server instances each keep their own counts. Behind a proxy, the address seen is the proxy's unless the deployment passes the real client address; configure and test that before relying on the limit. If the pending-login store fills (5000 entries), new logins get `503 try again later` rather than evicting someone mid-login; the entries expire after 10 minutes.
 
 ## RB-12 Create the first administrator of a tenant
+
+**Tooling now exists:** `tools/db/bootstrap.py`, steps in `deploy/README.md`. Use it instead of the SQL below; `mr_owner` cannot run step 2 (forced row security), a superuser is needed.
 
 **Who:** the owner, once per tenant, because no one yet holds `membership.invite`. **Status:** the SQL is the same the test fixtures use (EXERCISED); the owner-role change is logged in `identity.admin_change` (EXERCISED).
 

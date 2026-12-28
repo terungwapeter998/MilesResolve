@@ -27,6 +27,14 @@ def scram(password, salt=None, iterations=4096):
     return f"SCRAM-SHA-256${iterations}:{b64(salt)}${b64(stored)}:{b64(server)}"
 
 
+def read_key(directory):
+    key = (directory / "token.key").read_text(encoding="utf-8").strip()
+    kid = (directory / "token.kid").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", key) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", kid):
+        sys.exit("token.key must be 64 hex characters and token.kid a short identifier")
+    return kid, key
+
+
 def main(argv):
     if len(argv) != 2 or not Path(argv[1]).is_dir():
         sys.exit(__doc__)
@@ -41,11 +49,8 @@ def main(argv):
         must(f"ALTER ROLE {role} PASSWORD '{scram(password)}'")
         print(f"password set: {role}")
     if (directory / "token.key").exists():
-        key = (directory / "token.key").read_text(encoding="utf-8").strip()
-        kid = (directory / "token.kid").read_text(encoding="utf-8").strip()
-        if not re.fullmatch(r"[0-9a-f]{64}", key) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", kid):
-            sys.exit("token.key must be 64 hex characters and token.kid a short identifier")
-        # an existing kid is left as it is: keys are rotated by adding a new one, never by overwriting
+        kid, key = read_key(directory)
+        # an existing kid is left as it is: keys are rotated with rotate_key.py, never by overwriting
         must(f"INSERT INTO app_private.tenant_keys (kid, secret, state) VALUES ('{kid}', decode('{key}', 'hex'), 'active') "
              "ON CONFLICT (kid) DO NOTHING")
         print(f"signing key present: {kid}")
