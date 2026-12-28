@@ -11,6 +11,7 @@ import {
 import { decide, enqueue, overview, pendingProposals, requestAgain, setPolicy } from "../../modules/ai-runtime/api/index.ts";
 
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
+import { recordDenial } from "../../modules/identity-access/api/index.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
@@ -146,6 +147,12 @@ export function createConsoleHandler(deps: {
       send(200, result);
     } catch (error) {
       const [status, message] = failure(error);
+      // The refused transaction rolled back, so the refusal is written in one of its own. It never changes the answer.
+      const refused = status === 403 ? /^(authorization denied|step-up required): ([a-z_]+\.[a-z_]+)/.exec((error as Error).message) : null;
+      if (refused) {
+        await withTenant(deps.appPool, token, (tx) => recordDenial(tx, refused[2]!, refused[1] === "step-up required" ? "REQUIRE_STEP_UP" : "DENY"))
+          .catch(() => deps.log("console.denial_not_recorded"));
+      }
       if (status === 500) deps.log("console.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       send(status, { error: message });
     }

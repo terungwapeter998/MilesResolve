@@ -394,16 +394,21 @@ await check("the console answers only a signed-in person with permission, and se
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const call = (path, who, init = {}) => fetch(`http://127.0.0.1:${server.address().port}${path}`,
     { ...init, headers: { ...(who === null ? {} : { authorization: `Bearer ${token(A, who)}` }), ...init.headers } });
-  assert.equal((await call(`/api/customers/${customer}/context`, null)).status, 401);
-  assert.equal((await call(`/api/customers/${customer}/context`, undefined)).status, 403, "a system token is not a person");
-  assert.equal((await call(`/api/customers/${customer}/context`, nobody)).status, 403);
-  assert.equal((await call(`/api/customers/${customer}/context`, agent)).status, 200);
-  assert.equal((await call("/api/merge", agent, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" })).status, 400);
-  const page = await call("/", null);
-  assert.match(page.headers.get("content-security-policy"), /default-src 'self'/);
-  assert.equal((await call("/../package.json", null)).status, 404);
-  server.close();
-  server.closeAllConnections();
+  try {
+    assert.equal((await call(`/api/customers/${customer}/context`, null)).status, 401);
+    assert.equal((await call(`/api/customers/${customer}/context`, undefined)).status, 403, "a system token is not a person");
+    assert.equal((await call(`/api/customers/${customer}/context`, nobody)).status, 403);
+    assert.equal((await call(`/api/customers/${customer}/context`, agent)).status, 200);
+    const refusals = await sql(admin, "SELECT actor_principal::text AS who, detail FROM app.security_event WHERE event_type = 'access.denied' AND tenant_id = $1", [A]);
+    assert.ok(refusals.some((r) => r.who === nobody && r.detail === "customer.read:DENY"), JSON.stringify(refusals));
+    assert.equal((await call("/api/merge", agent, { method: "POST", headers: { "content-type": "text/plain" }, body: "{}" })).status, 400);
+    const page = await call("/", null);
+    assert.match(page.headers.get("content-security-policy"), /default-src 'self'/);
+    assert.equal((await call("/../package.json", null)).status, 404);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
 });
 
 await check("erasure names the living record, once: a merged or already erased one is refused", async () => {
