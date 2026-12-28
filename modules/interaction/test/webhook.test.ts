@@ -37,3 +37,11 @@ test("a secret shorter than 32 bytes never verifies", () => {
   const weak = signWebhook({ secret: "short", messageId: "msg-00000001", timestamp: now, body });
   assert.equal(verify({ secrets: ["short"], headers: weak }).ok, false);
 });
+
+test("a captured request cannot be replayed as another message by moving the boundary between id and body", () => {
+  const sent = signWebhook({ secret, messageId: "provider.msg.000123", timestamp: now, body });
+  const moved = verifyWebhook({ secrets: [secret], now, body: Buffer.concat([Buffer.from("000123."), body]),
+    headers: { ...sent, "x-mr-message-id": "provider.msg" } });
+  assert.equal(moved.ok, false);
+  assert.equal(verifyWebhook({ secrets: [secret], now, body, headers: sent }).ok, false, "an id with the separator in it is refused");
+});

@@ -5,7 +5,7 @@ Email arrives the same way: a mail forwarder POSTs the raw message as `message/r
 The platform does not receive SMTP, and no forwarder has been set up.
 
 `POST /ingest/v1/webhooks/<connection id>`, `content-type` `application/json` (webhook) or `message/rfc822` (email), body at most 256 KiB.
-Headers: `x-mr-message-id` (8 to 128 of `A-Za-z0-9._:-`), `x-mr-timestamp` (Unix seconds, within 300 s),
+Headers: `x-mr-message-id` (8 to 128 of `A-Za-z0-9_:-`; no `.`, which separates the signed fields), `x-mr-timestamp` (Unix seconds, within 300 s),
 `x-mr-signature: v1=<hex HMAC-SHA256(secret, "v1.<timestamp>.<message id>.<raw body>")>`. Secrets are at least 32 bytes; two are accepted during rotation.
 
 | Response | Meaning | Stored |

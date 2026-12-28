@@ -4,7 +4,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const TOLERANCE_SECONDS = 300;
 const MIN_SECRET_BYTES = 32;
-const MESSAGE_ID = /^[A-Za-z0-9._:-]{8,128}$/;
+// No ".": it separates the signed fields, and an id containing one would let the boundary with the body be moved.
+const MESSAGE_ID = /^[A-Za-z0-9_:-]{8,128}$/;
 
 export interface WebhookHeaders { "x-mr-message-id": string; "x-mr-timestamp": string; "x-mr-signature": string }
 export type Verified =
