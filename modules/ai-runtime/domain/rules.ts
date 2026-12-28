@@ -1,4 +1,5 @@
 // Every decision that is not the model's to make: what may be sent, to whom, at what cost, and whether an answer is acceptable.
+import { findSensitive, type Span } from "../../../libs/foundation/src/sensitive-text.ts";
 import { TRANSIENT, type Capability, type ErrorCategory, type ProviderName, type Schema } from "./contract.ts";
 
 export type Classification = "public" | "personal" | "sensitive";
@@ -6,27 +7,12 @@ const RANK: Record<Classification, number> = { public: 0, personal: 1, sensitive
 export type TaskName = "triage" | "reply_draft";
 
 // ---- what leaves the platform ---------------------------------------------------------------------------------------------
-const PATTERNS: [string, RegExp][] = [
-  ["email", /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi],
-  ["card", /\b(?:\d[ -]?){13,19}\b/g],
-  ["phone", /\+?\d(?:[ ().-]?\d){7,}/g],
-];
-
-/** Replaces addresses, card numbers and phone numbers. It reduces what is shared; it cannot find everything. */
-// A card number passes the Luhn check; most other long numbers, phone numbers included, do not.
-const luhn = (digits: string) => [...digits].reverse().reduce((sum, d, i) => sum + (i % 2 ? (Number(d) * 2) % 10 + Math.floor(Number(d) / 5) : Number(d)), 0) % 10 === 0;
-
-export function redact(text: string): { text: string; found: string[] } {
-  const found: string[] = [];
-  let out = text;
-  for (const [kind, pattern] of PATTERNS) {
-    out = out.replace(pattern, (match) => {
-      if (kind === "card" && !luhn(match.replaceAll(/\D/g, ""))) return match;
-      if (!found.includes(kind)) found.push(kind);
-      return `[${kind} removed]`;
-    });
-  }
-  return { text: out, found };
+/** Replaces addresses, card numbers and phone numbers, and says where each one was. */
+export function redact(text: string): { text: string; found: string[]; spans: Span[] } {
+  const spans = findSensitive(text);
+  let out = "", at = 0;
+  for (const s of spans) { out += text.slice(at, s.start) + `[${s.kind} removed]`; at = s.end; }
+  return { text: out + text.slice(at), found: [...new Set(spans.map((s) => s.kind))], spans };
 }
 
 const RISK: [string, RegExp][] = [
