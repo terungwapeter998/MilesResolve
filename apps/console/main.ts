@@ -33,6 +33,7 @@ const identity = identityPool as unknown as Parameters<typeof createPgSignInPort
 const read = async (tenantId: string, principalId: string, sql: string) =>
   withTenant(appPool, mint(tenantId, principalId), async (tx) => (await tx.query(sql, [principalId])) as { rows: { v: string }[] });
 const auth = createAuthHandler({
+  trustProxy: env("MR_TRUST_PROXY", "0") === "1",
   client, allowedOrigin: origin, postLoginUrl: `${origin}/`, secureCookies: origin.startsWith("https:"), loginAcr: secondFactor,
   signIn: createPgSignInPorts(identity), sessions: createPgSessionReader(identity), fetchFn: fetch, keys: jwks.keys, refreshKeys: jwks.refresh,
   tenants: {

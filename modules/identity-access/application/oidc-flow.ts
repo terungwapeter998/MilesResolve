@@ -47,6 +47,8 @@ export function startLogin(c: OidcClient, opts: { acrValues?: string } = {}): { 
   url.searchParams.set("nonce", saved.nonce);
   url.searchParams.set("code_challenge", createHash("sha256").update(saved.codeVerifier).digest("base64url"));
   url.searchParams.set("code_challenge_method", "S256");
+  // Signing out here does not end the provider's own session; without this the next person at the screen is let straight in.
+  url.searchParams.set("prompt", "login");
   if (opts.acrValues) url.searchParams.set("acr_values", opts.acrValues); // ask the provider for a stronger authentication level
   return { url: url.toString(), saved };
 }

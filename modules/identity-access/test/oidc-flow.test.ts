@@ -27,6 +27,9 @@ test("the login URL carries PKCE S256, state, nonce and an exact redirect; each 
   assert.notEqual(a.saved.state, b.saved.state);
   assert.notEqual(a.saved.nonce, b.saved.nonce);
 });
+test("the provider is told to ask for credentials, so signing out here is not undone by its own session", () => {
+  assert.equal(new URL(startLogin(client).url).searchParams.get("prompt"), "login");
+});
 test("insecure or wildcard configuration is refused", () => {
   assert.equal(validateClient(client), undefined);
   assert.ok(validateClient({ ...client, tokenEndpoint: "http://id.example.test/token" }));

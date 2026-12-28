@@ -80,6 +80,7 @@ services:
       MR_PASSWORD_FILE_MR_IDENTITY: /run/secrets/mr_identity
       MR_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client
       MR_PUBLIC_URL: ${MR_PUBLIC_URL:-http://localhost:8081}
+      MR_TRUST_PROXY: ${MR_TRUST_PROXY:-0}
       MR_OIDC_PROVIDER: ${MR_OIDC_PROVIDER:-}
       MR_OIDC_ISSUER: ${MR_OIDC_ISSUER:-}
       MR_OIDC_CLIENT_ID: ${MR_OIDC_CLIENT_ID:-}

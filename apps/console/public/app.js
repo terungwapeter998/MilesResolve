@@ -34,9 +34,13 @@ async function api(path, body) {
   if (!res.ok) throw new Error(data.error || "The request failed.");
   return data;
 }
-// Keeps the sign-in session from going idle while the page is in use.
+// Keeps the sign-in session from going idle while somebody is using the page. An open tab on its own is not somebody.
+let used = false;
+for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => { used = true; }, { passive: true });
 setInterval(() => {
-  if (document.visibilityState === "visible" && token) {
+  const somebody = used;
+  used = false;
+  if (somebody && document.visibilityState === "visible" && token) {
     fetch("/auth/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   }
 }, 5 * 60000);

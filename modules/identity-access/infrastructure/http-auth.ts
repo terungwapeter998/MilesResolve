@@ -27,6 +27,7 @@ export interface AuthHttpConfig {
   refreshKeys?: () => Promise<readonly Jwk[]>;
   now?: () => number;          // seconds
   limiter?: Limiter;
+  trustProxy?: boolean;         // true only behind a proxy that appends the caller to X-Forwarded-For
   maxBodyBytes?: number;
 }
 const LOGIN_COOKIE = "mr_login";
@@ -80,7 +81,9 @@ export function createAuthHandler(cfg: AuthHttpConfig): (req: IncomingMessage, r
       if (!known.includes(route)) {
         return refuse(res, known.some((k) => k.endsWith(` ${url.pathname}`)) ? 405 : 404, "not found");
       }
-      if (!limiter.allow(`${req.socket.remoteAddress ?? "?"} ${url.pathname}`)) return refuse(res, 429, "too many requests");
+      // The last entry is the one our proxy wrote; earlier ones are whatever the caller chose to send.
+      const forwarded = cfg.trustProxy ? String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)!.trim() : "";
+      if (!limiter.allow(`${forwarded || (req.socket.remoteAddress ?? "?")} ${url.pathname}`)) return refuse(res, 429, "too many requests");
       const cookies = parseCookies(req.headers.cookie);
 
       if (route === "GET /auth/login") {

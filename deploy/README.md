@@ -25,6 +25,8 @@ Also create `deploy/secrets/mr_identity` (the role's password; the setup step no
 `<public url>/auth/callback` with the provider, then start with `--profile console`. `MR_OIDC_MFA_ACR` (default `2`) is the
 level asked for at sign-in; merge, erase and sensitive reads need it. A user must already have a linked identity and an
 active membership with a role. Put TLS in front of anything but localhost.
+Behind a TLS proxy that appends the caller to `X-Forwarded-For`, set `MR_TRUST_PROXY=1`; otherwise all users share
+one sign-in rate limit. Never set it when the console is reached directly.
 
 ## AI assistance (off by default)
 

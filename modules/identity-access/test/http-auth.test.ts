@@ -233,3 +233,21 @@ test("pending logins are single use, expire, and a full store refuses new ones i
   assert.equal(s.take(b), undefined, "expired");
   assert.ok(s.put("D"), "expired entries free space");
 });
+
+test("behind a trusted proxy each caller has their own rate limit, and only the proxy's entry is believed", async () => {
+  const r = await rig({ trustProxy: true, limiter: createLimiter({ max: 1, windowMs: 60_000 }) });
+  try {
+    const login = async (forwarded: string) => (await fetch(`${r.base}/auth/login`, { redirect: "manual", headers: { "x-forwarded-for": forwarded } })).status;
+    assert.equal(await login("203.0.113.1"), 302);
+    assert.equal(await login("203.0.113.2"), 302);
+    assert.equal(await login("198.51.100.9, 203.0.113.1"), 429, "what the caller put first does not buy a new bucket");
+  } finally { await r.stop(); }
+});
+test("without a trusted proxy the header is ignored", async () => {
+  const r = await rig({ limiter: createLimiter({ max: 1, windowMs: 60_000 }) });
+  try {
+    const login = async (forwarded: string) => (await fetch(`${r.base}/auth/login`, { redirect: "manual", headers: { "x-forwarded-for": forwarded } })).status;
+    assert.equal(await login("203.0.113.1"), 302);
+    assert.equal(await login("203.0.113.2"), 429);
+  } finally { await r.stop(); }
+});
