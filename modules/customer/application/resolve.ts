@@ -61,7 +61,7 @@ export async function resolve(tx: Tx, input: ResolveInput): Promise<Resolution> 
     `WITH asked AS (SELECT * FROM jsonb_to_recordset($1::jsonb) AS a(kind text, namespace text, value text)),
      hit AS (SELECT DISTINCT i.customer_id FROM asked a JOIN app.customer_identifier i
              ON i.tenant_id = app.current_tenant() AND i.kind = a.kind AND i.namespace = a.namespace AND i.value = a.value
-             WHERE i.state <> 'unlinked' LIMIT 20)
+             WHERE i.state <> 'unlinked' ORDER BY i.customer_id LIMIT 20)
      SELECT i.kind, i.namespace, i.value, i.customer_id AS "customerId", i.state FROM app.customer_identifier i
      JOIN hit h ON i.tenant_id = app.current_tenant() AND i.customer_id = h.customer_id
      JOIN app.customer_entity c ON c.tenant_id = i.tenant_id AND c.id = i.customer_id AND c.state = 'active'
@@ -121,7 +121,7 @@ export async function resolve(tx: Tx, input: ResolveInput): Promise<Resolution> 
         `SELECT DISTINCT o.customer_id AS id FROM app.customer_identifier i JOIN app.customer_identifier o
            ON o.tenant_id = i.tenant_id AND o.kind = i.kind AND o.namespace = i.namespace AND o.value = i.value
          WHERE i.customer_id = $1 AND o.customer_id <> $1 AND i.kind <> 'external' AND i.state <> 'unlinked' AND o.state <> 'unlinked'
-         LIMIT 10`, [customerId])).map((r) => [customerId!, r.id])
+         ORDER BY 1 LIMIT 10`, [customerId])).map((r) => [customerId!, r.id])
     : result.candidates.slice(0, 5).flatMap((a, n, all) => all.slice(n + 1).map((b) => [a, b]));
   for (const pair of suspects) {
     const [a, b] = [...pair].sort();

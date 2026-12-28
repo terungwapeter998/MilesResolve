@@ -1,0 +1,143 @@
+// Every console route is refused to a member of the tenant who holds none of the permissions it needs. Each route is then
+// called by someone who does, on the same data, so a refusal cannot come from a bad request or a missing record.
+// Run by run_console_tests.py. usage: node console_check.mjs <port>
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import pg from "pg";
+import { mintTenantToken } from "../../../libs/tenant-context/src/token.ts";
+import { withTenant } from "../../../libs/tenant-context/src/with-tenant.ts";
+import { createConsoleHandler } from "../../../apps/console/api.ts";
+import { enqueue } from "../../../modules/ai-runtime/api/index.ts";
+import { merge, resolve, reverseMerge } from "../../../modules/customer/api/index.ts";
+import { ingest, signWebhook } from "../../../modules/interaction/api/index.ts";
+
+const port = Number(process.argv[2]);
+const KEY = Buffer.from(process.env.MR_TEST_KEY, "hex");
+const A = "aaaaaaaa-0000-0000-0000-000000000000";
+const [admin, app, ingressPool] = ["postgres", "mr_app", "mr_ingress"]
+  .map((user) => new pg.Pool({ host: "127.0.0.1", port, database: "mr", user, max: 6 }));
+const token = (principalId) =>
+  mintTenantToken({ tenantId: A, kid: "k1", key: KEY, now: Math.floor(Date.now() / 1000), ...(principalId ? { principalId, mfa: true } : {}) });
+const inTenant = (who, work) => withTenant(app, token(who), work);
+const sql = async (text, v) => (await admin.query(text, v)).rows;
+
+async function person(role) {
+  const id = (await sql("INSERT INTO identity.principal (kind) VALUES ('human') RETURNING id"))[0].id;
+  const m = (await sql("INSERT INTO app.membership (tenant_id, principal_id, status) VALUES ($1, $2, 'active') RETURNING id", [A, id]))[0].id;
+  await sql("INSERT INTO app.role_assignment (tenant_id, membership_id, role, granted_by) VALUES ($1, $2, $3, $2)", [A, m, role]);
+  return id;
+}
+// "member" is the role with no permission over customers or AI. Second factor given, so step-up is never the reason.
+const [boss, steward, agent, member] = [await person("tenant_admin"), await person("identity_steward"),
+  await person("support_agent"), await person("member")];
+
+// ---- records for every route to act on ----------------------------------------------------------------------------------------
+for (const account of ["console-crm", "console-shop"]) {
+  await inTenant(boss, (tx) => tx.query(`INSERT INTO app.identity_source (tenant_id, system, account, label, authoritative)
+    VALUES (app.current_tenant(), 'provider', $1, $1, true)`, [account]));
+}
+const say = (account, assertion) => inTenant(undefined, (tx) =>
+  resolve(tx, { system: "provider", account, recordId: `r-${randomUUID()}`, observedAt: new Date(), assertion }));
+const customer = async (account = "console-crm", extra = {}) => (await say(account, { externalId: `x-${randomUUID()}`, ...extra })).customerId;
+const why = "confirmed by the test, with a reason long enough";
+
+const shown = await customer();
+const erasable = await customer();
+const [left, right] = [await customer("console-crm", { email: "pair@console.test" }), await customer("console-shop", { email: "pair@console.test" })];
+const [from, to] = [await customer(), await customer("console-shop")];
+const [openFrom, openTo] = [await customer(), await customer("console-shop")];
+const reversible = await inTenant(steward, (tx) => merge(tx, openFrom, openTo, why));
+const [backFrom, backTo] = [await customer(), await customer("console-shop")];
+const reversed = await inTenant(steward, (tx) => merge(tx, backFrom, backTo, why));
+// Something that reached the survivor while the two were one, so that there is something to move back.
+const [{ value: known }] = await sql("SELECT value FROM app.customer_identifier WHERE customer_id = $1 AND kind = 'external' AND value IN " +
+  "(SELECT value FROM app.customer_identifier WHERE kind = 'external') LIMIT 1", [backTo]);
+await say("console-shop", { externalId: known, email: "late@console.test" });
+await inTenant(steward, (tx) => reverseMerge(tx, reversed, why));
+const [{ id: arrived }] = await sql("SELECT id FROM app.customer_identifier WHERE value = 'late@console.test'");
+
+const [{ id: connection }] = await sql(`INSERT INTO app.inbound_connection (tenant_id, channel, label, secret_ref, max_per_minute, retention_days)
+  VALUES ($1, 'webhook', 'console', 'conn-console', 60, 30) RETURNING id`, [A]);
+const whsec = "w".repeat(48);
+async function receive() {
+  const body = Buffer.from(JSON.stringify({ text: "where is my order" }));
+  const headers = signWebhook({ secret: whsec, messageId: `m-${randomUUID()}`, timestamp: Math.floor(Date.now() / 1000), body });
+  const got = await ingest({ ingressPool, mintToken: () => token(), secrets: async () => [whsec] },
+    { connectionId: connection, headers, body, contentType: "application/json" });
+  assert.equal(got.kind, "accepted");
+  return got.receiptId;
+}
+const receipt = await receive();
+const proposalReceipt = await receive();
+const proposal = await inTenant(undefined, async (tx) => {
+  const task = await enqueue(tx, "triage", proposalReceipt, randomUUID());
+  return (await tx.query(`INSERT INTO app.ai_proposal (tenant_id, task_id, receipt_id, kind, payload, risk, risk_reasons)
+    VALUES (app.current_tenant(), $1, $2, 'triage', '{}', 'normal', '{}') RETURNING id`, [task, proposalReceipt])).rows[0].id;
+});
+
+// ---- the routes, each with a request that succeeds for the person named ---------------------------------------------------------
+const policy = { enabled: false, automaticTriage: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
+  monthlyBudgetMicros: 0, maxRequestMicros: 0 };
+const routes = [
+  ["GET", "/api/customers", agent],
+  ["GET", `/api/customers/${shown}/context`, agent],
+  ["GET", `/api/customers/${shown}/context?sensitive=1`, steward],
+  ["GET", `/api/customers/${to}/merges`, steward],
+  ["GET", "/api/duplicates", steward],
+  ["GET", `/api/compare?a=${left}&b=${right}`, steward],
+  ["GET", `/api/merges/${reversed}/arrivals`, steward],
+  ["GET", "/api/ai", agent],
+  ["POST", "/api/ai/policy", boss, policy],
+  ["POST", "/api/ai/tasks", agent, { task: "triage", receiptId: receipt }],
+  ["POST", "/api/ai/tasks", agent, { task: "reply_draft", receiptId: receipt }],
+  ["POST", "/api/ai/tasks", agent, { task: "interpret", receiptId: receipt }],
+  ["GET", `/api/receipts/${receipt}/interpretations`, agent],
+  ["POST", `/api/ai/proposals/${proposal}`, agent, { approve: false, reason: why }],
+  ["GET", "/api/retention", agent],
+  ["POST", "/api/duplicates/reject", steward, { a: left, b: right, reason: why }],
+  ["POST", "/api/merge", steward, { sourceId: from, survivorId: to, reason: why }],
+  ["POST", `/api/merges/${reversible}/reverse`, steward, { reason: why }],
+  ["POST", `/api/merges/${reversed}/reassign`, steward, { identifiers: [arrived], reason: why }],
+  ["POST", `/api/customers/${erasable}/erase`, boss, { reason: why }],
+  ["POST", "/api/retention", boss, { days: 365 }],
+];
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`PASS ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack?.split("\n").slice(0, 4).join(" | ")}`); }
+}
+const server = createServer(createConsoleHandler({ appPool: app, auth: async (_q, res) => void res.end(), log: () => {} }));
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const call = async ([method, path], who, body) => {
+  const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method,
+    headers: { authorization: `Bearer ${token(who)}`, "content-type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}) });
+  return { status: res.status, body: await res.json() };
+};
+
+await check("the table above covers every route the console declares", async () => {
+  const source = readFileSync(new URL("../../../apps/console/api.ts", import.meta.url), "utf8");
+  const declared = [...source.matchAll(/\[\s*"(GET|POST|PUT|PATCH|DELETE)",\s*\/(\^.*?\$)\/,/g)];
+  assert.ok(declared.length >= 18, `only ${declared.length} routes read from api.ts: has the route table changed shape?`);
+  assert.equal(declared.length, [...source.matchAll(/\[\s*"(GET|POST|PUT|PATCH|DELETE)",/g)].length, "a route was not understood");
+  for (const [, method, pattern] of declared) {
+    assert.ok(routes.some(([m, path]) => m === method && new RegExp(pattern).test(path.split("?")[0])), `no case for ${method} ${pattern}`);
+  }
+});
+
+for (const route of routes) {
+  const [method, path, allowed, body] = route;
+  const name = `${method} ${path.replaceAll(/[0-9a-f-]{36}/g, ":id")}${body?.task ? ` (${body.task})` : ""}`;
+  await check(`${name}: refused to a member without permission, answered to one with it`, async () => {
+    assert.deepEqual(await call(route, member, body), { status: 403, body: { error: "you do not have permission to do this" } });
+    const ok = await call(route, allowed, body);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  });
+}
+
+server.close();
+server.closeAllConnections();
+await Promise.all([admin.end(), app.end(), ingressPool.end()]);
+process.exitCode = failed ? 1 : 0;
