@@ -23,6 +23,13 @@ PATTERNS = {
     "assigned-secret": r"(?i)\b(password|passwd|secret|api[_-]?key|token)\b\s*[:=]\s*['\"][^'\"\s]{8,}['\"]",
 }
 
+# Reviewed false positives in history, which cannot be edited. One exact file version and one rule each: a change to the file
+# is a new version and is scanned again. Never add a real secret here; rotate it instead.
+REVIEWED = {
+    # 2026-12-28: an expected value in a test, "token:t1:p1", built by the test's own stand-in
+    ("89b0624a3be2451f13b2137d7625afadb658f9bb", "assigned-secret"),
+}
+
 
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, check=True).stdout
@@ -62,7 +69,7 @@ def history():
             continue
         scanned += 1
         text = git("cat-file", "blob", sha).decode("utf-8", "replace")
-        hits += [(path, sha[:8], name, line) for name, line in find(text)]
+        hits += [(path, sha[:8], name, line) for name, line in find(text) if (sha, name) not in REVIEWED]
     return hits, f"{scanned} blobs in history"
 
 
