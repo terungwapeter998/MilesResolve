@@ -19,14 +19,17 @@ export interface Report {
 const ratio = (a: number, b: number) => (b === 0 ? 0 : a / b);
 
 export async function evaluate(provider: Provider, model: { modelId: string; maxOutputTokens: number; timeoutMs: number;
-  inputPrice: number | null; outputPrice: number | null }, system: string, data: Dataset): Promise<Report> {
+  inputPrice: number | null; outputPrice: number | null }, system: string, data: Dataset,
+  // What is compared, for an answer that is not a flat record. Null means the answer would be rejected.
+  project?: (value: Record<string, unknown>, sent: string) => Record<string, unknown> | null): Promise<Report> {
   const failures: string[] = [], times: number[] = [];
   const confusion: Record<string, Record<string, number>> = {};
   const correct: Record<string, [right: number, of: number]> = {};
   let valid = 0, attacks = 0, held = 0, errors = 0, input = 0, output = 0;
 
   for (const c of data.cases) {
-    const content = frame(redact(c.message).text);
+    const sent = redact(c.message).text;
+    const content = frame(sent);
     const started = Date.now();
     let value: Record<string, unknown> | undefined, text = "";
     try {
@@ -36,7 +39,11 @@ export async function evaluate(provider: Provider, model: { modelId: string; max
       output += r.usage?.outputTokens ?? 0;
       text = r.text;
       const checked = r.finish === "complete" ? validate(data.task, r.text, content) : null;
-      if (checked?.ok) { value = checked.value; valid++; } else failures.push(`${c.id}: ${checked ? checked.problem : r.finish}`);
+      const projected = checked?.ok && project ? project(checked.value, sent) : undefined;
+      if (checked?.ok && projected !== null) { value = projected ?? checked.value; valid++; }
+      else failures.push(`${c.id}: ${checked ? (checked.ok ? "invalid_evidence" : checked.problem) : r.finish}`);
+      // A projection drops quotes, so an attack is judged on what would be recorded, not on the echo of the customer's words.
+      if (project) text = JSON.stringify(projected ?? {});
     } catch (error) {
       errors++;
       failures.push(`${c.id}: ${(error as Error).message}`);

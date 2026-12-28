@@ -1,10 +1,11 @@
 // Every decision that is not the model's to make: what may be sent, to whom, at what cost, and whether an answer is acceptable.
+import { OUTPUT_SCHEMA } from "../../../libs/interpretation/src/contract.ts";
 import { findSensitive, type Span } from "../../../libs/foundation/src/sensitive-text.ts";
 import { TRANSIENT, type Capability, type ErrorCategory, type ProviderName, type Schema } from "./contract.ts";
 
 export type Classification = "public" | "personal" | "sensitive";
 const RANK: Record<Classification, number> = { public: 0, personal: 1, sensitive: 2 };
-export type TaskName = "triage" | "reply_draft";
+export type TaskName = "triage" | "reply_draft" | "interpret";
 
 // ---- what leaves the platform ---------------------------------------------------------------------------------------------
 /** Replaces addresses, card numbers and phone numbers, and says where each one was. */
@@ -50,6 +51,7 @@ export const TASKS: Record<TaskName, { schema: Schema; maxLength: Record<string,
     schema: object({ reply: { type: "string" }, needsHuman: { type: "boolean" }, note: { type: "string" } }),
     maxLength: { reply: 4000, note: 500 }, maxOutputTokens: 4000,
   },
+  interpret: { schema: OUTPUT_SCHEMA, maxLength: {}, maxOutputTokens: 4000 },
 };
 
 /** Syntax and shape. Returns what is wrong, or null. */

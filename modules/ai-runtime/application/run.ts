@@ -2,6 +2,7 @@
 import { ProviderError, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
 import { backoffMs, classify, costMicros, estimateTokens, frame, ineligible, MAX_TRIES, redact, retryable, riskReasons, TASKS,
   validate, type Breaker, type ModelRecord, type TaskName, type TenantPolicy } from "../domain/rules.ts";
+import type { Span } from "../../../libs/foundation/src/sensitive-text.ts";
 
 export interface Tx { query(text: string, params?: unknown[]): Promise<unknown> }
 export const rows = <T = Record<string, unknown>>(r: unknown) => (r as { rows: T[] }).rows;
@@ -12,28 +13,52 @@ export interface Deps {
   breaker: Breaker;
   log(name: string, fields?: Record<string, string | number>): void;
   sleep?: (ms: number) => Promise<void>;
+  sinks?: Partial<Record<TaskName, Sink>>;                  // supplied by the host: who stores a task's answer
 }
 
-export async function enqueue(tx: Tx, task: TaskName, receiptId: string, correlationId: string): Promise<string | null> {
+/** A shape-checked answer, handed over inside the transaction that finishes the task. */
+export interface SinkInput {
+  taskId: string; receiptId: string; generation: number; value: Record<string, unknown>;
+  sent: string; original: string; spans: Span[]; riskReasons: string[];
+  model: string; promptVersion: number; routeVersion: number; correlationId: string;
+}
+/** Null when stored; otherwise a short code, having written nothing. */
+export type Sink = (tx: Tx, input: SinkInput) => Promise<string | null>;
+// These have no review queue of their own: without a sink there is nowhere for an answer to go, so no model is called.
+const NEEDS_SINK: ReadonlySet<TaskName> = new Set(["interpret"]);
+
+export async function enqueue(tx: Tx, task: TaskName, receiptId: string, correlationId: string, generation = 0): Promise<string | null> {
   return rows<{ id: string }>(await tx.query(
-    `INSERT INTO app.ai_task (tenant_id, task, receipt_id, correlation_id) VALUES (app.current_tenant(), $1, $2, $3)
-     ON CONFLICT (tenant_id, task, receipt_id) DO NOTHING RETURNING id`, [task, receiptId, correlationId]))[0]?.id ?? null;
+    `INSERT INTO app.ai_task (tenant_id, task, receipt_id, correlation_id, generation) VALUES (app.current_tenant(), $1, $2, $3, $4)
+     ON CONFLICT (tenant_id, task, receipt_id, generation) DO NOTHING RETURNING id`, [task, receiptId, correlationId, generation]))[0]?.id ?? null;
+}
+
+/** Processes a message again. An unfinished task is returned as it is; otherwise the next generation is queued. */
+export async function requestAgain(tx: Tx, task: TaskName, receiptId: string, correlationId: string): Promise<string> {
+  const latest = async () => rows<{ id: string; generation: number; status: string }>(await tx.query(
+    "SELECT id, generation, status FROM app.ai_task WHERE task = $1 AND receipt_id = $2 ORDER BY generation DESC LIMIT 1",
+    [task, receiptId]))[0];
+  const last = await latest();
+  if (last && (last.status === "queued" || last.status === "running")) return last.id;
+  return await enqueue(tx, task, receiptId, correlationId, last ? last.generation + 1 : 0)
+    ?? (await latest())!.id; // somebody else asked at the same moment
 }
 
 interface Plan {
   id: string; task: TaskName; receiptId: string; system: string; input: string; raw: string; models: ModelRecord[];
+  sent: string; spans: Span[]; generation: number; correlationId: string; promptVersion: number; routeVersion: number;
 }
 
 const finish = (tx: Tx, id: string, status: "succeeded" | "failed" | "denied", outcome: string) =>
-  tx.query("UPDATE app.ai_task SET status = $2, outcome = $3, finished_at = now() WHERE id = $1", [id, status, outcome]);
+  tx.query("UPDATE app.ai_task SET status = $2, outcome = $3, finished_at = now() WHERE id = $1 AND status = 'running'", [id, status, outcome]);
 
 async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
   // A task left 'running' by a stopped process is taken up again after ten minutes.
-  const t = rows<{ id: string; task: TaskName; receiptId: string }>(await tx.query(
+  const t = rows<{ id: string; task: TaskName; receiptId: string; generation: number; correlationId: string }>(await tx.query(
     `UPDATE app.ai_task SET status = 'running', started_at = now() WHERE id = (
        SELECT id FROM app.ai_task WHERE status = 'queued' OR (status = 'running' AND started_at < now() - interval '10 minutes')
        ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-     RETURNING id, task, receipt_id AS "receiptId"`))[0];
+     RETURNING id, task, receipt_id AS "receiptId", generation, correlation_id AS "correlationId"`))[0];
   if (!t) return "idle";
   const deny = async (outcome: string) => { await finish(tx, t.id, "denied", outcome); return "done" as const; };
 
@@ -41,6 +66,7 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
     `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays", regions
      FROM app.ai_policy`))[0];
   if (!policy?.enabled) return deny("ai_disabled");
+  if (NEEDS_SINK.has(t.task) && !deps.sinks?.[t.task]) return deny("no_sink");
   const route = rows<{ version: number; promptVersion: number; models: string[]; system: string }>(await tx.query(
     `SELECT r.version, r.prompt_version AS "promptVersion", r.models, p.system FROM ai.route r
      JOIN ai.prompt p ON p.task = r.task AND p.version = r.prompt_version WHERE r.task = $1 ORDER BY r.version DESC LIMIT 1`, [t.task]))[0];
@@ -63,7 +89,9 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
     [t.id, route.version, route.promptVersion, JSON.stringify({ classification, redacted: found.found, excluded: Object.fromEntries(why) })]);
   const models = records.filter((_, i) => why[i]![1].length === 0);
   if (models.length === 0) return deny("no_eligible_model");
-  return { id: t.id, task: t.task, receiptId: t.receiptId, system: route.system, input: frame(found.text), raw: content, models };
+  return { id: t.id, task: t.task, receiptId: t.receiptId, system: route.system, input: frame(found.text), raw: content, models,
+    sent: found.text, spans: found.spans, generation: t.generation, correlationId: t.correlationId,
+    promptVersion: route.promptVersion, routeVersion: route.version };
 }
 
 type Tried = { response: ModelResponse } | { failed: string; next: boolean; waitMs?: number };
@@ -125,7 +153,7 @@ export async function runNext(deps: Deps): Promise<boolean> {
       const got = await attempt(deps, plan, m);
       if ("response" in got) {
         // A refusal or a bad answer is an answer. It is not sent elsewhere to find a model that will comply.
-        outcome = got.response.finish === "complete" ? await propose(deps, plan, got.response.text) : got.response.finish;
+        outcome = got.response.finish === "complete" ? await conclude(deps, plan, m, got.response.text) : got.response.finish;
         break models;
       }
       outcome = got.failed;
@@ -134,27 +162,40 @@ export async function runNext(deps: Deps): Promise<boolean> {
       await sleep(got.waitMs);
     }
   }
-  if (outcome !== "proposed") {
+  if (outcome !== DONE) {
     await deps.inTenant((tx) => finish(tx, plan.id, "failed", outcome));
     deps.log("ai.task_failed", { code: outcome });
   }
   return true;
 }
 
-async function propose(deps: Deps, plan: Plan, text: string): Promise<string> {
+const DONE = "";
+
+async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string): Promise<string> {
   const checked = validate(plan.task, text, plan.input);
   if (!checked.ok) return `invalid_${checked.problem}`;
   const reasons = riskReasons(plan.raw);
-  if (checked.value.needsHuman === true) reasons.push("model_asked");
-  const risk = reasons.some((r) => r !== "model_asked") ? "high" : "normal";
   return deps.inTenant(async (tx) => {
+    // Another worker may have taken the task over and finished it while this one waited for the model.
+    const open = rows(await tx.query("SELECT 1 FROM app.ai_task WHERE id = $1 AND status = 'running' FOR UPDATE", [plan.id]));
+    if (open.length === 0) return DONE;
     // The message may have been erased while the model was working.
-    if (await deps.content(plan.receiptId) === null) { await finish(tx, plan.id, "denied", "no_content"); return "proposed"; }
+    if (await deps.content(plan.receiptId) === null) { await finish(tx, plan.id, "denied", "no_content"); return DONE; }
+    const sink = deps.sinks?.[plan.task];
+    if (sink) {
+      const problem = await sink(tx, { taskId: plan.id, receiptId: plan.receiptId, generation: plan.generation, value: checked.value,
+        sent: plan.sent, original: plan.raw, spans: plan.spans, riskReasons: reasons, model: model.id,
+        promptVersion: plan.promptVersion, routeVersion: plan.routeVersion, correlationId: plan.correlationId });
+      if (problem) return problem;
+      await finish(tx, plan.id, "succeeded", "recorded");
+      return DONE;
+    }
+    if (checked.value.needsHuman === true) reasons.push("model_asked");
     await tx.query(
       `INSERT INTO app.ai_proposal (tenant_id, task_id, receipt_id, kind, payload, risk, risk_reasons)
        VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`,
-      [plan.id, plan.receiptId, plan.task, JSON.stringify(checked.value), risk, reasons]);
+      [plan.id, plan.receiptId, plan.task, JSON.stringify(checked.value), reasons.some((r) => r !== "model_asked") ? "high" : "normal", reasons]);
     await finish(tx, plan.id, "succeeded", "proposed");
-    return "proposed";
+    return DONE;
   });
 }
