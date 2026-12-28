@@ -122,7 +122,7 @@ Constraints:
 
 - `PRIMARY KEY (task, version)`
 - `CHECK (((length(system) >= 20) AND (length(system) <= 8000)))`
-- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text])))`
+- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text])))`
 - `CHECK ((version >= 1))`
 
 Indexes:
@@ -245,6 +245,7 @@ Owner: BC-07 ai-runtime
 | version | integer | no | 1 |
 | updated_by | uuid | yes |  |
 | updated_at | timestamp with time zone | no | now() |
+| automatic_interpretation | boolean | no | false |
 
 Constraints:
 
@@ -322,21 +323,23 @@ Owner: BC-07 ai-runtime
 | created_at | timestamp with time zone | no | now() |
 | started_at | timestamp with time zone | yes |  |
 | finished_at | timestamp with time zone | yes |  |
+| generation | integer | no | 0 |
 
 Constraints:
 
-- `UNIQUE (tenant_id, task, receipt_id)`
+- `UNIQUE (tenant_id, task, receipt_id, generation)`
 - `PRIMARY KEY (tenant_id, id)`
 - `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((generation >= 0))`
 - `CHECK ((outcome ~ '^[a-z_]{1,40}$'::text))`
 - `CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text, 'denied'::text])))`
-- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text])))`
+- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text])))`
 
 Indexes:
 
+- `btree (tenant_id, task, receipt_id, generation) (ai_task_generation_key)`
 - `btree (tenant_id, id) (ai_task_pkey)`
 - `btree (tenant_id, status, created_at) (ai_task_queue)`
-- `btree (tenant_id, task, receipt_id) (ai_task_tenant_id_task_receipt_id_key)`
 
 Triggers: guard, record, record_new
 
@@ -1060,7 +1063,7 @@ Indexes:
 - `btree (tenant_id, connection_id, received_at) (inbound_receipt_recent)`
 - `btree (tenant_id, connection_id, provider_message_id) (inbound_receipt_tenant_id_connection_id_provider_message_id_key)`
 
-Triggers: ai_proposal_erased, erasure_recorded, no_truncate, receipt_guard, sender_erased
+Triggers: ai_proposal_erased, erasure_recorded, interpretation_erased, no_truncate, receipt_guard, sender_erased
 
 ## app.interaction_customer
 
@@ -1115,6 +1118,52 @@ Indexes:
 - `btree (tenant_id, receipt_id) (interaction_sender_pkey)`
 
 Triggers: sender_guard
+
+## app.interpretation
+
+Owner: BC-08 interpretation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| receipt_id | uuid | no |  |
+| generation | integer | no |  |
+| task_id | uuid | no |  |
+| status | text | no |  |
+| text_sha256 | text | no |  |
+| schema_version | integer | no |  |
+| taxonomy_version | text | no |  |
+| prompt_version | integer | no |  |
+| route_version | integer | no |  |
+| model | text | no |  |
+| result | jsonb | yes |  |
+| has_result | boolean | yes | (result IS NOT NULL) |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, receipt_id, generation)`
+- `UNIQUE (tenant_id, task_id)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(model) >= 3) AND (length(model) <= 120)))`
+- `CHECK (((length(taxonomy_version) >= 1) AND (length(taxonomy_version) <= 20)))`
+- `CHECK ((generation >= 0))`
+- `CHECK ((octet_length((result)::text) <= 32000))`
+- `CHECK ((prompt_version >= 1))`
+- `CHECK ((route_version >= 1))`
+- `CHECK ((schema_version >= 1))`
+- `CHECK ((status = ANY (ARRAY['completed'::text, 'review_required'::text])))`
+- `CHECK ((text_sha256 ~ '^[0-9a-f]{64}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (interpretation_pkey)`
+- `btree (tenant_id, receipt_id, generation) (interpretation_tenant_id_receipt_id_generation_key)`
+- `btree (tenant_id, task_id) (interpretation_tenant_id_task_id_key)`
+
+Triggers: guard
 
 ## app.membership
 

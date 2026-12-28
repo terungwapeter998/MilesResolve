@@ -52,5 +52,6 @@
   "app.ai_task": "BC-07 ai-runtime",
   "app.ai_attempt": "BC-07 ai-runtime",
   "app.ai_event": "BC-07 ai-runtime",
-  "app.ai_proposal": "BC-07 ai-runtime"
+  "app.ai_proposal": "BC-07 ai-runtime",
+  "app.interpretation": "BC-08 interpretation"
 }

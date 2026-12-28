@@ -20,7 +20,10 @@ export const consumers: Consumer[] = [{
   name: "ai.enqueue",
   accepts: { "interaction.received": [1] },
   async handle(event, tx) {
-    const policy = (await tx.query("SELECT 1 FROM app.ai_policy WHERE enabled AND automatic_triage")) as { rows: unknown[] };
-    if (policy.rows.length > 0) await enqueue(tx, "triage", (event.data as { receiptId: string }).receiptId, event.correlationId);
+    const { rows } = (await tx.query("SELECT automatic_triage AS triage, automatic_interpretation AS interpret FROM app.ai_policy WHERE enabled")) as
+      { rows: { triage: boolean; interpret: boolean }[] };
+    const { receiptId } = event.data as { receiptId: string };
+    if (rows[0]?.triage) await enqueue(tx, "triage", receiptId, event.correlationId);
+    if (rows[0]?.interpret) await enqueue(tx, "interpret", receiptId, event.correlationId);
   },
 }];

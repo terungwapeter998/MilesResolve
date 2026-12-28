@@ -3,6 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createProvider, evaluate, type Dataset } from "../../modules/ai-runtime/api/index.ts";
+import { score } from "../../modules/interpretation/api/index.ts";
+import type { Answer } from "../../libs/interpretation/src/contract.ts";
 import { env, pool } from "../shared/runtime.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -62,7 +64,8 @@ const commands: Record<string, () => Promise<unknown>> = {
     }));
     if (!m || !system) throw new Error("no such model or prompt version");
     const key = readFileSync(env(`MR_AI_${String(m.provider).toUpperCase()}_KEY_FILE`), "utf8").trim();
-    const report = await evaluate(createProvider(m.provider, key), m as never, system, data); // real, billed requests
+    const report = await evaluate(createProvider(m.provider, key), m as never, system, data,
+      task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : undefined); // real, billed requests
     const code = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
     await write((q) => q(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version, samples, metrics, passed, operator)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [modelId, task, Number(version), data.version, process.env.MR_CODE_VERSION ?? code,
