@@ -33,6 +33,7 @@ CATALOGUE_CHECKS = [n for n in CATALOGUE if n != "no security definer function"]
 ALL_PERMISSIONS = ["ai.administer", "ai.read", "ai.review", "ai.use",
                    "customer.administer", "customer.erase", "customer.merge", "customer.read", "customer.read_sensitive",
                    "customer.verify", "customer.write",  # Phase 9
+                   "knowledge.publish", "knowledge.read", "knowledge.write",  # Phase 11
                    "membership.change_status", "membership.invite", "membership.read", "role.assign", "role.revoke",
                    "security_event.read"]
 
@@ -209,7 +210,10 @@ def tests(db):
              ["membership.change_status", "membership.invite", "membership.read", "role.assign"], "mr_identity")
         sees("SELECT permission FROM identity.role_permission WHERE role = 'member'", ["membership.read"], "mr_identity")
         sees("SELECT permission FROM identity.role_permission WHERE role = 'support_agent' ORDER BY 1",
-             ["ai.read", "ai.review", "ai.use", "customer.read", "customer.write"], "mr_identity")
+             ["ai.read", "ai.review", "ai.use", "customer.read", "customer.write", "knowledge.read"], "mr_identity")
+        for role, permissions in (("knowledge_editor", ["knowledge.read", "knowledge.write"]),
+                                  ("knowledge_publisher", ["knowledge.publish", "knowledge.read"])):
+            sees(f"SELECT permission FROM identity.role_permission WHERE role = '{role}' ORDER BY 1", permissions, "mr_identity")
         sees("SELECT permission FROM identity.role_permission WHERE role = 'identity_steward' ORDER BY 1",
              ["customer.merge", "customer.read", "customer.read_sensitive", "customer.verify", "customer.write"], "mr_identity")
 
@@ -842,7 +846,7 @@ def tests(db):
     def stepup_flags():
         sees("SELECT code FROM identity.permission WHERE requires_mfa ORDER BY 1",
              ["ai.administer", "customer.administer", "customer.erase", "customer.merge", "customer.read_sensitive", "customer.verify",
-              "membership.change_status", "role.assign", "role.revoke"], "postgres")
+              "knowledge.publish", "membership.change_status", "role.assign", "role.revoke"], "postgres")
 
     yield "TEST", "exactly the role-changing and status-changing permissions need a level-2 session", stepup_flags
 
@@ -1191,6 +1195,9 @@ def tests(db):
              "interaction_sender.retention_erases",
              "interpretation.operator_erases",  # run_interpretation_tests.py
              "interpretation.retention_erases",
+             # Phase 11: reading needs a knowledge permission, exercised in run_knowledge_tests.py
+             "knowledge_document.readable", "knowledge_passage.readable", "knowledge_retrieval.readable",
+             "knowledge_source.readable", "knowledge_version.readable",
              "membership.administrator_guard",
              "role_assignment.administrator_guard",
              "security_event.readable",
