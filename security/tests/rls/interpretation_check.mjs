@@ -158,19 +158,21 @@ await check("asking again adds a generation and keeps the earlier one; asking wh
   assert.deepEqual(seen.map((r) => [r.generation, r.current]), [[1, true], [0, false]]);
 });
 
-await check("a second worker that took the same task over records nothing more", async () => {
+await check("a second worker that took the same task over sends nothing, and the late answer is dropped", async () => {
   const receipt = await receive("order again");
   await deliver();
   const slow = provider(async () => {
     await sql(admin, "ALTER TABLE app.ai_task DISABLE TRIGGER USER"); // age the claim, as a stalled worker would
     await sql(admin, "UPDATE app.ai_task SET started_at = now() - interval '11 minutes' WHERE receipt_id = $1", [receipt]);
     await sql(admin, "ALTER TABLE app.ai_task ENABLE TRIGGER USER");
-    await run(provider());
+    await run(second);
     return answer({ sentiment: "positive" });
   });
+  const second = provider();
   await run(slow);
-  assert.deepEqual((await stored(receipt)).map((r) => r.result.sentiment), ["neutral"]);
-  assert.equal((await tasks(receipt))[0].status, "succeeded");
+  assert.equal(second.seen.length, 0);
+  assert.deepEqual(await stored(receipt), []);
+  assert.deepEqual([(await tasks(receipt))[0].status, (await tasks(receipt))[0].outcome], ["failed", "submission_unknown"]);
 });
 
 await check("without somewhere to store it, no model is called", async () => {
@@ -245,7 +247,7 @@ await check("an answer that cannot be stored fails the task once and is not paid
   assert.deepEqual([(await tasks(receipt))[0].status, (await tasks(receipt))[0].outcome], ["failed", "not_stored"]);
 });
 
-await check("a task that keeps dying after the model answered is given up", async () => {
+await check("a task that dies after the model answered is not bought again", async () => {
   const receipt = await receive("order that keeps failing to save");
   await deliver();
   const p = provider();
@@ -256,8 +258,8 @@ await check("a task that keeps dying after the model answered is given up", asyn
     await sql(admin, "UPDATE app.ai_task SET started_at = now() - interval '11 minutes' WHERE receipt_id = $1 AND status = 'running'", [receipt]);
     await sql(admin, "ALTER TABLE app.ai_task ENABLE TRIGGER USER");
   }
-  assert.equal(p.seen.length, 3);
-  assert.deepEqual([(await tasks(receipt))[0].status, (await tasks(receipt))[0].outcome], ["denied", "too_many_attempts"]);
+  assert.equal(p.seen.length, 1);
+  assert.deepEqual([(await tasks(receipt))[0].status, (await tasks(receipt))[0].outcome], ["failed", "answer_lost"]);
 });
 
 await check("work refused for being too busy waits its turn and is not failed", async () => {

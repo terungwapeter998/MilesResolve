@@ -7,7 +7,7 @@ import { mintTenantToken } from "../../../libs/tenant-context/src/token.ts";
 import { withTenant } from "../../../libs/tenant-context/src/with-tenant.ts";
 import { relayOnce } from "../../../libs/events/src/relay.ts";
 import { ingest, signWebhook, textFor } from "../../../modules/interaction/api/index.ts";
-import { createBreaker, decide, enqueue, overview, pendingProposals, ProviderError, runNext, setPolicy } from "../../../modules/ai-runtime/api/index.ts";
+import { createBreaker, decide, enqueue, overview, pendingProposals, ProviderError, request, runNext, setPolicy } from "../../../modules/ai-runtime/api/index.ts";
 import { consumers } from "../../../apps/worker/consumers.ts";
 import { createDocument, publishVersion, registerSource, submitVersion, withdrawVersion } from "../../../modules/knowledge/api/index.ts";
 import { citable } from "../../../modules/knowledge/api/index.ts";
@@ -385,6 +385,60 @@ await check("a draft cannot be approved, or stored, once a document it cites is 
   const { id } = await proposalFor(receipt);
   await assert.rejects(inTenant(A, boss, (tx) => decide(tx, id, true, "looks right to me")), /no longer published/);
   await inTenant(A, boss, (tx) => decide(tx, id, false, "the policy was withdrawn"));
+});
+
+// ---- recovery never repeats what may have been billed -------------------------------------------------------------------------
+const age = async (receipt) => { // as if the worker that took it stopped eleven minutes ago
+  await sql(admin, "ALTER TABLE app.ai_task DISABLE TRIGGER USER");
+  await sql(admin, "UPDATE app.ai_task SET started_at = now() - interval '11 minutes' WHERE receipt_id = $1", [receipt]);
+  await sql(admin, "ALTER TABLE app.ai_task ENABLE TRIGGER USER");
+};
+
+await check("a request with no recorded outcome is marked unknown and not sent again", async () => {
+  await article("Descaling", "Descale a kettle with vinegar every month.");
+  const receipt = await asked("How do I descale a kettle?");
+  await assert.rejects(runCited(drafting(() => { throw new Error("the process stops here"); })));
+  await age(receipt);
+  const openai = drafting();
+  await runCited(openai);
+  assert.equal(openai.seen.length, 0);
+  const t = await citedTask(receipt);
+  assert.deepEqual([t.status, t.outcome], ["failed", "submission_unknown"]);
+  const [a] = await sql(admin, "SELECT outcome, estimated, cost_micros = reserved_micros AS kept FROM app.ai_attempt WHERE task_id = $1", [t.id]);
+  assert.deepEqual(a, { outcome: "submission_unknown", estimated: true, kept: true });
+  // A person may still ask for it again.
+  const again = await inTenant(A, agent, (tx) => request(tx, "cited_reply", receipt, randomUUID()));
+  assert.ok(again);
+});
+
+await check("an answer that arrived but was not stored is not bought again", async () => {
+  const receipt = await asked("How do I descale a kettle?");
+  let reads = 0;
+  await assert.rejects(runNext({
+    inTenant: (work) => withTenant(app, token(A), work),
+    content: async (id) => { if (++reads > 1) throw new Error("storing fails"); return withTenant(contentPool, token(A), (tx) => textFor(tx, id)); },
+    references: { cited_reply: citable },
+    providers: new Map([["openai", drafting()]]), breaker: createBreaker(), log() {}, sleep: async () => {},
+  }));
+  await age(receipt);
+  const openai = drafting();
+  await runCited(openai);
+  assert.equal(openai.seen.length, 0);
+  assert.equal((await citedTask(receipt)).outcome, "answer_lost");
+});
+
+await check("no new request starts once a task has had its time", async () => {
+  const receipt = await asked("How do I descale a kettle?");
+  let clock = 0;
+  const openai = drafting(() => { clock += 6 * 60_000; throw new ProviderError("overloaded"); });
+  await runNext({
+    inTenant: (work) => withTenant(app, token(A), work),
+    content: (id) => withTenant(contentPool, token(A), (tx) => textFor(tx, id)),
+    references: { cited_reply: citable }, now: () => clock,
+    providers: new Map([["openai", openai]]), breaker: createBreaker(), log() {}, sleep: async () => {},
+  });
+  assert.equal(openai.seen.length, 1);
+  assert.equal((await citedTask(receipt)).outcome, "overloaded");
 });
 
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));

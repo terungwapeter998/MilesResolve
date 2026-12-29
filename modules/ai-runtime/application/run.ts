@@ -13,6 +13,7 @@ export interface Deps {
   breaker: Breaker;
   log(name: string, fields?: Record<string, string | number>): void;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
   sinks?: Partial<Record<TaskName, Sink>>;                  // supplied by the host: who stores a task's answer
   references?: Partial<Record<TaskName, (tx: Tx, message: string) => Promise<Reference[]>>>; // supplied by the host: BC-06
 }
@@ -31,7 +32,8 @@ export interface SinkInput {
 export type Sink = (tx: Tx, input: SinkInput) => Promise<string | null>;
 // These have no review queue of their own: without a sink there is nowhere for an answer to go, so no model is called.
 const NEEDS_SINK: ReadonlySet<TaskName> = new Set(["interpret"]);
-const MAX_UNSTORED = 3;
+// No request starts after this. With the longest model timeout it stays inside the ten minutes after which a task is taken over.
+const DEADLINE_MS = 5 * 60_000;
 
 export async function enqueue(tx: Tx, task: TaskName, receiptId: string, correlationId: string, generation = 0): Promise<string | null> {
   return rows<{ id: string }>(await tx.query(
@@ -85,10 +87,18 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
      FROM app.ai_policy`))[0];
   if (!policy?.enabled) return deny("ai_disabled");
   if (NEEDS_SINK.has(t.task) && !deps.sinks?.[t.task]) return deny("no_sink");
-  // A model answered, or may have, and nothing came of it, more than once: the fault is ours and paying again will not mend it.
-  const unfinished = rows<{ n: number }>(await tx.query(
-    "SELECT count(*)::int AS n FROM app.ai_attempt WHERE task_id = $1 AND (outcome = 'ok' OR outcome IS NULL)", [t.id]))[0]!.n;
-  if (unfinished >= MAX_UNSTORED) return deny("too_many_attempts");
+  // An earlier run of this task sent a request the provider may bill. It is never sent again without a person asking: the
+  // task ends here, and an attempt left without an outcome is recorded as unknown, keeping its whole reservation.
+  const sent = rows<{ unknown: boolean }>(await tx.query(
+    `SELECT outcome IS NULL OR outcome IN ('timeout', 'unavailable', 'malformed_response') AS unknown
+     FROM app.ai_attempt WHERE task_id = $1 AND (outcome IS NULL OR cost_micros > 0)`, [t.id]));
+  if (sent.length > 0) {
+    await tx.query(
+      `UPDATE app.ai_attempt SET outcome = 'submission_unknown', cost_micros = reserved_micros, estimated = true, finished_at = now()
+       WHERE task_id = $1 AND outcome IS NULL`, [t.id]);
+    await finish(tx, t.id, "failed", sent.some((a) => a.unknown) ? "submission_unknown" : "answer_lost");
+    return "done";
+  }
   const route = rows<{ version: number; promptVersion: number; models: string[]; system: string }>(await tx.query(
     `SELECT r.version, r.prompt_version AS "promptVersion", r.models, p.system FROM ai.route r
      JOIN ai.prompt p ON p.task = r.task AND p.version = r.prompt_version WHERE r.task = $1 ORDER BY r.version DESC LIMIT 1`, [t.task]))[0];
@@ -140,7 +150,7 @@ async function attempt(deps: Deps, plan: Plan, m: ModelRecord): Promise<Tried> {
     const usage = r.usage ?? (charge ? { inputTokens: worstInput, outputTokens: maxOutputTokens } : { inputTokens: 0, outputTokens: 0 });
     await deps.inTenant((tx) => tx.query(
       `UPDATE app.ai_attempt SET outcome = $2, request_id = $3, input_tokens = $4, output_tokens = $5, cost_micros = $6, estimated = $7,
-         latency_ms = $8, finished_at = now() WHERE id = $1`,
+         latency_ms = $8, finished_at = now() WHERE id = $1 AND outcome IS NULL`, // already marked unknown: that stands
       [id, outcome, r.requestId?.slice(0, 200) ?? null, usage.inputTokens, usage.outputTokens,
         costMicros(usage.inputTokens, usage.outputTokens, m), r.usage === null && charge, Date.now() - started]));
     deps.log("ai.request", { provider: m.provider, code: outcome });
@@ -170,9 +180,11 @@ export async function runNext(deps: Deps): Promise<boolean> {
   if (plan === "done") return true;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let outcome = "providers_unavailable";
+  const now = deps.now ?? Date.now, started = now();
 
   models: for (const m of plan.models) {
     for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      if (now() - started > DEADLINE_MS) break models;
       if (!deps.breaker.allows(m.provider)) continue models;
       const got = await attempt(deps, plan, m);
       if ("response" in got) {

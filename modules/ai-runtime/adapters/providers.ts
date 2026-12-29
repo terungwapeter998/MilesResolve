@@ -114,9 +114,15 @@ function retryAfter(h: Headers): number | null {
 }
 
 async function readCapped(response: Response): Promise<Json> {
-  const text = await response.text();
-  if (text.length > MAX_RESPONSE_BYTES) throw new Error("too large");
-  return JSON.parse(text) as Json;
+  // Counted as it arrives: a body that never ends must not be held in memory first.
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_RESPONSE_BYTES) throw new Error("too large"); // leaving the loop cancels the stream
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Json;
 }
 
 export function createProvider(name: ProviderName, apiKey: string, fetchFn: Fetch = fetch): Provider {

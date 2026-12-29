@@ -73,3 +73,15 @@ test("storage is declined where the provider would otherwise keep the response",
 test("a missing or malformed key stops the process at start", () => {
   assert.throws(() => createProvider("openai", ""), /missing or malformed/);
 });
+
+test("a response that keeps coming is cut off at the limit, not read to the end first", async () => {
+  let sent = 0, cancelled = false;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(c) { if (sent >= 50_000_000) return c.close(); sent += 65_536; c.enqueue(new Uint8Array(65_536).fill(32)); },
+    cancel() { cancelled = true; },
+  });
+  const provider = createProvider("openai", "test-key-123", async () => new Response(endless, { status: 200 }));
+  await assert.rejects(provider.generate({ model: "m", system: "s", input: "i", maxOutputTokens: 16 }, AbortSignal.timeout(5000)),
+    (e: Error) => e.message === "malformed_response");
+  assert.ok(cancelled && sent < 2_000_000, `read ${sent} bytes`);
+});
