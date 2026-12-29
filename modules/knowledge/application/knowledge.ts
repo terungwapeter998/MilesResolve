@@ -22,19 +22,55 @@ export const registerSource = async (tx: Tx, label: string) => (await one<{ id: 
 
 // Asked first, so someone who may not see the row is told why rather than "no such".
 const mayPublish = (tx: Tx) => tx.query("SELECT app.require('knowledge.publish')");
+const mayWrite = (tx: Tx) => tx.query("SELECT app.require('knowledge.write')");
 
 export async function revokeSource(tx: Tx, sourceId: string, reason: string): Promise<void> {
   await mayPublish(tx);
   await one(tx, "source", "UPDATE app.knowledge_source SET state = 'revoked', reason = $2 WHERE id = $1 RETURNING id", [sourceId, reason]);
 }
 
-export const createDocument = async (tx: Tx, sourceId: string, title: string) => (await one<{ id: string }>(tx, "source",
-  `INSERT INTO app.knowledge_document (tenant_id, source_id, title)
-   SELECT tenant_id, id, $2 FROM app.knowledge_source WHERE id = $1 RETURNING id`, [sourceId, title])).id;
+export async function createDocument(tx: Tx, sourceId: string, title: string): Promise<string> {
+  await mayWrite(tx);
+  return (await one<{ id: string }>(tx, "source",
+    `INSERT INTO app.knowledge_document (tenant_id, source_id, title)
+     SELECT tenant_id, id, $2 FROM app.knowledge_source WHERE id = $1 RETURNING id`, [sourceId, title])).id;
+}
+
+export interface SourceRow { id: string; label: string; state: "active" | "revoked" }
+export interface VersionRow {
+  id: string; number: number; audience: "internal" | "customer"; state: "draft" | "published" | "withdrawn" | "rejected";
+  effectiveFrom: string; effectiveUntil: string | null; current: boolean; mine: boolean; purged: boolean;
+}
+export interface DocumentRow { id: string; title: string; sourceId: string; sourceLabel: string; versions: VersionRow[] }
+
+/** Sources and documents with their versions, newest documents first. A reader sees only what may be served. */
+export async function library(tx: Tx): Promise<{ sources: SourceRow[]; documents: DocumentRow[] }> {
+  await tx.query("SELECT app.require('knowledge.read')");
+  const sources = rows<SourceRow>(await tx.query("SELECT id, label, state FROM app.knowledge_source ORDER BY label"));
+  const documents = rows<DocumentRow>(await tx.query(
+    `SELECT d.id, d.title, s.id AS "sourceId", s.label AS "sourceLabel",
+            coalesce(json_agg(json_build_object('id', v.id, 'number', v.number, 'audience', v.audience, 'state', v.state,
+              'effectiveFrom', v.effective_from, 'effectiveUntil', v.effective_until, 'current', app.knowledge_is_current(v),
+              'mine', v.submitted_by = app.current_principal(), 'purged', v.content IS NULL) ORDER BY v.number DESC)
+              FILTER (WHERE v.id IS NOT NULL), '[]') AS versions
+     FROM app.knowledge_document d
+     JOIN app.knowledge_source s ON s.tenant_id = d.tenant_id AND s.id = d.source_id
+     LEFT JOIN app.knowledge_version v ON v.tenant_id = d.tenant_id AND v.document_id = d.id
+     GROUP BY d.tenant_id, d.id, s.tenant_id, s.id ORDER BY d.created_at DESC, d.id LIMIT 200`));
+  return { sources, documents };
+}
+
+export async function versionText(tx: Tx, versionId: string): Promise<{ title: string; number: number; content: string | null }> {
+  await tx.query("SELECT app.require('knowledge.read')");
+  return one<{ title: string; number: number; content: string | null }>(tx, "version",
+    `SELECT d.title, v.number, v.content FROM app.knowledge_version v
+     JOIN app.knowledge_document d ON d.tenant_id = v.tenant_id AND d.id = v.document_id WHERE v.id = $1`, [versionId]);
+}
 
 export interface Submission { content: string; audience: "internal" | "customer"; effectiveFrom: Date; effectiveUntil?: Date | null }
 
 export async function submitVersion(tx: Tx, documentId: string, input: Submission): Promise<string> {
+  await mayWrite(tx);
   const id = (await one<{ id: string }>(tx, "document",
     `INSERT INTO app.knowledge_version (tenant_id, document_id, number, audience, content, content_sha256, effective_from, effective_until, submitted_by)
      SELECT tenant_id, id, 0, $2, $3, '', $4, $5, app.current_principal() FROM app.knowledge_document WHERE id = $1 RETURNING id`,

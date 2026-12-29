@@ -11,10 +11,17 @@ import {
 import { decide, overview, pendingProposals, request, requestAgain, setPolicy } from "../../modules/ai-runtime/api/index.ts";
 
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
+import {
+  createDocument, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
+  search, submitVersion, versionText, withdrawVersion,
+} from "../../modules/knowledge/api/index.ts";
 import { recordDenial } from "../../modules/identity-access/api/index.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
+// A version carries a whole document: 200,000 characters, each at most six bytes in JSON.
+const MAX_DOCUMENT_BODY = 1_300_000;
+const DOCUMENT_ROUTE = /^\/api\/knowledge\/documents\/[^/]+\/versions$/;
 type Tx = Parameters<Parameters<typeof withTenant>[2]>[0];
 type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown> };
 
@@ -57,6 +64,18 @@ const aiPolicy = (b: Record<string, unknown>) => {
     monthlyBudgetMicros: whole(b.monthlyBudgetMicros, 1e12), maxRequestMicros: whole(b.maxRequestMicros, 1e9),
   };
 };
+const instant = (v: unknown) => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(v) || Number.isNaN(Date.parse(v))) throw new BadRequest("a date is missing or malformed");
+  return new Date(v);
+};
+const version = (b: Record<string, unknown>) => {
+  // Kept exactly as sent: passage positions count from the first character.
+  if (typeof b.content !== "string" || !b.content.trim() || [...b.content].length > 200_000) {
+    throw new BadRequest("give up to 200000 characters of text");
+  }
+  return { content: b.content, audience: oneOf(b.audience, ["internal", "customer"] as const), effectiveFrom: instant(b.effectiveFrom),
+    effectiveUntil: b.effectiveUntil === null || b.effectiveUntil === undefined ? null : instant(b.effectiveUntil) };
+};
 const chosen = (v: unknown) => {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > 200) throw new BadRequest("too many items");
@@ -64,6 +83,19 @@ const chosen = (v: unknown) => {
 };
 
 const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Promise<unknown>][] = [
+  ["GET", /^\/api\/knowledge$/, (tx) => library(tx)],
+  ["GET", /^\/api\/knowledge\/versions\/([^/]+)$/, (tx, i) => versionText(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/knowledge\/search$/, (tx, i) => search(tx, { query: text(i.body.query, 500),
+    purpose: oneOf(i.body.purpose, ["support", "customer_reply"] as const) })],
+  ["POST", /^\/api\/knowledge\/sources$/, async (tx, i) => ({ id: await registerKnowledgeSource(tx, text(i.body.label, 120)) })],
+  ["POST", /^\/api\/knowledge\/sources\/([^/]+)\/revoke$/, (tx, i) => revokeSource(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/knowledge\/documents$/, async (tx, i) => ({ id: await createDocument(tx, uuid(i.body.sourceId), text(i.body.title, 200)) })],
+  ["POST", /^\/api\/knowledge\/documents\/([^/]+)\/versions$/,
+    async (tx, i) => ({ id: await submitVersion(tx, uuid(i.ids[0]), version(i.body)) })],
+  ["POST", /^\/api\/knowledge\/versions\/([^/]+)\/publish$/, (tx, i) => publishVersion(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/knowledge\/versions\/([^/]+)\/reject$/, (tx, i) => rejectVersion(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/knowledge\/versions\/([^/]+)\/withdraw$/, (tx, i) => withdrawVersion(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/knowledge\/versions\/([^/]+)\/purge$/, (tx, i) => purgeVersion(tx, uuid(i.ids[0]))],
   ["GET", /^\/api\/customers$/, (tx, i) => findCustomers(tx, i.query.get("q") ?? "")],
   ["GET", /^\/api\/customers\/([^/]+)\/context$/, (tx, i) => assembleContext(tx, {
     customerId: uuid(i.ids[0]), purpose: "support", categories: ["profile", "identifiers", "relationships", "interactions"],
@@ -110,6 +142,7 @@ export function failure(error: unknown): [status: number, message: string] {
   const { code, message } = error as { code?: string; message?: string };
   if (error instanceof BadRequest) return [400, error.message];
   if (code === "28000") return [401, "your access has expired"];
+  if (code === "42501" && /someone else must publish/.test(message ?? "")) return [403, "someone else must publish what you submitted"];
   if (code === "42501") return [403, /step-up/.test(message ?? "") ? "sign in again with a second factor to do this" : "you do not have permission to do this"];
   if (code === "55000") return [409, message ?? "not allowed in the current state"];
   if (code === "23505") return [409, "that already belongs to another record"];
@@ -151,7 +184,7 @@ export function createConsoleHandler(deps: {
     if (!token) return send(401, { error: "sign in first" });
     try {
       let body: Record<string, unknown> = {};
-      if (req.method === "POST") body = await readJson(req);
+      if (req.method === "POST") body = await readJson(req, DOCUMENT_ROUTE.test(url.pathname) ? MAX_DOCUMENT_BODY : MAX_BODY);
       const input: Input = { ids: route[1].exec(url.pathname)!.slice(1), query: url.searchParams, body };
       const result = await withTenant(deps.appPool, token, async (tx) => {
         // The console acts only for people: a token without one is the system's and is refused here.
@@ -174,13 +207,13 @@ export function createConsoleHandler(deps: {
   };
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, max: number): Promise<Record<string, unknown>> {
   if ((req.headers["content-type"] ?? "").split(";")[0]!.trim() !== "application/json") throw new BadRequest("send JSON");
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new BadRequest("too large");
+    if (size > max) throw new BadRequest("too large");
     chunks.push(chunk as Buffer);
   }
   let parsed: unknown;

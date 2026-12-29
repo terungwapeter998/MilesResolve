@@ -11,6 +11,7 @@ import { withTenant } from "../../../libs/tenant-context/src/with-tenant.ts";
 import { createConsoleHandler } from "../../../apps/console/api.ts";
 import { enqueue } from "../../../modules/ai-runtime/api/index.ts";
 import { merge, resolve, reverseMerge } from "../../../modules/customer/api/index.ts";
+import { createDocument, publishVersion, registerSource as knowledgeSource, submitVersion, withdrawVersion } from "../../../modules/knowledge/api/index.ts";
 import { ingest, signWebhook } from "../../../modules/interaction/api/index.ts";
 
 const port = Number(process.argv[2]);
@@ -80,6 +81,19 @@ const proposal = await inTenant(undefined, async (tx) => {
 const claimed = await customer("console-crm", { email: "claim@console.test" });
 const [{ id: claim }] = await sql("SELECT id FROM app.customer_identifier WHERE customer_id = $1 AND value = 'claim@console.test'", [claimed]);
 
+// Knowledge: boss writes, publisher decides, so that nobody decides on their own text.
+const publisher = await person("knowledge_publisher");
+const sourceId = await inTenant(boss, (tx) => knowledgeSource(tx, "console handbook"));
+const spare = await inTenant(boss, (tx) => knowledgeSource(tx, "console old handbook"));
+const documentId = await inTenant(boss, (tx) => createDocument(tx, sourceId, "Returns"));
+const version = async (document = documentId, content = "# Returns\n\nParcels may be sent back within thirty days.") =>
+  inTenant(boss, (tx) => submitVersion(tx, document, { content, audience: "internal", effectiveFrom: new Date(Date.now() - 1000) }));
+const another = async (title) => version(await inTenant(boss, (tx) => createDocument(tx, sourceId, title)));
+const [toPublish, toReject, toWithdraw, toPurge] = [await another("A"), await another("B"), await another("C"), await another("D")];
+await inTenant(publisher, (tx) => publishVersion(tx, toWithdraw));
+await inTenant(publisher, (tx) => publishVersion(tx, toPurge));
+await inTenant(publisher, (tx) => withdrawVersion(tx, toPurge, why));
+
 // ---- the routes, each with a request that succeeds for the person named ---------------------------------------------------------
 const policy = { enabled: false, automaticTriage: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
   monthlyBudgetMicros: 0, maxRequestMicros: 0 };
@@ -109,6 +123,18 @@ const routes = [
   ["POST", `/api/merges/${reversed}/reassign`, steward, { identifiers: [arrived], reason: why }],
   ["POST", `/api/customers/${erasable}/erase`, boss, { reason: why }],
   ["POST", "/api/retention", boss, { days: 365 }],
+  ["GET", "/api/knowledge", agent],
+  ["GET", `/api/knowledge/versions/${toPublish}`, boss],
+  ["POST", "/api/knowledge/search", agent, { query: "parcels", purpose: "support" }],
+  ["POST", "/api/knowledge/sources", boss, { label: "console new handbook" }],
+  ["POST", "/api/knowledge/documents", boss, { sourceId, title: "Delivery" }],
+  ["POST", `/api/knowledge/documents/${documentId}/versions`, boss,
+    { content: "Delivery takes two days.", audience: "customer", effectiveFrom: "2026-01-01T00:00:00Z", effectiveUntil: null }],
+  ["POST", `/api/knowledge/versions/${toPublish}/publish`, publisher, {}],
+  ["POST", `/api/knowledge/versions/${toReject}/reject`, publisher, { reason: why }],
+  ["POST", `/api/knowledge/versions/${toWithdraw}/withdraw`, publisher, { reason: why }],
+  ["POST", `/api/knowledge/versions/${toPurge}/purge`, publisher, {}],
+  ["POST", `/api/knowledge/sources/${spare}/revoke`, publisher, { reason: why }],
 ];
 
 let failed = 0;
@@ -143,6 +169,39 @@ for (const route of routes) {
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
   });
 }
+
+const get = (path, who) => call(["GET", path], who);
+const post = (path, who, body) => call(["POST", path], who, body);
+
+await check("the knowledge list names each version's state, what is in force and what the reader submitted", async () => {
+  const listed = (await get("/api/knowledge", boss)).body;
+  assert.ok(listed.sources.some((x) => x.id === spare && x.state === "revoked"));
+  const a = listed.documents.flatMap((d) => d.versions).find((v) => v.id === toPublish);
+  assert.deepEqual([a.number, a.state, a.current, a.mine], [1, "published", true, true]);
+  // A reader without write or publish sees only what may be served.
+  const seen = (await get("/api/knowledge", agent)).body.documents.flatMap((d) => d.versions);
+  assert.deepEqual([...new Set(seen.map((v) => v.state))], ["published"]);
+  assert.equal((await get(`/api/knowledge/versions/${toReject}`, agent)).status, 404);
+  assert.match((await get(`/api/knowledge/versions/${toPublish}`, agent)).body.content, /thirty days/);
+});
+
+await check("whoever submitted a version is told that someone else must publish it", async () => {
+  const mine = await version();
+  assert.deepEqual(await post(`/api/knowledge/versions/${mine}/publish`, boss, {}),
+    { status: 403, body: { error: "someone else must publish what you submitted" } });
+});
+
+await check("a long document is accepted; a malformed version is refused before anything is written", async () => {
+  const path = `/api/knowledge/documents/${documentId}/versions`;
+  const good = { content: "word ".repeat(30_000), audience: "internal", effectiveFrom: "2026-01-01T00:00:00Z" };
+  assert.equal((await post(path, boss, good)).status, 200);
+  for (const bad of [{ ...good, content: "  " }, { ...good, content: "x".repeat(200_001) }, { ...good, audience: "all" },
+    { ...good, effectiveFrom: "yesterday" }, { ...good, effectiveUntil: 5 }]) {
+    assert.equal((await post(path, boss, bad)).status, 400, JSON.stringify(Object.keys(bad)));
+  }
+  // Only this route takes a long body.
+  assert.equal((await post("/api/knowledge/sources", boss, { label: "x".repeat(20_000) })).status, 400);
+});
 
 server.close();
 server.closeAllConnections();
