@@ -104,7 +104,7 @@ Indexes:
 - `btree (id) (model_pkey)`
 - `btree (provider, model_id) (model_provider_model_id_key)`
 
-Triggers: model_guard, never_removed, operator_write, record_change
+Triggers: model_guard, never_removed, operator_write, price_versioned, record_change
 
 ## ai.prompt
 
@@ -179,6 +179,9 @@ Owner: BC-07 ai-runtime
 | latency_ms | integer | yes |  |
 | started_at | timestamp with time zone | no | now() |
 | finished_at | timestamp with time zone | yes |  |
+| pricing_version | text | yes |  |
+| input_micros_per_mtok | bigint | yes |  |
+| output_micros_per_mtok | bigint | yes |  |
 
 Constraints:
 
@@ -186,10 +189,12 @@ Constraints:
 - `FOREIGN KEY (model) REFERENCES ai.model(id)`
 - `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
 - `CHECK ((cost_micros >= 0))`
+- `CHECK ((input_micros_per_mtok >= 0))`
 - `CHECK ((input_tokens >= 0))`
 - `CHECK ((latency_ms >= 0))`
 - `CHECK ((length(request_id) <= 200))`
 - `CHECK ((outcome ~ '^[a-z_]{1,40}$'::text))`
+- `CHECK ((output_micros_per_mtok >= 0))`
 - `CHECK ((output_tokens >= 0))`
 - `CHECK ((reserved_micros >= 0))`
 

@@ -1,6 +1,6 @@
 // Takes one queued task to a proposal or a recorded failure. No database transaction is held while a provider is called.
 import { ProviderError, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
-import { backoffMs, classify, costMicros, estimateTokens, frame, ineligible, MAX_TRIES, passing, redact, retryable, riskReasons, TASKS,
+import { backoffMs, classify, costMicros, frame, ineligible, MAX_TRIES, passing, redact, reservedTokens, retryable, riskReasons, TASKS,
   validate, withPassages, type Breaker, type ModelRecord, type TaskName, type TenantPolicy } from "../domain/rules.ts";
 import type { Span } from "../../../libs/foundation/src/sensitive-text.ts";
 
@@ -133,12 +133,15 @@ type Tried = { response: ModelResponse } | { failed: string; next: boolean; wait
 async function attempt(deps: Deps, plan: Plan, m: ModelRecord): Promise<Tried> {
   const spec = TASKS[plan.task];
   const maxOutputTokens = Math.min(spec.maxOutputTokens, m.maxOutputTokens);
-  const worstInput = estimateTokens(plan.system + plan.input);
-  let id: string;
+  // The schema is sent too, and is billed.
+  const worstInput = reservedTokens(plan.system + plan.input + JSON.stringify(spec.schema));
+  // The price comes back from the row: the database stamps what was current, and that is what the attempt is costed with.
+  let id: string, price: { inputPrice: number; outputPrice: number };
   try {
-    id = await deps.inTenant(async (tx) => rows<{ id: string }>(await tx.query(
-      "INSERT INTO app.ai_attempt (tenant_id, task_id, model, reserved_micros) VALUES (app.current_tenant(), $1, $2, $3) RETURNING id",
-      [plan.id, m.id, costMicros(worstInput, maxOutputTokens, m)]))[0]!.id);
+    ({ id, ...price } = await deps.inTenant(async (tx) => rows<{ id: string; inputPrice: number; outputPrice: number }>(await tx.query(
+      `INSERT INTO app.ai_attempt (tenant_id, task_id, model, reserved_micros) VALUES (app.current_tenant(), $1, $2, $3)
+       RETURNING id, input_micros_per_mtok::float8 AS "inputPrice", output_micros_per_mtok::float8 AS "outputPrice"`,
+      [plan.id, m.id, costMicros(worstInput, maxOutputTokens, m)]))[0]!));
   } catch (error) { // the database's budget, concurrency and allow-list checks
     const reason = (error as { code?: string; message: string }).code === "55000" ? (error as Error).message : null;
     if (!reason) throw error;
@@ -152,7 +155,7 @@ async function attempt(deps: Deps, plan: Plan, m: ModelRecord): Promise<Tried> {
       `UPDATE app.ai_attempt SET outcome = $2, request_id = $3, input_tokens = $4, output_tokens = $5, cost_micros = $6, estimated = $7,
          latency_ms = $8, finished_at = now() WHERE id = $1 AND outcome IS NULL`, // already marked unknown: that stands
       [id, outcome, r.requestId?.slice(0, 200) ?? null, usage.inputTokens, usage.outputTokens,
-        costMicros(usage.inputTokens, usage.outputTokens, m), r.usage === null && charge, Date.now() - started]));
+        costMicros(usage.inputTokens, usage.outputTokens, price), r.usage === null && charge, Date.now() - started]));
     deps.log("ai.request", { provider: m.provider, code: outcome });
   };
 

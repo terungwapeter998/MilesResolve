@@ -50,6 +50,11 @@ Stop condition 13 applied to F1.
   `submission_unknown` and keeps its reservation. A person may ask again. A late answer is discarded; its real usage is
   not reconciled. Tests: `ai_check.mjs`, `interpretation_check.mjs`.
 - F2: the response is counted as it arrives and cut off at 1 MB. Test: `providers.test.ts`.
+- F3: the database stamps each attempt with the pricing version and unit prices, and refuses a new price under an old
+  version name. Attempts made earlier have none.
+- F4: the reservation is the byte length of everything sent, including the answer schema, plus 1,000 tokens, which bounds
+  input tokens for any tokenizer. The margin for provider-added text is an assumption to confirm with real requests.
+  Reservations are about three times larger, so a per-request cap may now refuse a request it allowed before.
 - F6, in part: no request starts more than five minutes into a task. The duplicate-charge risk of retrying a timeout remains.
 
 ## Gate status at baseline

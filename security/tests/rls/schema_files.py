@@ -30,4 +30,5 @@ LATER = [
     LIBS / "knowledge" / "sql" / "001_knowledge.sql",
     LIBS / "knowledge" / "sql" / "002_category.sql",
     LIBS / "ai-runtime" / "sql" / "004_cited_reply.sql",
+    LIBS / "ai-runtime" / "sql" / "005_attempt_price.sql",
 ]

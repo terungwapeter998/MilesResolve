@@ -441,5 +441,35 @@ await check("no new request starts once a task has had its time", async () => {
   assert.equal((await citedTask(receipt)).outcome, "overloaded");
 });
 
+// ---- what an attempt cost, and at which price -------------------------------------------------------------------------------
+const reprice = (input, version) => asOperator(
+  "UPDATE ai.model SET input_micros_per_mtok = $1, pricing_version = $2, operator = $3 WHERE id = 'openai:cite-one'",
+  [input, version, operator]);
+
+await check("an attempt keeps the price it was costed with, and a new price needs a new version", async () => {
+  const receipt = await asked("How do I descale a kettle?");
+  await runCited(drafting());
+  const priced = () => sql(admin, `SELECT pricing_version AS version, input_micros_per_mtok::int AS input, output_micros_per_mtok::int AS output,
+    cost_micros::int AS cost FROM app.ai_attempt WHERE task_id = (SELECT id FROM app.ai_task WHERE receipt_id = $1 AND task = 'cited_reply')`, [receipt]);
+  const before = await priced();
+  assert.deepEqual(before, [{ version: "test", input: 1_000_000, output: 2_000_000, cost: 140 }]);
+  await assert.rejects(reprice(3_000_000, "test"), /new pricing version/);
+  await reprice(3_000_000, "test-2");
+  assert.deepEqual(await priced(), before);
+  // Nobody writes a different price onto it afterwards, not even the database owner.
+  await assert.rejects(sql(admin, "UPDATE app.ai_attempt SET input_micros_per_mtok = 1 WHERE pricing_version = 'test'"),
+    /settled once|tenant token rejected/);
+});
+
+await check("what is reserved covers what a provider can charge for the text sent", async () => {
+  const receipt = await asked("How do I descale a kettle? " + "\u{1F600}".repeat(1500));
+  const openai = drafting();
+  await runCited(openai);
+  const [{ input, system }] = openai.seen;
+  const [{ reserved }] = await sql(admin, `SELECT reserved_micros::int AS reserved FROM app.ai_attempt
+    WHERE task_id = (SELECT id FROM app.ai_task WHERE receipt_id = $1 AND task = 'cited_reply')`, [receipt]);
+  assert.ok(reserved >= Buffer.byteLength(system + input, "utf8") * 3, `reserved ${reserved}`);
+});
+
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));
 process.exit(failed ? 1 : 0);

@@ -142,7 +142,12 @@ export function ineligible(m: ModelRecord, p: TenantPolicy, needs: { classificat
 
 export const costMicros = (inputTokens: number, outputTokens: number, m: { inputPrice: number | null; outputPrice: number | null }) =>
   Math.ceil((inputTokens * (m.inputPrice ?? 0) + outputTokens * (m.outputPrice ?? 0)) / 1_000_000);
-export const estimateTokens = (text: string) => Math.ceil(Buffer.byteLength(text, "utf8") / 3) + 200; // high on purpose
+/**
+ * The most input tokens a request can be billed: every token covers at least one byte of what we send, so bytes bound it for
+ * any tokenizer. The margin is for what a provider adds around the text (roles, structured-output instructions); that figure
+ * is an assumption, not a published limit.
+ */
+export const reservedTokens = (sent: string) => Buffer.byteLength(sent, "utf8") + 1000;
 
 // ---- tools -------------------------------------------------------------------------------------------------------------------
 export type ToolLevel = "READ" | "PROPOSE" | "EXECUTE" | "APPROVAL_REQUIRED" | "FORBIDDEN";

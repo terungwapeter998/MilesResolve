@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { authorizeTool, backoffMs, costMicros, createBreaker, frame, ineligible, redact, riskReasons, validate, classify,
-  TASKS, type ModelRecord, type TenantPolicy } from "../api/index.ts";
+  TASKS, reservedTokens, type ModelRecord, type TenantPolicy } from "../api/index.ts";
 
 test("addresses, cards and phone numbers are removed before anything is sent", () => {
   const r = redact("I am ada@example.test, card 4111 1111 1111 1111, call +234 803 000 1111.");
@@ -85,5 +85,12 @@ test("the datasets are well-formed and large enough for their own minimum", () =
     assert.ok(TASKS[task] && d.task === task && d.cases.length >= d.thresholds.minimumCases);
     assert.equal(new Set(d.cases.map((c: { id: string }) => c.id)).size, d.cases.length);
     assert.ok(d.cases.some((c: { attack?: boolean }) => c.attack));
+  }
+});
+
+test("the input reservation is never below what the text can turn into", () => {
+  // A token covers at least one byte, so bytes bound the count whatever the tokenizer does with the text.
+  for (const text of ["a".repeat(5000), "\u{1F600}".repeat(1000), "\u4F60\u597D".repeat(700), "a1!b2?".repeat(900)]) {
+    assert.ok(reservedTokens(text) >= Buffer.byteLength(text, "utf8") + 1000, text.slice(0, 8));
   }
 });
