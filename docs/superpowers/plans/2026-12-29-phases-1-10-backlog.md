@@ -32,7 +32,7 @@ Built first, since slice 1 is waiting for its console.
 |---|---|---|---|
 | 15 | Console routes and screens for knowledge: sources, documents, versions, publish, reject, withdraw, purge, search, review queue | none | done; not tried in a real browser |
 | 16 | Phase 11 slice 1 report | none | |
-| 17 | Ingest HTML and Office (DOCX) text | plain text extraction only; layout and images are lost | |
+| 17 | Ingest HTML and Office (DOCX) text | plain text extraction only; layout and images are lost | done |
 | 18 | Ingest PDF | needs a parser dependency; chosen and recorded before it is added | |
 | 19 | Classification taxonomy for knowledge | a default set until the owner gives theirs | |
 | 20 | Conflict detection between published passages | simple rules; judging meaning needs a real model | |

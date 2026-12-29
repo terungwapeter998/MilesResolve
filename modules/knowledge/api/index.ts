@@ -4,3 +4,4 @@ export {
   STRATEGY, type DocumentRow, type Hit, type Purpose, type SourceRow, type Submission, type VersionRow,
 } from "../application/knowledge.ts";
 export { passages, type Passage } from "../domain/passages.ts";
+export { extractText } from "../domain/extract.ts";

@@ -12,15 +12,15 @@ import { decide, overview, pendingProposals, request, requestAgain, setPolicy } 
 
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
 import {
-  createDocument, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
+  createDocument, extractText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
   search, submitVersion, versionText, withdrawVersion,
 } from "../../modules/knowledge/api/index.ts";
 import { recordDenial } from "../../modules/identity-access/api/index.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
-// A version carries a whole document: 200,000 characters, each at most six bytes in JSON.
-const MAX_DOCUMENT_BODY = 1_300_000;
+// A version carries a whole document: 200,000 characters, each at most six bytes in JSON,
+const MAX_DOCUMENT_BODY = 4_000_000; // also a Word or HTML file of under 3 MB, in base64
 const DOCUMENT_ROUTE = /^\/api\/knowledge\/documents\/[^/]+\/versions$/;
 type Tx = Parameters<Parameters<typeof withTenant>[2]>[0];
 type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown> };
@@ -68,12 +68,21 @@ const instant = (v: unknown) => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(v) || Number.isNaN(Date.parse(v))) throw new BadRequest("a date is missing or malformed");
   return new Date(v);
 };
+/** The text of a version: as typed, or read out of an uploaded web page or Word document. The file itself is not kept. */
+const documentText = (b: Record<string, unknown>) => {
+  const format = oneOf(b.format ?? "text", ["text", "html", "docx"] as const);
+  if (format === "text") return b.content;
+  if (typeof b.content !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.content)) throw new BadRequest("send the file in base64");
+  try { return extractText(format, Buffer.from(b.content, "base64")); }
+  catch (error) { throw new BadRequest((error as Error).message); }
+};
 const version = (b: Record<string, unknown>) => {
   // Kept exactly as sent: passage positions count from the first character.
-  if (typeof b.content !== "string" || !b.content.trim() || [...b.content].length > 200_000) {
+  const content = documentText(b);
+  if (typeof content !== "string" || !content.trim() || [...content].length > 200_000) {
     throw new BadRequest("give up to 200000 characters of text");
   }
-  return { content: b.content, audience: oneOf(b.audience, ["internal", "customer"] as const), effectiveFrom: instant(b.effectiveFrom),
+  return { content, audience: oneOf(b.audience, ["internal", "customer"] as const), effectiveFrom: instant(b.effectiveFrom),
     effectiveUntil: b.effectiveUntil === null || b.effectiveUntil === undefined ? null : instant(b.effectiveUntil) };
 };
 const chosen = (v: unknown) => {

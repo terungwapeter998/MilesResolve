@@ -203,6 +203,18 @@ await check("a long document is accepted; a malformed version is refused before 
   assert.equal((await post("/api/knowledge/sources", boss, { label: "x".repeat(20_000) })).status, 400);
 });
 
+await check("an uploaded web page is stored as its text; a file that cannot be read is refused", async () => {
+  const path = `/api/knowledge/documents/${documentId}/versions`;
+  const file = (format, s) => ({ format, content: Buffer.from(s).toString("base64"), audience: "internal", effectiveFrom: "2026-01-01T00:00:00Z" });
+  const made = await post(path, boss, file("html", "<h1>Refunds</h1><script>no()</script><p>Within ten days.</p>"));
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.equal((await get(`/api/knowledge/versions/${made.body.id}`, boss)).body.content, "# Refunds\n\nWithin ten days.");
+  assert.deepEqual(await post(path, boss, file("docx", "not a zip")), { status: 400, body: { error: "not a readable Word document" } });
+  assert.equal((await post(path, boss, file("html", "<script>only()</script>"))).status, 400);
+  assert.equal((await post(path, boss, { ...file("html", "x"), content: "not base64!" })).status, 400);
+  assert.equal((await post(path, boss, { ...file("html", "x"), format: "pdf" })).status, 400);
+});
+
 server.close();
 server.closeAllConnections();
 await Promise.all([admin.end(), app.end(), ingressPool.end()]);
