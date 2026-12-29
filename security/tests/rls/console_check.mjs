@@ -77,6 +77,9 @@ const proposal = await inTenant(undefined, async (tx) => {
     VALUES (app.current_tenant(), $1, $2, 'triage', '{}', 'normal', '{}') RETURNING id`, [task, proposalReceipt])).rows[0].id;
 });
 
+const claimed = await customer("console-crm", { email: "claim@console.test" });
+const [{ id: claim }] = await sql("SELECT id FROM app.customer_identifier WHERE customer_id = $1 AND value = 'claim@console.test'", [claimed]);
+
 // ---- the routes, each with a request that succeeds for the person named ---------------------------------------------------------
 const policy = { enabled: false, automaticTriage: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
   monthlyBudgetMicros: 0, maxRequestMicros: 0 };
@@ -88,6 +91,10 @@ const routes = [
   ["GET", "/api/duplicates", steward],
   ["GET", `/api/compare?a=${left}&b=${right}`, steward],
   ["GET", `/api/merges/${reversed}/arrivals`, steward],
+  ["GET", "/api/sources", boss],
+  ["POST", "/api/sources", boss, { system: "provider", account: "console-new", label: "New source", authoritative: false }],
+  ["POST", `/api/identifiers/${claim}/verify`, boss, { method: "checked by the test" }],
+  ["POST", `/api/identifiers/${claim}/unlink`, boss, {}],
   ["GET", "/api/ai", agent],
   ["POST", "/api/ai/policy", boss, policy],
   ["POST", "/api/ai/tasks", agent, { task: "triage", receiptId: receipt }],
