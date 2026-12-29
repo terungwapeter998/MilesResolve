@@ -56,3 +56,4 @@ dialog::backdrop { background: rgb(23 35 45 / .55); }
 
 label.choice { display: block; margin: .3rem 0; }
 label.choice input { width: auto; }
+pre.document { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--sheet); border: 1px solid var(--line); padding: 1rem; max-width: 50rem; }

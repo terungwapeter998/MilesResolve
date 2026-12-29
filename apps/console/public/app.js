@@ -333,6 +333,125 @@ async function openSources() {
   );
 }
 
+// ---- knowledge ------------------------------------------------------------------------------------------------------------------
+const act = (label, work, kind) => h("button", { type: "button", class: kind || false, onclick: run(work) }, label);
+const standing = (v) => v.purged ? `${v.state}, text destroyed` : v.current ? "published, in force"
+  : v.state === "published" ? "published, not in force" : v.state === "draft" ? "waiting for review" : v.state;
+
+async function decideVersion(id, action, title, text) {
+  const reason = await ask(title, text, title);
+  if (reason === null) return;
+  await api(`/api/knowledge/versions/${id}/${action}`, { reason });
+  await openKnowledge();
+  say("Saved");
+}
+
+async function openVersion(documentTitle, v) {
+  const { content } = await api(`/api/knowledge/versions/${v.id}`);
+  show(
+    h("h2", null, `${documentTitle}, version ${v.number}`),
+    h("p", { class: "tag" }, `${standing(v)}, ${v.audience === "customer" ? "may be used in replies to customers" : "internal only"}, ` +
+      `from ${when(v.effectiveFrom)}${v.effectiveUntil ? ` until ${when(v.effectiveUntil)}` : ""}`),
+    content === null ? h("p", { class: "empty" }, "The text of this version has been destroyed.") : h("pre", { class: "document" }, content),
+    h("div", { class: "actions" },
+      v.state === "draft" && !v.mine && act("Publish", async () => {
+        if (!window.confirm("Publish this version? Staff will be able to find it.")) return;
+        await api(`/api/knowledge/versions/${v.id}/publish`, {});
+        await openKnowledge();
+        say("Published");
+      }, "primary"),
+      v.state === "draft" && act("Reject", () => decideVersion(v.id, "reject", "Reject", "This version will never be published.")),
+      v.state === "published" && act("Withdraw", () => decideVersion(v.id, "withdraw", "Withdraw",
+        "It stops being served at once. No earlier version takes its place."), "danger"),
+      (v.state === "withdrawn" || v.state === "rejected") && !v.purged && act("Destroy the text", async () => {
+        if (!window.confirm("Destroy this version's text? This cannot be undone.")) return;
+        await api(`/api/knowledge/versions/${v.id}/purge`, {});
+        await openKnowledge();
+        say("Text destroyed");
+      }, "danger"),
+      act("Back to knowledge", openKnowledge)),
+    v.state === "draft" && v.mine && h("p", { class: "empty" }, "You submitted this version, so someone else must publish it."),
+  );
+}
+
+function newVersion(documentId, title) {
+  const content = h("textarea", { id: "content", rows: "16", required: true, maxlength: "200000" });
+  const audience = h("select", { id: "audience" }, h("option", { value: "internal" }, "Internal only"),
+    h("option", { value: "customer" }, "May be used in replies to customers"));
+  const from = h("input", { id: "from", type: "datetime-local" });
+  const until = h("input", { id: "until", type: "datetime-local" });
+  const file = h("input", { id: "file", type: "file", accept: ".txt,.md,text/plain,text/markdown",
+    onchange: run(async () => { if (file.files[0]) content.value = await file.files[0].text(); }) });
+  show(
+    h("h2", null, `New version of ${title}`),
+    h("form", { onsubmit: run(async () => {
+      await api(`/api/knowledge/documents/${documentId}/versions`, { content: content.value, audience: audience.value,
+        effectiveFrom: (from.value ? new Date(from.value) : new Date()).toISOString(),
+        effectiveUntil: until.value ? new Date(until.value).toISOString() : null });
+      await openKnowledge();
+      say("Submitted. Someone else can now review and publish it.");
+    }) },
+      h("label", { for: "file" }, "Load a text or Markdown file (optional)"), file,
+      h("label", { for: "content" }, "Text"), content,
+      h("label", { for: "audience" }, "Audience"), audience,
+      h("label", { for: "from" }, "In force from (empty for now)"), from,
+      h("label", { for: "until" }, "In force until (empty for no end)"), until,
+      h("p", { class: "actions" }, h("button", { class: "primary" }, "Submit for review"), act("Cancel", openKnowledge))),
+  );
+}
+
+async function openKnowledge() {
+  const { sources, documents } = await api("/api/knowledge");
+  const versions = documents.flatMap((d) => d.versions.map((v) => ({ d, v })));
+  const waiting = versions.filter(({ v }) => v.state === "draft");
+  const open = ({ d, v }) => act(`Version ${v.number}`, () => openVersion(d.title, v));
+  const label = h("input", { id: "source-label", required: true, minlength: "3", maxlength: "120", autocomplete: "off" });
+  const title = h("input", { id: "document-title", required: true, maxlength: "200", autocomplete: "off" });
+  const from = h("select", { id: "document-source" }, sources.filter((s) => s.state === "active")
+    .map((s) => h("option", { value: s.id }, s.label)));
+  const query = h("input", { id: "question", required: true, maxlength: "500", autocomplete: "off", size: "42" });
+  const purpose = h("select", { id: "purpose" }, h("option", { value: "support" }, "My own work"),
+    h("option", { value: "customer_reply" }, "A reply to a customer"));
+  const results = h("div", { "aria-live": "polite" });
+  show(
+    h("h2", null, "Knowledge"),
+    h("form", { onsubmit: run(async () => {
+      const found = await api("/api/knowledge/search", { query: query.value, purpose: purpose.value });
+      results.replaceChildren(...(found.results.length
+        ? found.results.map((r) => h("article", null, h("h4", null, r.heading ? `${r.title}: ${r.heading}` : r.title),
+          h("p", { class: "tag" }, `${r.sourceLabel}, version ${r.number}`), h("pre", { class: "document" }, r.text)))
+        : [h("p", { class: "empty" }, "Nothing published matches those words.")]));
+    }) }, h("label", { for: "question" }, "Search published knowledge"), query,
+      h("label", { for: "purpose" }, "What it is for"), purpose, h("p", null, h("button", null, "Search"))),
+    results,
+    h("h3", null, "Waiting for review"),
+    table(["Document", "Submitted by", "Open"], waiting.map((x) => [x.d.title, x.v.mine ? "You" : "Someone else", open(x)]),
+      "Nothing is waiting."),
+    h("h3", null, "Documents"),
+    table(["Document", "Source", "Versions", "Add"], documents.map((d) => [d.title, d.sourceLabel,
+      d.versions.length ? d.versions.map((v) => h("div", null, open({ d, v }), h("span", { class: "tag" }, standing(v)))) : "None yet",
+      act("New version", () => newVersion(d.id, d.title))]), "No documents yet."),
+    h("h3", null, "Add a document"),
+    sources.some((s) => s.state === "active") ? h("form", { onsubmit: run(async () => {
+      const { id } = await api("/api/knowledge/documents", { sourceId: from.value, title: title.value });
+      newVersion(id, title.value);
+    }) }, h("label", { for: "document-source" }, "Source"), from, h("label", { for: "document-title" }, "Title"), title,
+      h("p", null, h("button", null, "Add document"))) : h("p", { class: "empty" }, "Register a source first."),
+    h("h3", null, "Sources"),
+    table(["Name", "State", "Action"], sources.map((s) => [s.label, s.state, s.state === "active" && act("Revoke", async () => {
+      const reason = await ask("Revoke source", "Nothing from this source will be served again.", "Revoke source");
+      if (reason === null) return;
+      await api(`/api/knowledge/sources/${s.id}/revoke`, { reason });
+      await openKnowledge();
+    }, "danger")]), "No sources yet."),
+    h("form", { onsubmit: run(async () => {
+      await api("/api/knowledge/sources", { label: label.value });
+      await openKnowledge();
+      say("Source registered");
+    }) }, h("label", { for: "source-label" }, "New source name"), label, " ", h("button", null, "Register source")),
+  );
+}
+
 // ---- retention ----------------------------------------------------------------------------------------------------------------
 async function openRetention() {
   const { days } = await api("/api/retention");
@@ -369,4 +488,5 @@ $("show-duplicates").addEventListener("click", run(listDuplicates));
 $("show-retention").addEventListener("click", run(openRetention));
 $("show-ai").addEventListener("click", run(openAi));
 $("show-sources").addEventListener("click", run(openSources));
+$("show-knowledge").addEventListener("click", run(openKnowledge));
 if ($("tenant").value) run(listRecords)();

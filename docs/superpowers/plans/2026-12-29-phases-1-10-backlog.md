@@ -30,7 +30,7 @@ Built first, since slice 1 is waiting for its console.
 
 | # | Item | Limit without outside input | Status |
 |---|---|---|---|
-| 15 | Console routes and screens for knowledge: sources, documents, versions, publish, reject, withdraw, purge, search, review queue | none | first |
+| 15 | Console routes and screens for knowledge: sources, documents, versions, publish, reject, withdraw, purge, search, review queue | none | done; not tried in a real browser |
 | 16 | Phase 11 slice 1 report | none | |
 | 17 | Ingest HTML and Office (DOCX) text | plain text extraction only; layout and images are lost | |
 | 18 | Ingest PDF | needs a parser dependency; chosen and recorded before it is added | |
