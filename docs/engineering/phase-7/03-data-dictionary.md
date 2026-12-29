@@ -1176,12 +1176,14 @@ Owner: BC-06 knowledge
 | source_id | uuid | no |  |
 | title | text | no |  |
 | created_at | timestamp with time zone | no | now() |
+| category | text | no | 'other'::text |
 
 Constraints:
 
 - `PRIMARY KEY (tenant_id, id)`
 - `FOREIGN KEY (tenant_id, source_id) REFERENCES app.knowledge_source(tenant_id, id)`
 - `CHECK (((length(btrim(title)) >= 1) AND (length(btrim(title)) <= 200)))`
+- `CHECK ((category = ANY (ARRAY['policy'::text, 'procedure'::text, 'product'::text, 'faq'::text, 'other'::text])))`
 
 Indexes:
 

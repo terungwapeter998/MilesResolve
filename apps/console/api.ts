@@ -12,7 +12,7 @@ import { decide, overview, pendingProposals, request, requestAgain, setPolicy } 
 
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
 import {
-  createDocument, extractText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
+  CATEGORIES, createDocument, extractText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
   search, submitVersion, versionText, withdrawVersion,
 } from "../../modules/knowledge/api/index.ts";
 import { recordDenial } from "../../modules/identity-access/api/index.ts";
@@ -95,10 +95,12 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["GET", /^\/api\/knowledge$/, (tx) => library(tx)],
   ["GET", /^\/api\/knowledge\/versions\/([^/]+)$/, (tx, i) => versionText(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/knowledge\/search$/, (tx, i) => search(tx, { query: text(i.body.query, 500),
-    purpose: oneOf(i.body.purpose, ["support", "customer_reply"] as const) })],
+    purpose: oneOf(i.body.purpose, ["support", "customer_reply"] as const),
+    ...(i.body.category === undefined ? {} : { category: oneOf(i.body.category, CATEGORIES) }) })],
   ["POST", /^\/api\/knowledge\/sources$/, async (tx, i) => ({ id: await registerKnowledgeSource(tx, text(i.body.label, 120)) })],
   ["POST", /^\/api\/knowledge\/sources\/([^/]+)\/revoke$/, (tx, i) => revokeSource(tx, uuid(i.ids[0]), reason(i.body.reason))],
-  ["POST", /^\/api\/knowledge\/documents$/, async (tx, i) => ({ id: await createDocument(tx, uuid(i.body.sourceId), text(i.body.title, 200)) })],
+  ["POST", /^\/api\/knowledge\/documents$/, async (tx, i) => ({
+    id: await createDocument(tx, uuid(i.body.sourceId), text(i.body.title, 200), oneOf(i.body.category ?? "other", CATEGORIES)) })],
   ["POST", /^\/api\/knowledge\/documents\/([^/]+)\/versions$/,
     async (tx, i) => ({ id: await submitVersion(tx, uuid(i.ids[0]), version(i.body)) })],
   ["POST", /^\/api\/knowledge\/versions\/([^/]+)\/publish$/, (tx, i) => publishVersion(tx, uuid(i.ids[0]))],

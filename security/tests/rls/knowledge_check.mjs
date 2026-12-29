@@ -6,7 +6,7 @@ import pg from "pg";
 import { mintTenantToken } from "../../../libs/tenant-context/src/token.ts";
 import { withTenant } from "../../../libs/tenant-context/src/with-tenant.ts";
 import {
-  createDocument, publishVersion, purgeVersion, registerSource, rejectVersion, revokeSource, search, submitVersion,
+  createDocument, library, publishVersion, purgeVersion, registerSource, rejectVersion, revokeSource, search, submitVersion,
   withdrawVersion,
 } from "../../../modules/knowledge/api/index.ts";
 
@@ -208,6 +208,36 @@ await check("publishing and withdrawing are announced, once each, with identifie
   const events = await sql(admin, "SELECT type, data FROM app.event WHERE aggregate_id = $1 ORDER BY aggregate_version", [d.versionId]);
   assert.deepEqual(events.map((e) => e.type), ["knowledge.published", "knowledge.withdrawn"]);
   assert.deepEqual(events[0].data, { documentId: d.documentId, versionId: d.versionId });
+});
+
+await check("a document has a category from a fixed list; the library shows it and a search can be narrowed to it", async () => {
+  const sourceId = await source();
+  const make = async (category, word) => {
+    const documentId = await as(editor, (tx) => createDocument(tx, sourceId, category ?? "none", category));
+    const versionId = await as(editor, (tx) => submitVersion(tx, documentId,
+      { content: `The ${word} rule.`, audience: "internal", effectiveFrom: day(-1) }));
+    await publish(versionId);
+    return documentId;
+  };
+  const word = `cat${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+  const [policy, plain] = [await make("policy", word), await make(undefined, word)];
+  const listed = (await as(editor, (tx) => library(tx))).documents;
+  assert.deepEqual([policy, plain].map((id) => listed.find((d) => d.id === id).category), ["policy", "other"]);
+  const narrowed = (await as(agent, (tx) => search(tx, { query: word, purpose: "support", category: "policy" }))).results;
+  assert.deepEqual(narrowed.map((h) => [h.documentId, h.category]), [[policy, "policy"]]);
+  assert.equal((await find(word)).length, 2);
+  await assert.rejects(as(editor, (tx) => createDocument(tx, sourceId, "x", "gossip")), /violates check constraint/);
+});
+
+await check("a search says when two documents it returned give different figures for the same thing", async () => {
+  const word = `ret${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+  for (const days of [30, 14]) {
+    const d = await draft({ content: `# Returns\n\nA ${word} parcel may be returned within ${days} days.` });
+    await publish(d.versionId);
+  }
+  const { results, conflicts } = await as(agent, (tx) => search(tx, { query: `${word} returned`, purpose: "support" }));
+  assert.equal(results.length, 2);
+  assert.deepEqual(conflicts, [{ passages: results.map((h) => h.passageId), unit: "day", values: results.map((h) => h.text.match(/(\d+) days/)[1]) }]);
 });
 
 console.log(failed ? `${failed} failed` : "");

@@ -416,6 +416,11 @@ function newVersion(documentId, title) {
   );
 }
 
+const CATEGORIES = [["policy", "Policy"], ["procedure", "Procedure"], ["product", "Product information"], ["faq", "Questions and answers"],
+  ["other", "Other"]];
+const categoryName = (c) => CATEGORIES.find(([v]) => v === c)?.[1] ?? c;
+const categoryOptions = () => CATEGORIES.map(([v, label]) => h("option", { value: v }, label));
+
 async function openKnowledge() {
   const { sources, documents } = await api("/api/knowledge");
   const versions = documents.flatMap((d) => d.versions.map((v) => ({ d, v })));
@@ -429,29 +434,36 @@ async function openKnowledge() {
   const purpose = h("select", { id: "purpose" }, h("option", { value: "support" }, "My own work"),
     h("option", { value: "customer_reply" }, "A reply to a customer"));
   const results = h("div", { "aria-live": "polite" });
+  const narrow = h("select", { id: "narrow" }, h("option", { value: "" }, "Any kind"), categoryOptions());
+  const category = h("select", { id: "category" }, categoryOptions());
+  category.value = "other";
   show(
     h("h2", null, "Knowledge"),
     h("form", { onsubmit: run(async () => {
-      const found = await api("/api/knowledge/search", { query: query.value, purpose: purpose.value });
-      results.replaceChildren(...(found.results.length
+      const found = await api("/api/knowledge/search", { query: query.value, purpose: purpose.value,
+        ...(narrow.value ? { category: narrow.value } : {}) });
+      const titles = (ids) => ids.map((id) => found.results.find((r) => r.passageId === id)?.title).join(" and ");
+      results.replaceChildren(...(found.conflicts ?? []).map((c) => h("p", { class: "verdict clash" },
+        `Check before relying on this: ${titles(c.passages)} give different figures (${c.values.join(" and ")} ${c.unit}).`)),
+      ...(found.results.length
         ? found.results.map((r) => h("article", null, h("h4", null, r.heading ? `${r.title}: ${r.heading}` : r.title),
           h("p", { class: "tag" }, `${r.sourceLabel}, version ${r.number}`), h("pre", { class: "document" }, r.text)))
         : [h("p", { class: "empty" }, "Nothing published matches those words.")]));
     }) }, h("label", { for: "question" }, "Search published knowledge"), query,
-      h("label", { for: "purpose" }, "What it is for"), purpose, h("p", null, h("button", null, "Search"))),
+      h("label", { for: "purpose" }, "What it is for"), purpose, h("label", { for: "narrow" }, "Kind of document"), narrow, h("p", null, h("button", null, "Search"))),
     results,
     h("h3", null, "Waiting for review"),
     table(["Document", "Submitted by", "Open"], waiting.map((x) => [x.d.title, x.v.mine ? "You" : "Someone else", open(x)]),
       "Nothing is waiting."),
     h("h3", null, "Documents"),
-    table(["Document", "Source", "Versions", "Add"], documents.map((d) => [d.title, d.sourceLabel,
+    table(["Document", "Kind", "Source", "Versions", "Add"], documents.map((d) => [d.title, categoryName(d.category), d.sourceLabel,
       d.versions.length ? d.versions.map((v) => h("div", null, open({ d, v }), h("span", { class: "tag" }, standing(v)))) : "None yet",
       act("New version", () => newVersion(d.id, d.title))]), "No documents yet."),
     h("h3", null, "Add a document"),
     sources.some((s) => s.state === "active") ? h("form", { onsubmit: run(async () => {
-      const { id } = await api("/api/knowledge/documents", { sourceId: from.value, title: title.value });
+      const { id } = await api("/api/knowledge/documents", { sourceId: from.value, title: title.value, category: category.value });
       newVersion(id, title.value);
-    }) }, h("label", { for: "document-source" }, "Source"), from, h("label", { for: "document-title" }, "Title"), title,
+    }) }, h("label", { for: "document-source" }, "Source"), from, h("label", { for: "document-title" }, "Title"), title, h("label", { for: "category" }, "Kind"), category,
       h("p", null, h("button", null, "Add document"))) : h("p", { class: "empty" }, "Register a source first."),
     h("h3", null, "Sources"),
     table(["Name", "State", "Action"], sources.map((s) => [s.label, s.state, s.state === "active" && act("Revoke", async () => {

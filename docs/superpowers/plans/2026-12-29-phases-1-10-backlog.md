@@ -31,12 +31,12 @@ Built first, since slice 1 is waiting for its console.
 | # | Item | Limit without outside input | Status |
 |---|---|---|---|
 | 15 | Console routes and screens for knowledge: sources, documents, versions, publish, reject, withdraw, purge, search, review queue | none | done; not tried in a real browser |
-| 16 | Phase 11 slice 1 report | none | |
+| 16 | Phase 11 slice 1 report | none | done |
 | 17 | Ingest HTML and Office (DOCX) text | plain text extraction only; layout and images are lost | done |
-| 18 | Ingest PDF | needs a parser dependency; chosen and recorded before it is added | |
-| 19 | Classification taxonomy for knowledge | a default set until the owner gives theirs | |
-| 20 | Conflict detection between published passages | simple rules; judging meaning needs a real model | |
-| 21 | Synchronisation from a folder of documents | no third-party connector: none is chosen | |
+| 18 | Ingest PDF | needs a parser dependency; chosen and recorded before it is added | blocked: owner decision on a licence policy and a new dependency |
+| 19 | Classification taxonomy for knowledge | a default set until the owner gives theirs | done |
+| 20 | Conflict detection between published passages | simple rules; judging meaning needs a real model | done: figures with units only, at search time |
+| 21 | Synchronisation from a folder of documents | no third-party connector: none is chosen | after item 3: the tool needs a service credential |
 | 22 | Cited answers generated from retrieved passages | stand-in provider only | |
 | 23 | Meaning-based (vector) search and reranking | blocked: needs a provider key and the `pgvector` extension | |
 

@@ -28,4 +28,5 @@ LATER = [
     LIBS / "ai-runtime" / "sql" / "003_erasure_race.sql",
     LIBS / "interpretation" / "sql" / "001_interpretation.sql",
     LIBS / "knowledge" / "sql" / "001_knowledge.sql",
+    LIBS / "knowledge" / "sql" / "002_category.sql",
 ]

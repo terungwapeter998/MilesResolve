@@ -2,6 +2,7 @@
 // what may be served; this adds the passages, the announcements and the evidence of each search.
 import { createHash, randomUUID } from "node:crypto";
 import { publish } from "../../../libs/events/src/publish.ts";
+import { conflicts, type Conflict } from "../domain/conflicts.ts";
 import { passages } from "../domain/passages.ts";
 
 interface Tx { query(text: string, params?: unknown[]): Promise<unknown> }
@@ -15,6 +16,8 @@ const one = async <T>(tx: Tx, missing: string, text: string, params: unknown[]) 
 
 export const STRATEGY = "lexical-simple-v1";
 export type Purpose = "support" | "customer_reply";
+export const CATEGORIES = ["policy", "procedure", "product", "faq", "other"] as const;
+export type Category = (typeof CATEGORIES)[number];
 
 export const registerSource = async (tx: Tx, label: string) => (await one<{ id: string }>(tx, "source",
   "INSERT INTO app.knowledge_source (tenant_id, label, owner) VALUES (app.current_tenant(), $1, app.current_principal()) RETURNING id",
@@ -29,11 +32,11 @@ export async function revokeSource(tx: Tx, sourceId: string, reason: string): Pr
   await one(tx, "source", "UPDATE app.knowledge_source SET state = 'revoked', reason = $2 WHERE id = $1 RETURNING id", [sourceId, reason]);
 }
 
-export async function createDocument(tx: Tx, sourceId: string, title: string): Promise<string> {
+export async function createDocument(tx: Tx, sourceId: string, title: string, category: Category = "other"): Promise<string> {
   await mayWrite(tx);
   return (await one<{ id: string }>(tx, "source",
-    `INSERT INTO app.knowledge_document (tenant_id, source_id, title)
-     SELECT tenant_id, id, $2 FROM app.knowledge_source WHERE id = $1 RETURNING id`, [sourceId, title])).id;
+    `INSERT INTO app.knowledge_document (tenant_id, source_id, title, category)
+     SELECT tenant_id, id, $2, $3 FROM app.knowledge_source WHERE id = $1 RETURNING id`, [sourceId, title, category])).id;
 }
 
 export interface SourceRow { id: string; label: string; state: "active" | "revoked" }
@@ -41,14 +44,14 @@ export interface VersionRow {
   id: string; number: number; audience: "internal" | "customer"; state: "draft" | "published" | "withdrawn" | "rejected";
   effectiveFrom: string; effectiveUntil: string | null; current: boolean; mine: boolean; purged: boolean;
 }
-export interface DocumentRow { id: string; title: string; sourceId: string; sourceLabel: string; versions: VersionRow[] }
+export interface DocumentRow { id: string; title: string; category: Category; sourceId: string; sourceLabel: string; versions: VersionRow[] }
 
 /** Sources and documents with their versions, newest documents first. A reader sees only what may be served. */
 export async function library(tx: Tx): Promise<{ sources: SourceRow[]; documents: DocumentRow[] }> {
   await tx.query("SELECT app.require('knowledge.read')");
   const sources = rows<SourceRow>(await tx.query("SELECT id, label, state FROM app.knowledge_source ORDER BY label"));
   const documents = rows<DocumentRow>(await tx.query(
-    `SELECT d.id, d.title, s.id AS "sourceId", s.label AS "sourceLabel",
+    `SELECT d.id, d.title, d.category, s.id AS "sourceId", s.label AS "sourceLabel",
             coalesce(json_agg(json_build_object('id', v.id, 'number', v.number, 'audience', v.audience, 'state', v.state,
               'effectiveFrom', v.effective_from, 'effectiveUntil', v.effective_until, 'current', app.knowledge_is_current(v),
               'mine', v.submitted_by = app.current_principal(), 'purged', v.content IS NULL) ORDER BY v.number DESC)
@@ -117,7 +120,7 @@ export async function purgeVersion(tx: Tx, versionId: string): Promise<void> {
 
 export interface Hit {
   passageId: string; versionId: string; documentId: string; number: number; title: string; sourceId: string; sourceLabel: string;
-  audience: string; effectiveFrom: Date; effectiveUntil: Date | null; heading: string; start: number; end: number; text: string;
+  category: Category; audience: string; effectiveFrom: Date; effectiveUntil: Date | null; heading: string; start: number; end: number; text: string;
   digest: string; matched: number; rank: number;
 }
 
@@ -125,13 +128,14 @@ export interface Hit {
  * Passages that hold at least half of the question's words, most words first. A request for a customer reply sees only
  * knowledge approved for customers. Records what was returned.
  */
-export async function search(tx: Tx, input: { query: string; purpose: Purpose; limit?: number }): Promise<{ retrievalId: string; results: Hit[] }> {
+export async function search(tx: Tx, input: { query: string; purpose: Purpose; category?: Category; limit?: number }):
+  Promise<{ retrievalId: string; results: Hit[]; conflicts: Conflict[] }> {
   await tx.query("SELECT app.require('knowledge.read')");
   const query = input.query.slice(0, 500);
   const found = rows<Omit<Hit, "digest">>(await tx.query(
     `WITH words AS (SELECT DISTINCT plainto_tsquery('simple', w) AS q FROM unnest(tsvector_to_array(to_tsvector('simple', $1))) AS w),
           asked AS (SELECT count(*)::int AS n, string_agg(q::text, ' | ')::tsquery AS any FROM words WHERE numnode(q) > 0)
-     SELECT p.id AS "passageId", v.id AS "versionId", d.id AS "documentId", v.number, d.title, s.id AS "sourceId",
+     SELECT p.id AS "passageId", v.id AS "versionId", d.id AS "documentId", v.number, d.title, d.category, s.id AS "sourceId",
             s.label AS "sourceLabel", v.audience, v.effective_from AS "effectiveFrom", v.effective_until AS "effectiveUntil",
             p.heading, p.start_at AS start, p.end_at AS "end", p.body AS text, m.matched, ts_rank_cd(p.search, a.any) AS rank
      FROM asked a
@@ -141,8 +145,9 @@ export async function search(tx: Tx, input: { query: string; purpose: Purpose; l
      JOIN app.knowledge_source s ON s.tenant_id = d.tenant_id AND s.id = d.source_id
      CROSS JOIN LATERAL (SELECT count(*)::int AS matched FROM words w WHERE p.search @@ w.q) m
      WHERE app.knowledge_is_current(v) AND ($2 = 'support' OR v.audience = 'customer') AND m.matched >= (a.n + 1) / 2
+       AND ($4::text IS NULL OR d.category = $4)
      ORDER BY m.matched DESC, rank DESC, d.id, p.ordinal
-     LIMIT $3`, [query, input.purpose, Math.min(Math.max(input.limit ?? 5, 1), 20)]));
+     LIMIT $3`, [query, input.purpose, Math.min(Math.max(input.limit ?? 5, 1), 20), input.category ?? null]));
   const results = found.map((h) => ({ ...h, digest: sha256(h.text) }));
   const id = randomUUID();
   await tx.query(
@@ -150,5 +155,5 @@ export async function search(tx: Tx, input: { query: string; purpose: Purpose; l
      VALUES (app.current_tenant(), $1, app.current_principal(), $2, $3, $4, $5)`,
     [id, input.purpose, STRATEGY, sha256(query),
       JSON.stringify(results.map((h) => ({ versionId: h.versionId, passageId: h.passageId, digest: h.digest })))]);
-  return { retrievalId: id, results };
+  return { retrievalId: id, results, conflicts: conflicts(results) };
 }
