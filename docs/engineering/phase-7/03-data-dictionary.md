@@ -1165,6 +1165,167 @@ Indexes:
 
 Triggers: guard, with_content
 
+## app.knowledge_document
+
+Owner: BC-06 knowledge
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| source_id | uuid | no |  |
+| title | text | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, source_id) REFERENCES app.knowledge_source(tenant_id, id)`
+- `CHECK (((length(btrim(title)) >= 1) AND (length(btrim(title)) <= 200)))`
+
+Indexes:
+
+- `btree (tenant_id, id) (knowledge_document_pkey)`
+
+Triggers: guard, kept
+
+## app.knowledge_passage
+
+Owner: BC-06 knowledge
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| version_id | uuid | no |  |
+| ordinal | integer | no |  |
+| heading | text | no |  |
+| start_at | integer | no |  |
+| end_at | integer | no |  |
+| body | text | no |  |
+| search | tsvector | yes | to_tsvector('simple'::regconfig, ((heading \|\| ' '::text) \|\| body)) |
+
+Constraints:
+
+- `UNIQUE (tenant_id, version_id, ordinal)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, version_id) REFERENCES app.knowledge_version(tenant_id, id)`
+- `CHECK (((length(body) >= 1) AND (length(body) <= 32000)))`
+- `CHECK ((end_at > start_at))`
+- `CHECK ((length(heading) <= 500))`
+- `CHECK ((ordinal >= 0))`
+- `CHECK ((start_at >= 0))`
+
+Indexes:
+
+- `btree (tenant_id, id) (knowledge_passage_pkey)`
+- `gin (search) (knowledge_passage_search)`
+- `btree (tenant_id, version_id, ordinal) (knowledge_passage_tenant_id_version_id_ordinal_key)`
+
+Triggers: guard
+
+## app.knowledge_retrieval
+
+Owner: BC-06 knowledge
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| principal | uuid | no |  |
+| purpose | text | no |  |
+| strategy | text | no |  |
+| query_sha256 | text | no |  |
+| passages | jsonb | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(strategy) >= 3) AND (length(strategy) <= 40)))`
+- `CHECK ((octet_length((passages)::text) <= 16000))`
+- `CHECK ((purpose = ANY (ARRAY['support'::text, 'customer_reply'::text])))`
+- `CHECK ((query_sha256 ~ '^[0-9a-f]{64}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (knowledge_retrieval_pkey)`
+
+Triggers: guard, kept
+
+## app.knowledge_source
+
+Owner: BC-06 knowledge
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| label | text | no |  |
+| owner | uuid | no |  |
+| state | text | no | 'active'::text |
+| reason | text | yes |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, label)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(label)) >= 3) AND (length(btrim(label)) <= 120)))`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK ((state = ANY (ARRAY['active'::text, 'revoked'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (knowledge_source_pkey)`
+- `btree (tenant_id, label) (knowledge_source_tenant_id_label_key)`
+
+Triggers: guard, kept
+
+## app.knowledge_version
+
+Owner: BC-06 knowledge
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| document_id | uuid | no |  |
+| number | integer | no |  |
+| audience | text | no |  |
+| content | text | yes |  |
+| content_sha256 | text | no |  |
+| effective_from | timestamp with time zone | no |  |
+| effective_until | timestamp with time zone | yes |  |
+| replaced_from | timestamp with time zone | yes |  |
+| state | text | no | 'draft'::text |
+| submitted_by | uuid | no |  |
+| decided_by | uuid | yes |  |
+| reason | text | yes |  |
+| published_at | timestamp with time zone | yes |  |
+| withdrawn_at | timestamp with time zone | yes |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, document_id, number)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, document_id) REFERENCES app.knowledge_document(tenant_id, id)`
+- `CHECK (((effective_until IS NULL) OR (effective_until > effective_from)))`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK (((length(content) >= 1) AND (length(content) <= 200000)))`
+- `CHECK ((audience = ANY (ARRAY['internal'::text, 'customer'::text])))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'published'::text, 'withdrawn'::text, 'rejected'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (knowledge_version_pkey)`
+- `btree (tenant_id, document_id, number) (knowledge_version_tenant_id_document_id_number_key)`
+
+Triggers: follow, guard, kept
+
 ## app.membership
 
 Owner: BC-02 identity-access
