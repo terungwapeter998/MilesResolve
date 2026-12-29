@@ -9,6 +9,8 @@ import { relayOnce } from "../../../libs/events/src/relay.ts";
 import { ingest, signWebhook, textFor } from "../../../modules/interaction/api/index.ts";
 import { createBreaker, decide, enqueue, overview, pendingProposals, ProviderError, runNext, setPolicy } from "../../../modules/ai-runtime/api/index.ts";
 import { consumers } from "../../../apps/worker/consumers.ts";
+import { createConsoleHandler } from "../../../apps/console/api.ts";
+import { createServer } from "node:http";
 
 const port = Number(process.argv[2]);
 const KEY = Buffer.from(process.env.MR_TEST_KEY, "hex");
@@ -194,6 +196,50 @@ await check("a tenant's provider restriction holds even when it is the only one 
   assert.deepEqual([(await task(receipt)).outcome, anthropic.seen.length], ["unavailable", 0]);
   assert.ok((await attempts((await task(receipt)).id)).every((a) => a.estimated)); // the worst case is kept against the budget
   await inTenant(A, boss, (tx) => setPolicy(tx, policy));
+});
+
+await check("a task that failed for a passing reason can be asked for again, once; any other cannot", async () => {
+  const server = createServer(createConsoleHandler({ appPool: app, auth: async (_q, res) => void res.end(), log: () => {} }));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const ask = async (receiptId, who = agent, name = "triage") => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/ai/tasks`, { method: "POST",
+      headers: { authorization: `Bearer ${token(A, who)}`, "content-type": "application/json" },
+      body: JSON.stringify({ task: name, receiptId }) });
+    return { status: res.status, id: (await res.json()).id };
+  };
+  const member = await person(A, "member");
+  const tasks = (receipt) => sql(admin,
+    "SELECT id, generation, status, outcome FROM app.ai_task WHERE receipt_id = $1 AND task = 'triage' ORDER BY generation", [receipt]);
+  const failing = (category) => provider("openai", () => { throw new ProviderError(category); });
+  try {
+    await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, providers: ["openai"] }));
+    for (const category of ["overloaded", "rate_limited", "timeout", "unavailable"]) {
+      const receipt = await receive(`passing ${category}`);
+      await deliver();
+      assert.equal((await ask(receipt)).id, null, "queued work is not asked for twice");
+      await run(A, [failing(category)]);
+      assert.equal((await tasks(receipt))[0].outcome, category);
+      assert.equal((await ask(receipt, member)).status, 403);
+      const both = await Promise.all([ask(receipt), ask(receipt)]);
+      assert.equal(both.filter((r) => r.id).length, 1, JSON.stringify(both));
+      await run(A, [provider("openai")]);
+      assert.equal((await ask(receipt)).id, null, "an answered task is not asked for again");
+      assert.deepEqual((await tasks(receipt)).map((t) => [t.generation, t.status]), [[0, "failed"], [1, "succeeded"]]);
+    }
+    // no provider could be tried at all
+    const receipt = await receive("every breaker open");
+    await deliver();
+    await run(A, [provider("openai")], { allows: () => false, succeeded() {}, failed() {} });
+    assert.equal((await tasks(receipt))[0].outcome, "providers_unavailable");
+    assert.ok((await ask(receipt)).id);
+    await run(A, [failing("authentication")]);
+    assert.equal((await ask(receipt)).id, null, "a wrong key fails the same way twice");
+    assert.equal((await tasks(receipt)).length, 2);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await inTenant(A, boss, (tx) => setPolicy(tx, policy));
+  }
 });
 
 await check("the budget stops requests, and a degraded evaluation stops a model", async () => {

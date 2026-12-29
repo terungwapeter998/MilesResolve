@@ -98,8 +98,11 @@ async function openRecord(id, sensitive = false) {
       h("button", { type: "button", onclick: run(() => openRecord(id, !sensitive)) }, sensitive ? "Hide full details" : "Show full details"),
       h("button", { type: "button", class: "danger", onclick: run(() => erase(current)) }, "Erase customer")),
     h("h3", null, "Identifiers"),
-    table(["Type", "Value", "Status", "Last seen"], c.identifiers.map((i) => [i.kind, i.value,
-      i.verification === "verified" ? "Verified" : "Not verified", `${when(i.lastSeenAt)}${i.stale ? " (old)" : ""}`]), "No identifiers."),
+    table(["Type", "Value", "Status", "Last seen", ""], c.identifiers.map((i) => [i.kind, i.value,
+      i.verification === "verified" ? "Verified" : "Not verified", `${when(i.lastSeenAt)}${i.stale ? " (old)" : ""}`,
+      [i.verification === "verified" ? null
+        : h("button", { type: "button", onclick: run(() => verify(i, id)) }, "Verify"),
+      h("button", { type: "button", onclick: run(() => unlink(i, id)) }, "Unlink")]]), "No identifiers."),
     h("h3", null, "Facts"),
     table(["Attribute", "Value", "Status", "Recorded"], c.facts.map((f) => [f.attribute.replaceAll("_", " "), f.value,
       f.verification === "verified" ? "Verified" : "Not verified", `${when(f.recordedAt)}${f.stale ? " (old)" : ""}`]), "No facts recorded."),
@@ -119,6 +122,21 @@ async function openRecord(id, sensitive = false) {
         ? h("button", { type: "button", onclick: run(() => openArrivals(m)) }, "Sort later data")
         : h("button", { type: "button", onclick: run(() => reverse(m, current)) }, "Reverse merge")]), "") : null,
   );
+}
+
+async function verify(identifier, id) {
+  const method = window.prompt(`How was ${identifier.value} checked? (kept on record)`);
+  if (method === null) return;
+  await api(`/api/identifiers/${identifier.id}/verify`, { method });
+  await openRecord(id);
+  say("Identifier verified");
+}
+
+async function unlink(identifier, id) {
+  if (!window.confirm(`Unlink ${identifier.value} from this customer? It cannot be linked again from here, and this cannot be undone.`)) return;
+  await api(`/api/identifiers/${identifier.id}/unlink`, {});
+  await openRecord(id);
+  say("Identifier unlinked");
 }
 
 async function erase(id) {
@@ -287,6 +305,34 @@ async function openAi() {
   );
 }
 
+// ---- identity sources ---------------------------------------------------------------------------------------------------------
+async function openSources() {
+  const found = await api("/api/sources");
+  const system = h("select", { id: "system" }, [["connection", "Inbound connection"], ["provider", "Provider"], ["manual", "Manual entry"]]
+    .map(([v, label]) => h("option", { value: v }, label)));
+  const account = h("input", { id: "account", required: true, maxlength: "200", autocomplete: "off", spellcheck: "false", size: "42" });
+  const label = h("input", { id: "label", required: true, maxlength: "100", autocomplete: "off" });
+  const authoritative = h("input", { type: "checkbox" });
+  show(
+    h("h2", null, "Where customer details come from"),
+    h("p", null, "Messages from a source that is not registered are not linked to any customer."),
+    table(["Name", "Type", "Account", "Trust"], found.map((s) => [s.label, s.system, s.account,
+      s.revokedAt ? "Revoked" : s.authoritative ? "Authoritative" : "Not authoritative"]), "No sources are registered."),
+    h("h3", null, "Register a source"),
+    h("form", { onsubmit: run(async () => {
+      if (authoritative.checked && !window.confirm("Believe this source's own identifiers, and let it create customers?")) return;
+      await api("/api/sources", { system: system.value, account: account.value, label: label.value, authoritative: authoritative.checked });
+      await openSources();
+      say("Source registered. It applies to messages that arrive from now on.");
+    }) },
+      h("label", { for: "system" }, "Type"), system,
+      h("label", { for: "account" }, "Account (for an inbound connection, its connection ID)"), account,
+      h("label", { for: "label" }, "Name"), label,
+      h("label", { class: "choice" }, authoritative, " Authoritative: its own identifiers can be believed"),
+      h("p", null, h("button", null, "Register source"))),
+  );
+}
+
 // ---- retention ----------------------------------------------------------------------------------------------------------------
 async function openRetention() {
   const { days } = await api("/api/retention");
@@ -322,4 +368,5 @@ $("show-records").addEventListener("click", run(listRecords));
 $("show-duplicates").addEventListener("click", run(listDuplicates));
 $("show-retention").addEventListener("click", run(openRetention));
 $("show-ai").addEventListener("click", run(openAi));
+$("show-sources").addEventListener("click", run(openSources));
 if ($("tenant").value) run(listRecords)();

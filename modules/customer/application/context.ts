@@ -13,7 +13,7 @@ export interface Fact {
 export interface Context {
   customer: { id: string; kind: string; version: number; requestedId: string };
   facts?: Fact[]; conflicts: string[];
-  identifiers?: { kind: Kind; value: string; verification: string; lastSeenAt: Date; stale: boolean }[];
+  identifiers?: { id: string; kind: Kind; value: string; verification: string; lastSeenAt: Date; stale: boolean }[];
   relationships?: { relation: string; personId: string; organisationId: string; verification: string }[];
   interactions?: { receiptId: string; linkedAt: Date }[];
   missing: string[]; restricted: string[];
@@ -53,10 +53,10 @@ export async function assembleContext(tx: Tx, request: ContextRequest): Promise<
     if (!values.has("display_name")) context.missing.push("display_name");
   }
   if (request.categories.includes("identifiers")) {
-    context.identifiers = rows<{ kind: Kind; value: string; state: string; lastSeenAt: Date }>(await tx.query(
-      `SELECT kind, value, state, last_seen_at AS "lastSeenAt" FROM app.customer_identifier
+    context.identifiers = rows<{ id: string; kind: Kind; value: string; state: string; lastSeenAt: Date }>(await tx.query(
+      `SELECT id, kind, value, state, last_seen_at AS "lastSeenAt" FROM app.customer_identifier
        WHERE customer_id = $1 AND state <> 'unlinked' ORDER BY kind, value`, [found.id]))
-      .map((i) => ({ kind: i.kind, value: sensitive ? i.value : mask(i.kind, i.value), verification: i.state,
+      .map((i) => ({ id: i.id, kind: i.kind, value: sensitive ? i.value : mask(i.kind, i.value), verification: i.state,
         lastSeenAt: i.lastSeenAt, stale: i.lastSeenAt.getTime() < oldest }));
   }
   if (request.categories.includes("relationships")) {
