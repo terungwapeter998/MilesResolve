@@ -12,7 +12,7 @@ FROM node:24-slim AS app
 ENV NODE_ENV=production
 WORKDIR /srv
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+RUN npm ci --omit=dev --omit=optional --ignore-scripts && npm cache clean --force
 COPY libs libs
 COPY modules modules
 COPY apps apps

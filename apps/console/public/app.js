@@ -380,21 +380,21 @@ function newVersion(documentId, title) {
     h("option", { value: "customer" }, "May be used in replies to customers"));
   const from = h("input", { id: "from", type: "datetime-local" });
   const until = h("input", { id: "until", type: "datetime-local" });
-  // A web page or Word file is sent as it is, and the server reads the words out of it.
+  // A web page, Word or PDF file is sent as it is, and the server reads the words out of it.
   let upload = null;
-  const file = h("input", { id: "file", type: "file", accept: ".txt,.md,.html,.htm,.docx",
+  const file = h("input", { id: "file", type: "file", accept: ".txt,.md,.html,.htm,.docx,.pdf",
     onchange: run(async () => {
-      const chosen = file.files[0], kind = /\.(html?|docx)$/i.exec(chosen?.name ?? "")?.[1].toLowerCase();
+      const chosen = file.files[0], kind = /\.(html?|docx|pdf)$/i.exec(chosen?.name ?? "")?.[1].toLowerCase();
       upload = null; content.disabled = false;
       if (!chosen) return;
       if (!kind) { content.value = await chosen.text(); return; }
-      if (chosen.size > 2_900_000) { file.value = ""; throw new Error("Choose a file under 2.9 MB."); }
+      if (chosen.size > 5_900_000) { file.value = ""; throw new Error("Choose a file under 5.9 MB."); }
       const url = await new Promise((done, failed) => {
         const reader = new FileReader();
         reader.onload = () => done(reader.result); reader.onerror = () => failed(new Error("The file could not be read."));
         reader.readAsDataURL(chosen);
       });
-      upload = { format: kind === "docx" ? "docx" : "html", content: url.slice(url.indexOf(",") + 1) };
+      upload = { format: kind === "htm" ? "html" : kind, content: url.slice(url.indexOf(",") + 1) };
       content.value = ""; content.disabled = true;
       say("The text will be read from the file. Check it on the next screen before anyone publishes it.");
     }) });
@@ -407,7 +407,7 @@ function newVersion(documentId, title) {
       await openKnowledge();
       say("Submitted. Someone else can now review and publish it.");
     }) },
-      h("label", { for: "file" }, "Load a text, Markdown, web page or Word file (optional)"), file,
+      h("label", { for: "file" }, "Load a text, Markdown, web page, Word or PDF file (optional)"), file,
       h("label", { for: "content" }, "Text"), content,
       h("label", { for: "audience" }, "Audience"), audience,
       h("label", { for: "from" }, "In force from (empty for now)"), from,

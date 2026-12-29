@@ -12,7 +12,7 @@ import { decide, overview, pendingProposals, request, requestAgain, setPolicy } 
 
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
 import {
-  CATEGORIES, createDocument, extractText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
+  CATEGORIES, createDocument, extractText, pdfText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
   search, submitVersion, versionText, withdrawVersion,
 } from "../../modules/knowledge/api/index.ts";
 import { recordDenial } from "../../modules/identity-access/api/index.ts";
@@ -20,7 +20,7 @@ import { recordDenial } from "../../modules/identity-access/api/index.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
 // A version carries a whole document: 200,000 characters, each at most six bytes in JSON,
-const MAX_DOCUMENT_BODY = 4_000_000; // also a Word or HTML file of under 3 MB, in base64
+const MAX_DOCUMENT_BODY = 8_000_000; // also a PDF, Word or HTML file of under 6 MB, in base64
 const DOCUMENT_ROUTE = /^\/api\/knowledge\/documents\/[^/]+\/versions$/;
 type Tx = Parameters<Parameters<typeof withTenant>[2]>[0];
 type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown> };
@@ -68,12 +68,16 @@ const instant = (v: unknown) => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(v) || Number.isNaN(Date.parse(v))) throw new BadRequest("a date is missing or malformed");
   return new Date(v);
 };
-/** The text of a version: as typed, or read out of an uploaded web page or Word document. The file itself is not kept. */
+/** The text of a version: as typed, or read out of an uploaded file. The file itself is not kept. */
+const fileBytes = (v: unknown) => {
+  if (typeof v !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(v)) throw new BadRequest("send the file in base64");
+  return Buffer.from(v, "base64");
+};
 const documentText = (b: Record<string, unknown>) => {
   const format = oneOf(b.format ?? "text", ["text", "html", "docx"] as const);
   if (format === "text") return b.content;
-  if (typeof b.content !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.content)) throw new BadRequest("send the file in base64");
-  try { return extractText(format, Buffer.from(b.content, "base64")); }
+  const bytes = fileBytes(b.content);
+  try { return extractText(format, bytes); }
   catch (error) { throw new BadRequest((error as Error).message); }
 };
 const version = (b: Record<string, unknown>) => {
@@ -196,6 +200,12 @@ export function createConsoleHandler(deps: {
     try {
       let body: Record<string, unknown> = {};
       if (req.method === "POST") body = await readJson(req, DOCUMENT_ROUTE.test(url.pathname) ? MAX_DOCUMENT_BODY : MAX_BODY);
+      // A PDF is read before the work's transaction opens, because it can take seconds, and only for someone who may add it.
+      if (body.format === "pdf" && DOCUMENT_ROUTE.test(url.pathname)) {
+        await withTenant(deps.appPool, token, (tx) => tx.query("SELECT app.require('knowledge.write')"));
+        const content = await pdfText(fileBytes(body.content)).catch((error: Error) => { throw new BadRequest(error.message); });
+        body = { ...body, format: "text", content };
+      }
       const input: Input = { ids: route[1].exec(url.pathname)!.slice(1), query: url.searchParams, body };
       const result = await withTenant(deps.appPool, token, async (tx) => {
         // The console acts only for people: a token without one is the system's and is refused here.

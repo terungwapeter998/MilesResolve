@@ -212,7 +212,28 @@ await check("an uploaded web page is stored as its text; a file that cannot be r
   assert.deepEqual(await post(path, boss, file("docx", "not a zip")), { status: 400, body: { error: "not a readable Word document" } });
   assert.equal((await post(path, boss, file("html", "<script>only()</script>"))).status, 400);
   assert.equal((await post(path, boss, { ...file("html", "x"), content: "not base64!" })).status, 400);
-  assert.equal((await post(path, boss, { ...file("html", "x"), format: "pdf" })).status, 400);
+  assert.equal((await post(path, boss, { ...file("html", "x"), format: "rtf" })).status, 400);
+});
+
+await check("an uploaded PDF is stored as its text, and is not read for someone who may not add it", async () => {
+  const path = `/api/knowledge/documents/${documentId}/versions`;
+  const stream = "BT /F1 12 Tf 72 700 Td (Warranty lasts two years.) Tj ET";
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [4 0 R] >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`];
+  let raw = "%PDF-1.4\n";
+  const offsets = objects.map((o, i) => { const at = raw.length; raw += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = raw.length;
+  raw += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  raw += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const file = (s) => ({ format: "pdf", content: Buffer.from(s).toString("base64"), audience: "internal", effectiveFrom: "2026-01-01T00:00:00Z" });
+  const made = await post(path, boss, file(raw));
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.equal((await get(`/api/knowledge/versions/${made.body.id}`, boss)).body.content, "Warranty lasts two years.");
+  assert.deepEqual(await post(path, boss, file("not a pdf")), { status: 400, body: { error: "not a readable PDF" } });
+  // Refused before the file is opened: a bad file gets the same answer as a good one.
+  assert.equal((await post(path, member, file("not a pdf"))).status, 403);
 });
 
 server.close();

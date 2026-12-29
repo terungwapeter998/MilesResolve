@@ -25,7 +25,7 @@ A pull request that changes `package.json`, `package-lock.json` or `.npmrc` must
 | No install scripts | `ignore-scripts=true`; `npm ci --ignore-scripts` |
 | Registry | `https://registry.npmjs.org/` only; no private or alternative registry; every `resolved` URL checked in review |
 | Vulnerabilities | `npm audit` result recorded per change (0 at 2026-12-20). A scanner finding is never suppressed without a dated exception (doc 39) |
-| Licences | Recorded in the SBOM when available; licence policy not decided: **owner decision required** before any runtime dependency |
+| Licences | Recorded in the SBOM when available; runtime dependencies: MIT, Apache-2.0, BSD or ISC (owner, 2026-12-29); anything else needs a new decision |
 | Actions | Full commit SHA only, with the tag in a comment (linter WF-01); an action update changes the SHA and is reviewed like a dependency |
 | Binaries and downloads | None permitted without a checksum recorded in the repository |
 

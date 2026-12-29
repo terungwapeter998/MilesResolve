@@ -34,6 +34,6 @@ Not run: hosted CI, Linux, containers, performance.
 - The library list returns the 200 newest documents, without paging.
 
 ## Still open
-PDF ingestion (a new runtime dependency, which needs an owner decision on licences first), folder
+Folder
 synchronisation, cited answers, and meaning-based search (provider key and `pgvector`). Classification and simple figure
-conflict detection were added after this slice.
+conflict detection, and PDF upload (ADR-P11-01), were added after this slice.

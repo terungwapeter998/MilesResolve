@@ -5,3 +5,4 @@ export {
 } from "../application/knowledge.ts";
 export { passages, type Passage } from "../domain/passages.ts";
 export { extractText } from "../domain/extract.ts";
+export { pdfText } from "../infrastructure/pdf.ts";
