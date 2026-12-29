@@ -1196,8 +1196,14 @@ def tests(db):
              "interpretation.operator_erases",  # run_interpretation_tests.py
              "interpretation.retention_erases",
              # Phase 11: reading needs a knowledge permission, exercised in run_knowledge_tests.py
-             "knowledge_document.readable", "knowledge_passage.readable", "knowledge_retrieval.readable",
-             "knowledge_source.readable", "knowledge_version.readable",
+             "knowledge_document.readable",
+             "knowledge_document.system_reads",
+             "knowledge_passage.readable",
+             "knowledge_retrieval.readable",
+             "knowledge_source.readable",
+             "knowledge_source.system_reads",
+             "knowledge_version.readable",
+             "knowledge_version.system_reads",
              "membership.administrator_guard",
              "role_assignment.administrator_guard",
              "security_event.readable",
@@ -1216,11 +1222,11 @@ def tests(db):
         "SELECT qual FROM pg_policies WHERE schemaname = 'app' AND tablename = 'security_event' AND policyname = 'readable'",
         ["((tenant_id = app.current_tenant()) AND (app.decide('security_event.read'::text) = 'ALLOW'::text))"], "postgres")
 
-    yield "TEST", "migrated schema: security definer functions are exactly the five allow-listed ones", lambda: sees(
+    yield "TEST", "migrated schema: security definer functions are exactly the six allow-listed ones", lambda: sees(
         "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
         "WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
         ["app_verify.verify_active_tenant", "app_verify.verify_tenant", "identity_audit.record", "identity_audit.record_denial",
-         "identity_guard.keep_administrator"], "postgres")
+         "identity_guard.keep_administrator", "knowledge_guard.has_citable"], "postgres")
 
     yield "TEST", "migrated schema: no security definer function in the app or identity schemas", lambda: sees(
         "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "

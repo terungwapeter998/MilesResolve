@@ -58,6 +58,7 @@ const aiPolicy = (b: Record<string, unknown>) => {
   return {
     enabled: b.enabled === true, automaticTriage: b.automaticTriage === true,
     ...(typeof b.automaticInterpretation === "boolean" ? { automaticInterpretation: b.automaticInterpretation } : {}),
+    ...(typeof b.automaticCitedReply === "boolean" ? { automaticCitedReply: b.automaticCitedReply } : {}),
     providers: b.providers.map((p) => oneOf(p, ["openai", "anthropic", "gemini"] as const)),
     maxClassification: oneOf(b.maxClassification, ["public", "personal", "sensitive"] as const),
     maxRetentionDays: b.maxRetentionDays === null ? null : whole(b.maxRetentionDays, 3650),
@@ -126,9 +127,9 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["GET", /^\/api\/ai$/, async (tx) => ({ ...(await overview(tx)), proposals: await pendingProposals(tx) })],
   ["POST", /^\/api\/ai\/policy$/, (tx, i) => setPolicy(tx, aiPolicy(i.body))],
   ["POST", /^\/api\/ai\/tasks$/, async (tx, i) => {
-    const task = oneOf(i.body.task, ["triage", "reply_draft", "interpret"] as const), receiptId = uuid(i.body.receiptId);
-    // An interpretation may be asked for again; each asking is a new generation.
-    return { id: await (task === "interpret" ? requestAgain : request)(tx, task, receiptId, randomUUID()) };
+    const task = oneOf(i.body.task, ["triage", "reply_draft", "interpret", "cited_reply"] as const), receiptId = uuid(i.body.receiptId);
+    // An interpretation or a cited reply may be asked for again (knowledge changes); each asking is a new generation.
+    return { id: await (task === "interpret" || task === "cited_reply" ? requestAgain : request)(tx, task, receiptId, randomUUID()) };
   }],
   ["GET", /^\/api\/receipts\/([^/]+)\/interpretations$/, (tx, i) => interpretationsFor(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],

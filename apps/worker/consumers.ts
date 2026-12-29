@@ -20,10 +20,11 @@ export const consumers: Consumer[] = [{
   name: "ai.enqueue",
   accepts: { "interaction.received": [1] },
   async handle(event, tx) {
-    const { rows } = (await tx.query("SELECT automatic_triage AS triage, automatic_interpretation AS interpret FROM app.ai_policy WHERE enabled")) as
-      { rows: { triage: boolean; interpret: boolean }[] };
+    const { rows } = (await tx.query("SELECT automatic_triage AS triage, automatic_interpretation AS interpret, automatic_cited_reply AS cited FROM app.ai_policy WHERE enabled")) as
+      { rows: { triage: boolean; interpret: boolean; cited: boolean }[] };
     const { receiptId } = event.data as { receiptId: string };
     if (rows[0]?.triage) await enqueue(tx, "triage", receiptId, event.correlationId);
     if (rows[0]?.interpret) await enqueue(tx, "interpret", receiptId, event.correlationId);
+    if (rows[0]?.cited) await enqueue(tx, "cited_reply", receiptId, event.correlationId);
   },
 }];

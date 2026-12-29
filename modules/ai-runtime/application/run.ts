@@ -1,7 +1,7 @@
 // Takes one queued task to a proposal or a recorded failure. No database transaction is held while a provider is called.
 import { ProviderError, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
 import { backoffMs, classify, costMicros, estimateTokens, frame, ineligible, MAX_TRIES, passing, redact, retryable, riskReasons, TASKS,
-  validate, type Breaker, type ModelRecord, type TaskName, type TenantPolicy } from "../domain/rules.ts";
+  validate, withPassages, type Breaker, type ModelRecord, type TaskName, type TenantPolicy } from "../domain/rules.ts";
 import type { Span } from "../../../libs/foundation/src/sensitive-text.ts";
 
 export interface Tx { query(text: string, params?: unknown[]): Promise<unknown> }
@@ -14,7 +14,12 @@ export interface Deps {
   log(name: string, fields?: Record<string, string | number>): void;
   sleep?: (ms: number) => Promise<void>;
   sinks?: Partial<Record<TaskName, Sink>>;                  // supplied by the host: who stores a task's answer
+  references?: Partial<Record<TaskName, (tx: Tx, message: string) => Promise<Reference[]>>>; // supplied by the host: BC-06
 }
+/** A published passage a task may draw on. Everything but the text is what a proposal keeps about a citation. */
+export interface Reference { passageId: string; versionId: string; documentId: string; title: string; number: number; text: string; digest: string }
+// These answer only from published passages: with none, no model is asked.
+const NEEDS_REFERENCES: ReadonlySet<TaskName> = new Set(["cited_reply"]);
 
 /** A shape-checked answer, handed over inside the transaction that finishes the task. */
 export interface SinkInput {
@@ -59,7 +64,7 @@ export async function requestAgain(tx: Tx, task: TaskName, receiptId: string, co
 
 interface Plan {
   id: string; task: TaskName; receiptId: string; system: string; input: string; raw: string; models: ModelRecord[];
-  sent: string; spans: Span[]; generation: number; correlationId: string; promptVersion: number; routeVersion: number;
+  sent: string; spans: Span[]; references: Reference[]; generation: number; correlationId: string; promptVersion: number; routeVersion: number;
 }
 
 const finish = (tx: Tx, id: string, status: "succeeded" | "failed" | "denied", outcome: string) =>
@@ -92,6 +97,8 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
   if (content === null) return deny("no_content");
 
   const found = redact(content);
+  const references = NEEDS_REFERENCES.has(t.task) ? await deps.references?.[t.task]?.(tx, found.text) ?? [] : [];
+  if (NEEDS_REFERENCES.has(t.task) && references.length === 0) return deny("no_source");
   const classification = classify(content, found.found);
   const records = rows<ModelRecord>(await tx.query(
     `SELECT m.id, m.provider, m.model_id AS "modelId", m.state, m.capabilities, m.max_output_tokens AS "maxOutputTokens",
@@ -106,8 +113,8 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
     [t.id, route.version, route.promptVersion, JSON.stringify({ classification, redacted: found.found, excluded: Object.fromEntries(why) })]);
   const models = records.filter((_, i) => why[i]![1].length === 0);
   if (models.length === 0) return deny("no_eligible_model");
-  return { id: t.id, task: t.task, receiptId: t.receiptId, system: route.system, input: frame(found.text), raw: content, models,
-    sent: found.text, spans: found.spans, generation: t.generation, correlationId: t.correlationId,
+  return { id: t.id, task: t.task, receiptId: t.receiptId, system: route.system, input: references.length ? withPassages(found.text, references) : frame(found.text), raw: content, models,
+    sent: found.text, spans: found.spans, references, generation: t.generation, correlationId: t.correlationId,
     promptVersion: route.promptVersion, routeVersion: route.version };
 }
 
@@ -213,10 +220,15 @@ async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string
       return DONE;
     }
     if (checked.value.needsHuman === true) reasons.push("model_asked");
+    const payload = plan.task !== "cited_reply" ? checked.value : { ...checked.value,
+      citations: (checked.value.citations as string[]).map((label) => {
+        const { text: _, ...kept } = plan.references[Number(label.slice(1)) - 1]!;
+        return { label, ...kept };
+      }) };
     await tx.query(
       `INSERT INTO app.ai_proposal (tenant_id, task_id, receipt_id, kind, payload, risk, risk_reasons)
        VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`,
-      [plan.id, plan.receiptId, plan.task, JSON.stringify(checked.value), reasons.some((r) => r !== "model_asked") ? "high" : "normal", reasons]);
+      [plan.id, plan.receiptId, plan.task, JSON.stringify(payload), reasons.some((r) => r !== "model_asked") ? "high" : "normal", reasons]);
     await finish(tx, plan.id, "succeeded", "proposed");
     return DONE;
   });
@@ -225,6 +237,7 @@ async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string
   } catch (error) {
     const { code, message } = error as { code?: string; message?: string };
     if (code === "55000" && message === "receipt: content is erased") return "no_content";
+    if (code === "55000" && message === "citation: a cited document is no longer published") return "source_withdrawn";
     if (code?.startsWith("22") || code?.startsWith("23")) return "not_stored"; // the data will be refused every time
     throw error;
   }

@@ -37,7 +37,7 @@ Built first, since slice 1 is waiting for its console.
 | 19 | Classification taxonomy for knowledge | a default set until the owner gives theirs | done |
 | 20 | Conflict detection between published passages | simple rules; judging meaning needs a real model | done: figures with units only, at search time |
 | 21 | Synchronisation from a folder of documents | no third-party connector: none is chosen | after item 3: the tool needs a service credential |
-| 22 | Cited answers generated from retrieved passages | stand-in provider only | |
+| 22 | Cited answers generated from retrieved passages | stand-in provider only | Done 2026-12-29: `cited_reply` task. Word-overlap retrieval; citations are checked to be passages that were given, not that the reply follows from them. No real model tried. |
 | 23 | Meaning-based (vector) search and reranking | blocked: needs a provider key and the `pgvector` extension | |
 
 ## Choices made to avoid waiting

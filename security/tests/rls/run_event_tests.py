@@ -105,9 +105,9 @@ def sql_cases(db):
            f"operator_hold|operator_erasure|operator_content|retention_receipts|retention_connections|retention_holds|"
            f"retention_log|operator_session_lookup|"
            # Phase 9 and AI: maintenance discovery and erasure (their column grants are tested in those suites), and two
-           # references to platform-wide catalogues
+           # references to platform-wide catalogues. Phase 11: the worker's narrower read policies (run_knowledge_tests.py)
            f"retention_erased_customers|retention_tenants|retention_links|monitoring|retention_erases|operator_erases|"
-           f"queue_discovery|customer_fact_attribute_fkey|ai_attempt_model_fkey)'", "postgres", None, ["0"])
+           f"queue_discovery|system_reads|citable_lookup|customer_fact_attribute_fkey|ai_attempt_model_fkey)'", "postgres", None, ["0"])
           for name, query in CATALOGUE.items()],
     ]
 

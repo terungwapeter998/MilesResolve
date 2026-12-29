@@ -157,3 +157,27 @@ export async function search(tx: Tx, input: { query: string; purpose: Purpose; c
       JSON.stringify(results.map((h) => ({ versionId: h.versionId, passageId: h.passageId, digest: h.digest })))]);
   return { retrievalId: id, results, conflicts: conflicts(results) };
 }
+
+export interface Citable { passageId: string; versionId: string; documentId: string; title: string; number: number; text: string; digest: string }
+
+/**
+ * Passages to draft a reply to a customer from: published, in force, approved for customers, and sharing at least two words
+ * with the message (by the start of the word, so a plural or past form still counts). For the background worker, which has no
+ * person: the database limits what it can see at all. Nothing is recorded here; the draft records what it cites.
+ */
+export async function citable(tx: Tx, message: string): Promise<Citable[]> {
+  const found = rows<Omit<Citable, "digest">>(await tx.query(
+    `WITH words AS (SELECT to_tsquery('simple', w || ':*') AS q FROM unnest(tsvector_to_array(to_tsvector('simple', $1))) AS w
+                    WHERE length(w) >= 4 AND w ~ '^[[:alnum:]]+$' LIMIT 50),
+          asked AS (SELECT count(*)::int AS n, string_agg(q::text, ' | ')::tsquery AS any FROM words)
+     SELECT p.id AS "passageId", v.id AS "versionId", d.id AS "documentId", d.title, v.number, p.body AS text
+     FROM asked a
+     JOIN app.knowledge_passage p ON p.search @@ a.any
+     JOIN app.knowledge_version v ON v.tenant_id = p.tenant_id AND v.id = p.version_id
+     JOIN app.knowledge_document d ON d.tenant_id = v.tenant_id AND d.id = v.document_id
+     CROSS JOIN LATERAL (SELECT count(*)::int AS matched FROM words w WHERE p.search @@ w.q) m
+     WHERE app.knowledge_is_current(v) AND v.audience = 'customer' AND m.matched >= least(2, a.n)
+     ORDER BY m.matched DESC, ts_rank_cd(p.search, a.any) DESC, d.id, p.ordinal
+     LIMIT 5`, [message.slice(0, 4000)]));
+  return found.map((h) => ({ ...h, digest: sha256(h.text) }));
+}

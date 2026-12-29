@@ -5,6 +5,7 @@ export interface PolicyInput {
   enabled: boolean; providers: string[]; maxClassification: string; maxRetentionDays: number | null;
   monthlyBudgetMicros: number; maxRequestMicros: number; automaticTriage: boolean;
   automaticInterpretation?: boolean; // left as it was when not given
+  automaticCitedReply?: boolean;     // likewise
 }
 const read = (tx: Tx) => tx.query("SELECT app.require('ai.read')");
 
@@ -13,7 +14,8 @@ export async function overview(tx: Tx) {
   const policy = rows(await tx.query(
     `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays",
        monthly_budget_micros::float8 AS "monthlyBudgetMicros", max_request_micros::float8 AS "maxRequestMicros",
-       automatic_triage AS "automaticTriage", automatic_interpretation AS "automaticInterpretation", version FROM app.ai_policy`))[0] ?? null;
+       automatic_triage AS "automaticTriage", automatic_interpretation AS "automaticInterpretation",
+       automatic_cited_reply AS "automaticCitedReply", version FROM app.ai_policy`))[0] ?? null;
   const usage = rows(await tx.query(
     `SELECT model, count(*)::int AS requests, count(*) FILTER (WHERE outcome <> 'ok')::int AS failed,
        sum(coalesce(cost_micros, reserved_micros))::float8 AS "costMicros", sum(input_tokens)::float8 AS "inputTokens",
@@ -29,12 +31,14 @@ export async function overview(tx: Tx) {
 export async function setPolicy(tx: Tx, p: PolicyInput): Promise<void> {
   await tx.query(
     `INSERT INTO app.ai_policy (tenant_id, enabled, providers, max_classification, max_retention_days, monthly_budget_micros,
-       max_request_micros, automatic_triage, automatic_interpretation)
-     VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6, $7, coalesce($8::boolean, false))
+       max_request_micros, automatic_triage, automatic_interpretation, automatic_cited_reply)
+     VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6, $7, coalesce($8::boolean, false), coalesce($9::boolean, false))
      ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, providers = $2, max_classification = $3, max_retention_days = $4,
        monthly_budget_micros = $5, max_request_micros = $6, automatic_triage = $7,
-       automatic_interpretation = coalesce($8::boolean, app.ai_policy.automatic_interpretation)`,
-    [p.enabled, p.providers, p.maxClassification, p.maxRetentionDays, p.monthlyBudgetMicros, p.maxRequestMicros, p.automaticTriage, p.automaticInterpretation ?? null]);
+       automatic_interpretation = coalesce($8::boolean, app.ai_policy.automatic_interpretation),
+       automatic_cited_reply = coalesce($9::boolean, app.ai_policy.automatic_cited_reply)`,
+    [p.enabled, p.providers, p.maxClassification, p.maxRetentionDays, p.monthlyBudgetMicros, p.maxRequestMicros, p.automaticTriage, p.automaticInterpretation ?? null,
+      p.automaticCitedReply ?? null]);
 }
 
 export async function pendingProposals(tx: Tx) {

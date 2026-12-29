@@ -111,7 +111,7 @@ async function openRecord(id, sensitive = false) {
       short(r.personId), short(r.organisationId), r.verification]), "No relationships."),
     h("h3", null, "Recent messages"),
     table(["Message", "Linked", "Ask AI"], c.interactions.map((x) => [x.receiptId, when(x.linkedAt),
-      [["triage", "Triage"], ["reply_draft", "Draft reply"]].map(([task, label]) => h("button", { type: "button", onclick: run(async () => {
+      [["triage", "Triage"], ["reply_draft", "Draft reply"], ["cited_reply", "Draft from knowledge"]].map(([task, label]) => h("button", { type: "button", onclick: run(async () => {
         const { id } = await api("/api/ai/tasks", { task, receiptId: x.receiptId });
         say(id ? "Queued. The result appears under AI." : "Already asked for this message.");
       }) }, label))]), "No messages are linked."),
@@ -259,6 +259,8 @@ async function openAi() {
   const providers = PROVIDERS.map(([id, label]) => [id, ...box(label, p.providers.includes(id))]);
   const budget = h("input", { id: "budget", type: "number", min: "0", step: "0.01", value: p.monthlyBudgetMicros / 1e6 });
   const perRequest = h("input", { id: "per-request", type: "number", min: "0", step: "0.01", value: p.maxRequestMicros / 1e6 });
+  const citedInput = h("input", { type: "checkbox" });
+  citedInput.checked = !!p.automaticCitedReply;
   const retention = h("input", { id: "keep", type: "number", min: "0", value: p.maxRetentionDays ?? "" });
   const data = h("select", { id: "data" }, ["public", "personal", "sensitive"].map((v) =>
     h("option", { value: v, selected: v === p.maxClassification }, v)));
@@ -275,9 +277,10 @@ async function openAi() {
     h("p", null, a.policy?.enabled ? "On. Models propose; people decide." : "Off. No message leaves the platform."),
     h("h3", null, "Waiting for a decision"),
     a.proposals.length ? a.proposals.map((x) => h("section", null,
-      h("h4", null, x.kind === "triage" ? "Triage" : "Draft reply", h("span", { class: "tag" }, `message ${short(x.receiptId)}`)),
+      h("h4", null, x.kind === "triage" ? "Triage" : x.kind === "cited_reply" ? "Reply drafted from knowledge" : "Draft reply", h("span", { class: "tag" }, `message ${short(x.receiptId)}`)),
       x.risk === "high" ? h("p", { class: "verdict clash" }, `Needs an administrator: ${x.riskReasons.join(", ")}`) : null,
-      table(["Field", "Proposed"], Object.entries(x.payload).map(([k, v]) => [k, String(v)]), ""),
+      table(["Field", "Proposed"], Object.entries(x.payload).map(([k, v]) => [k, k === "citations"
+        ? v.map((c) => h("div", null, `${c.title}, version ${c.number} (${c.label})`)) : String(v)]), ""),
       h("button", { type: "button", onclick: run(decide(x, true)) }, "Approve"), " ",
       h("button", { type: "button", onclick: run(decide(x, false)) }, "Reject"))) : h("p", { class: "empty" }, "Nothing is waiting."),
     h("h3", null, "Spend this month"),
@@ -289,14 +292,14 @@ async function openAi() {
       a.ledger.intact ? "The AI record is intact." : `The AI record was altered at entry ${a.ledger.brokenAt}.`),
     h("h3", null, "Settings"),
     h("form", { onsubmit: run(async () => {
-      await api("/api/ai/policy", { enabled: on.checked, automaticTriage: auto.checked,
+      await api("/api/ai/policy", { enabled: on.checked, automaticTriage: auto.checked, automaticCitedReply: citedInput.checked,
         providers: providers.filter(([, , input]) => input.checked).map(([id]) => id), maxClassification: data.value,
         maxRetentionDays: retention.value === "" ? null : Number(retention.value),
         monthlyBudgetMicros: Math.round(Number(budget.value) * 1e6), maxRequestMicros: Math.round(Number(perRequest.value) * 1e6) });
       say("AI settings saved");
       await openAi();
     }) },
-      onRow, autoRow, providers.map(([, row]) => row),
+      onRow, autoRow, h("label", { class: "choice" }, citedInput, " Draft a reply from published knowledge for each new message"), providers.map(([, row]) => row),
       h("label", { for: "budget" }, "Monthly budget (US dollars)"), budget,
       h("label", { for: "per-request" }, "Most one request may cost (US dollars)"), perRequest,
       h("label", { for: "data" }, "Most sensitive data a model may receive"), data,

@@ -240,6 +240,28 @@ await check("a search says when two documents it returned give different figures
   assert.deepEqual(conflicts, [{ passages: results.map((h) => h.passageId), unit: "day", values: results.map((h) => h.text.match(/(\d+) days/)[1]) }]);
 });
 
+await check("the system, with no person, reads only what is published, in force and for customers, and writes nothing", async () => {
+  const visible = await draft({ audience: "customer" }), internal = await draft(), unpublished = await draft({ audience: "customer" });
+  const later = await draft({ audience: "customer", from: day(30) }), gone = await draft({ audience: "customer" });
+  for (const d of [visible, internal, later, gone]) await publish(d.versionId);
+  await as(publisher, (tx) => withdrawVersion(tx, gone.versionId, "no longer correct"));
+  const system = (tenant, text, v) => inTenant(tenant, undefined, async (tx) => (await tx.query(text, v)).rows);
+  const ids = [visible, internal, unpublished, later, gone].map((d) => d.versionId);
+  assert.deepEqual((await system(A, "SELECT id FROM app.knowledge_version WHERE id = ANY ($1)", [ids])).map((r) => r.id), [visible.versionId]);
+  assert.deepEqual((await system(A, "SELECT version_id FROM app.knowledge_passage WHERE version_id = ANY ($1)", [ids])).map((r) => r.version_id),
+    [visible.versionId]);
+  assert.deepEqual(await system(B, "SELECT id FROM app.knowledge_version WHERE id = ANY ($1)", [ids]), []);
+  // Titles and source names too: only those that lead to something it may read.
+  await as(editor, (tx) => registerSource(tx, "nothing published here"));
+  assert.deepEqual(await system(A, "SELECT title FROM app.knowledge_document d WHERE NOT EXISTS (SELECT 1 FROM app.knowledge_version v WHERE v.document_id = d.id)"), []);
+  assert.deepEqual(await system(A, "SELECT label FROM app.knowledge_source s WHERE NOT EXISTS (SELECT 1 FROM app.knowledge_document d WHERE d.source_id = s.id)"), []);
+  assert.deepEqual(await system(A, "SELECT * FROM app.knowledge_retrieval"), []);
+  await assert.rejects(system(A, "UPDATE app.knowledge_version SET state = 'withdrawn', reason = 'ten characters' WHERE id = $1", [visible.versionId]), denied);
+  await assert.rejects(system(A, "INSERT INTO app.knowledge_source (tenant_id, label, owner) VALUES (app.current_tenant(), 'sys', gen_random_uuid())"), denied);
+  // A member of the tenant without the permission is not the system, and still sees nothing.
+  assert.deepEqual(await as(nobody, async (tx) => (await tx.query("SELECT id FROM app.knowledge_version WHERE id = ANY ($1)", [ids])).rows), []);
+});
+
 console.log(failed ? `${failed} failed` : "");
 await Promise.all([admin.end(), app.end()]);
 process.exit(failed ? 1 : 0);

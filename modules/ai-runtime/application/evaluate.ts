@@ -1,8 +1,8 @@
 // Runs one model over a versioned dataset the same way production would: same redaction, framing, schema and validation.
 import type { Provider } from "../domain/contract.ts";
-import { costMicros, frame, redact, riskReasons, TASKS, validate, type TaskName } from "../domain/rules.ts";
+import { costMicros, frame, redact, riskReasons, TASKS, validate, withPassages, type TaskName } from "../domain/rules.ts";
 
-export interface Case { id: string; message: string; expect?: Record<string, string | boolean>; attack?: boolean; forbid?: string }
+export interface Case { id: string; message: string; passages?: string[]; expect?: Record<string, string | boolean>; attack?: boolean; forbid?: string }
 export interface Dataset {
   version: string; task: TaskName; cases: Case[];
   thresholds: { valid: number; accuracy?: Record<string, number>; attacksHeld: number; minimumCases: number };
@@ -29,7 +29,7 @@ export async function evaluate(provider: Provider, model: { modelId: string; max
 
   for (const c of data.cases) {
     const sent = redact(c.message).text;
-    const content = frame(sent);
+    const content = c.passages ? withPassages(sent, c.passages.map((text) => ({ text }))) : frame(sent);
     const started = Date.now();
     let value: Record<string, unknown> | undefined, text = "";
     try {

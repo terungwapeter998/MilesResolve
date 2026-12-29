@@ -122,7 +122,7 @@ Constraints:
 
 - `PRIMARY KEY (task, version)`
 - `CHECK (((length(system) >= 20) AND (length(system) <= 8000)))`
-- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text])))`
+- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text, 'cited_reply'::text])))`
 - `CHECK ((version >= 1))`
 
 Indexes:
@@ -246,6 +246,7 @@ Owner: BC-07 ai-runtime
 | updated_by | uuid | yes |  |
 | updated_at | timestamp with time zone | no | now() |
 | automatic_interpretation | boolean | no | false |
+| automatic_cited_reply | boolean | no | false |
 
 Constraints:
 
@@ -290,7 +291,7 @@ Constraints:
 - `UNIQUE (tenant_id, task_id)`
 - `PRIMARY KEY (tenant_id, id)`
 - `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
-- `CHECK ((kind = ANY (ARRAY['triage'::text, 'reply_draft'::text])))`
+- `CHECK ((kind = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'cited_reply'::text])))`
 - `CHECK ((length(btrim(review_reason)) >= 10))`
 - `CHECK ((octet_length((payload)::text) <= 16000))`
 - `CHECK ((risk = ANY (ARRAY['normal'::text, 'high'::text])))`
@@ -301,7 +302,7 @@ Indexes:
 - `btree (tenant_id, id) (ai_proposal_pkey)`
 - `btree (tenant_id, task_id) (ai_proposal_tenant_id_task_id_key)`
 
-Triggers: guard, record, record_new, with_content
+Triggers: guard, record, record_new, sources_published, with_content
 
 ## app.ai_task
 
@@ -333,7 +334,7 @@ Constraints:
 - `CHECK ((generation >= 0))`
 - `CHECK ((outcome ~ '^[a-z_]{1,40}$'::text))`
 - `CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text, 'denied'::text])))`
-- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text])))`
+- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text, 'cited_reply'::text])))`
 
 Indexes:
 

@@ -130,3 +130,10 @@ Amounts are millionths of a US dollar. Saving the policy from the console page l
 Without the switch, a person with `ai.use` can ask for one message at a time: `POST /api/ai/tasks` with
 `{"task":"interpret","receiptId":"<id>"}`, and read the result at `GET /api/receipts/<id>/interpretations` (`ai.read`).
 The worker must have the provider's key file, as above.
+
+### The `cited_reply` task
+
+Drafts a reply from published knowledge. Enable it like `interpret` above, with
+`modules/ai-runtime/config/cited_reply.prompt.txt` and `cited_reply.dataset.json`. Each new message is drafted only if the
+administrator ticks the box on the AI settings page; a person with `ai.use` can ask for one from a customer's record.
+Only passages from documents that are published, in force and marked for customers are sent to the provider.

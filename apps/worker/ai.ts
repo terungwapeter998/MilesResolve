@@ -4,6 +4,7 @@ import type pg from "pg";
 import { withTenant, type Pool } from "../../libs/tenant-context/src/with-tenant.ts";
 import { createBreaker, createProvider, runNext, type Provider, type ProviderName } from "../../modules/ai-runtime/api/index.ts";
 import { record } from "../../modules/interpretation/api/index.ts";
+import { citable } from "../../modules/knowledge/api/index.ts";
 import { textFor } from "../../modules/interaction/api/index.ts";
 
 export function configuredProviders(): Map<ProviderName, Provider> {
@@ -29,7 +30,7 @@ export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; mainten
         if (await runNext({
           inTenant: (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),
           content: (receiptId) => withTenant(deps.contentPool, deps.mintToken(tenant), (tx) => textFor(tx, receiptId)),
-          providers: deps.providers, breaker, log: deps.log, sinks: { interpret: record },
+          providers: deps.providers, breaker, log: deps.log, sinks: { interpret: record }, references: { cited_reply: citable },
         })) done++;
       } catch (error) {
         deps.log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });

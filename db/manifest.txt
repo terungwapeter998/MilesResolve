@@ -23,3 +23,4 @@ libs/ai-runtime/sql/003_erasure_race.sql
 libs/interpretation/sql/001_interpretation.sql
 libs/knowledge/sql/001_knowledge.sql
 libs/knowledge/sql/002_category.sql
+libs/ai-runtime/sql/004_cited_reply.sql
