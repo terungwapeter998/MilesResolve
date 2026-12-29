@@ -64,9 +64,15 @@ const addModel = (provider, modelId, signedIn) => asOperator(`INSERT INTO ai.mod
 const evaluation = (model, passed) => asOperator(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version,
   samples, metrics, passed, operator) VALUES ($1, 'triage', 1, 'test', 'test', 1, '{}', $2, $3)`, [model, passed, operator]);
 const setState = (model, state) => asOperator("UPDATE ai.model SET state = $2, operator = $3 WHERE id = $1", [model, state, operator]);
+const setProvider = (id, state, signedIn) => asOperator("UPDATE ai.provider SET state = $2, reason = 'set by the test run', operator = $3 WHERE id = $1",
+  [id, state, operator], signedIn);
 
 await check("the registry: only a signed-in operator writes, and approval needs a passed evaluation", async () => {
   await assert.rejects(addModel("openai", "test-one", false), /operator/);
+  assert.deepEqual((await sql(admin, "SELECT id, state FROM ai.provider ORDER BY id")).map((r) => `${r.id}:${r.state}`),
+    ["anthropic:REGISTERED", "gemini:REGISTERED", "openai:REGISTERED"]);
+  // A provider is not activated by changing a field: something of its has to have passed an evaluation.
+  await assert.rejects(setProvider("openai", "ACTIVE"), /passed evaluation/);
   await assert.rejects(sql(app, "INSERT INTO ai.model (id) VALUES ('x')"), /permission denied/);
   await addModel("openai", "test-one");
   await addModel("anthropic", "test-two");
@@ -77,6 +83,8 @@ await check("the registry: only a signed-in operator writes, and approval needs 
     await assert.rejects(setState(m, "ACTIVE"), /only an approved model/);
     await setState(m, "APPROVED");
     await setState(m, "ACTIVE");
+    await assert.rejects(setProvider(m.split(":")[0], "ACTIVE", false), /operator/);
+    await setProvider(m.split(":")[0], "ACTIVE");
   }
   await asOperator(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
     VALUES ('triage', 1, 1, '{openai:test-one,anthropic:test-two}', $1, 'test routing')`, [operator]);
@@ -469,6 +477,42 @@ await check("what is reserved covers what a provider can charge for the text sen
   const [{ reserved }] = await sql(admin, `SELECT reserved_micros::int AS reserved FROM app.ai_attempt
     WHERE task_id = (SELECT id FROM app.ai_task WHERE receipt_id = $1 AND task = 'cited_reply')`, [receipt]);
   assert.ok(reserved >= Buffer.byteLength(system + input, "utf8") * 3, `reserved ${reserved}`);
+});
+
+// ---- turning a whole provider off, and checks made as late as possible --------------------------------------------------------
+await check("a disabled provider receives nothing, at once, and only an operator turns it back on", async () => {
+  await reprice(1_000_000, "test-3");
+  const receipt = await asked("How do I descale a kettle?");
+  // Disabled while the task is between its two tries: the second is never sent.
+  const openai = drafting(async () => { await setProvider("openai", "DISABLED"); throw new ProviderError("overloaded"); });
+  await runCited(openai);
+  assert.equal(openai.seen.length, 1);
+  const next = await asked("How do I descale a kettle?");
+  const after = drafting();
+  await runCited(after);
+  assert.equal(after.seen.length, 0);
+  assert.equal((await citedTask(next)).outcome, "no_eligible_model");
+  assert.ok((await citedTask(next)).routing.excluded["openai:cite-one"].includes("provider_disabled"));
+  await assert.rejects(sql(app, "UPDATE ai.provider SET state = 'ACTIVE'"), /permission denied/);
+  await assert.rejects(sql(admin, "DELETE FROM ai.provider"), /never removed/);
+  await setProvider("openai", "ACTIVE");
+  const changes = await sql(admin, "SELECT detail ->> 'state' AS state FROM ai.change WHERE table_name = 'provider' AND detail ->> 'id' = 'openai' ORDER BY id");
+  assert.deepEqual(changes.map((c) => c.state), ["ACTIVE", "DISABLED", "ACTIVE"]);
+});
+
+await check("a tenant rule tightened after the model was chosen still stops the request", async () => {
+  const settings = { ...policy, providers: ["openai"], monthlyBudgetMicros: 100_000_000, automaticTriage: false };
+  for (const tighter of [{ maxRetentionDays: 0 }, { maxClassification: "public" }]) {
+    const receipt = await asked("How do I descale a kettle?");
+    const openai = drafting(async () => {
+      await inTenant(A, boss, (tx) => setPolicy(tx, { ...settings, ...tighter }));
+      throw new ProviderError("overloaded");
+    });
+    await runCited(openai);
+    assert.equal(openai.seen.length, 1, JSON.stringify(tighter));
+    assert.equal((await citedTask(receipt)).outcome, "model_not_allowed");
+    await inTenant(A, boss, (tx) => setPolicy(tx, settings));
+  }
 });
 
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));

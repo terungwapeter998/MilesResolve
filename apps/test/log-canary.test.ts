@@ -232,7 +232,7 @@ test("delivery: a consumer that throws the message it was reading is retried, pa
 });
 
 test("AI work: provider errors, answers and faults are logged without the message, the key or what the provider said", async () => {
-  const model = { id: "openai:m", provider: "openai", modelId: "m", state: "ACTIVE", capabilities: ["structured_output"],
+  const model = { id: "openai:m", provider: "openai", modelId: "m", state: "ACTIVE", providerState: "ACTIVE", capabilities: ["structured_output"],
     maxOutputTokens: 100, timeoutMs: 2000, inputPrice: 1, outputPrice: 1, retentionDays: 0, region: null,
     maxClassification: "sensitive", evaluationPassed: true };
   const answer = (sql: string): unknown[] =>

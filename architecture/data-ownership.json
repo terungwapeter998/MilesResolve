@@ -43,6 +43,7 @@
     "app.customer_retention": "BC-04 customer",
     "app.customer_reassignment": "BC-04 customer",
   "app.interaction_sender": "BC-03 interaction",
+  "ai.provider": "BC-07 ai-runtime",
   "ai.model": "BC-07 ai-runtime",
   "ai.prompt": "BC-07 ai-runtime",
   "ai.route": "BC-07 ai-runtime",

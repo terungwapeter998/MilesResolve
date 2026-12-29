@@ -55,6 +55,12 @@ Stop condition 13 applied to F1.
 - F4: the reservation is the byte length of everything sent, including the answer schema, plus 1,000 tokens, which bounds
   input tokens for any tokenizer. The margin for provider-added text is an assumption to confirm with real requests.
   Reservations are about three times larger, so a per-request cap may now refuse a request it allowed before.
+- F5: `ai.provider` registry. A provider receives nothing unless `ACTIVE`, which needs a passed evaluation by one of its
+  models; disabling it stops the next request, including a retry. Smaller than the brief's §7: no accounts, endpoints,
+  regions per provider or `DEGRADED` state, and validation is the evaluation only.
+- F7: `tools/architecture/test/ai-gateway.test.mjs` fails the build if anything but the adapters names a provider address,
+  or anything but the worker and operator tool builds a provider. An address assembled at run time would get past it.
+- F9: the database re-checks retention, region and data class, with provider and model state, before every request.
 - F6, in part: no request starts more than five minutes into a task. The duplicate-charge risk of retrying a timeout remains.
 
 ## Gate status at baseline

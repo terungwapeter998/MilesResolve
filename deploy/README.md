@@ -94,6 +94,7 @@ second-factor session), plus the usual `PGHOST`, `PGDATABASE` and the `mr_platfo
     node apps/ai-admin/cli.ts evaluate openai:gpt-6-luna triage 1 modules/ai-runtime/config/triage.dataset.json
     node apps/ai-admin/cli.ts set-state openai:gpt-6-luna APPROVED "passed triage evaluation"
     node apps/ai-admin/cli.ts set-state openai:gpt-6-luna ACTIVE "first production model"
+    node apps/ai-admin/cli.ts set-provider openai ACTIVE "validated by the evaluation above"
     node apps/ai-admin/cli.ts set-route triage 1 "initial routing" openai:gpt-6-luna anthropic:claude-haiku-5-5
     node apps/ai-admin/cli.ts show
 
@@ -137,3 +138,9 @@ Drafts a reply from published knowledge. Enable it like `interpret` above, with
 `modules/ai-runtime/config/cited_reply.prompt.txt` and `cited_reply.dataset.json`. Each new message is drafted only if the
 administrator ticks the box on the AI settings page; a person with `ai.use` can ask for one from a customer's record.
 Only passages from documents that are published, in force and marked for customers are sent to the provider.
+
+### Providers
+
+A provider receives nothing until it is `ACTIVE`, which needs one of its models to have passed an evaluation. To stop all
+traffic to one at once, `node apps/ai-admin/cli.ts set-provider openai DISABLED "why"`; requests already sent are not recalled.
+`ACTIVE` turns it back on.

@@ -114,6 +114,7 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
     `SELECT m.id, m.provider, m.model_id AS "modelId", m.state, m.capabilities, m.max_output_tokens AS "maxOutputTokens",
             m.timeout_ms AS "timeoutMs", m.input_micros_per_mtok::float8 AS "inputPrice", m.output_micros_per_mtok::float8 AS "outputPrice",
             m.retention_days AS "retentionDays", m.region, m.max_classification AS "maxClassification",
+            (SELECT v.state FROM ai.provider v WHERE v.id = m.provider) AS "providerState",
             coalesce((SELECT e.passed FROM ai.evaluation e WHERE e.model = m.id AND e.task = $2 AND e.prompt_version = $3
                       ORDER BY e.id DESC LIMIT 1), false) AS "evaluationPassed"
      FROM ai.model m WHERE m.id = ANY ($1) ORDER BY array_position($1, m.id)`, [route.models, t.task, route.promptVersion]));

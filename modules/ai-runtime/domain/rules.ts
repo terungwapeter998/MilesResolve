@@ -119,6 +119,7 @@ export interface ModelRecord {
   id: string; provider: ProviderName; modelId: string; state: string; capabilities: Capability[]; maxOutputTokens: number;
   timeoutMs: number; inputPrice: number | null; outputPrice: number | null; retentionDays: number | null; region: string | null;
   maxClassification: Classification; evaluationPassed: boolean; // the latest result for this task and prompt version
+  providerState: string;
 }
 export interface TenantPolicy {
   enabled: boolean; providers: ProviderName[]; maxClassification: Classification; maxRetentionDays: number | null; regions: string[];
@@ -129,6 +130,7 @@ export function ineligible(m: ModelRecord, p: TenantPolicy, needs: { classificat
   const why: string[] = [];
   if (!p.enabled) why.push("ai_disabled");
   if (m.state !== "ACTIVE") why.push("not_active");
+  if (m.providerState !== "ACTIVE") why.push("provider_disabled");
   if (!m.evaluationPassed) why.push("not_evaluated");
   if (!m.capabilities.includes("structured_output")) why.push("unsupported");
   if (m.inputPrice === null || m.outputPrice === null) why.push("unpriced");

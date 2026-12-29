@@ -35,7 +35,7 @@ test("sensitive subjects are found by rule", () => {
 
 const model: ModelRecord = { id: "openai:m", provider: "openai", modelId: "m", state: "ACTIVE", capabilities: ["structured_output"],
   maxOutputTokens: 1000, timeoutMs: 1000, inputPrice: 1, outputPrice: 1, retentionDays: 30, region: null, maxClassification: "personal",
-  evaluationPassed: true };
+  evaluationPassed: true, providerState: "ACTIVE" };
 const policy: TenantPolicy = { enabled: true, providers: ["openai"], maxClassification: "personal", maxRetentionDays: null, regions: [] };
 const needs = { classification: "personal" as const, configured: new Set(["openai" as const]) };
 
@@ -44,6 +44,7 @@ test("a model is used only when every condition holds, and unknown never counts 
   const why = (m: Partial<ModelRecord>, p: Partial<TenantPolicy> = {}, n = needs) => ineligible({ ...model, ...m }, { ...policy, ...p }, n);
   assert.deepEqual(why({ state: "DISABLED" }), ["not_active"]);
   assert.deepEqual(why({ evaluationPassed: false }), ["not_evaluated"]);
+  assert.deepEqual(why({ providerState: "DISABLED" }), ["provider_disabled"]);
   assert.deepEqual(why({}, { providers: [] }), ["provider_not_allowed"]);
   assert.deepEqual(why({ retentionDays: null }, { maxRetentionDays: 30 }), ["retention"]);
   assert.deepEqual(why({ region: null }, { regions: ["eu"] }), ["region"]);

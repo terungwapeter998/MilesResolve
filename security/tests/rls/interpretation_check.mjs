@@ -62,6 +62,7 @@ await asOperator("INSERT INTO ai.prompt (task, version, system, operator) VALUES
 await asOperator(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version, samples, metrics, passed, operator)
   VALUES ('openai:test-one', 'interpret', 1, 'test', 'test', 1, '{}', true, $1)`, [operator]);
 for (const state of ["APPROVED", "ACTIVE"]) await asOperator("UPDATE ai.model SET state = $1, operator = $2", [state, operator]);
+await asOperator("UPDATE ai.provider SET state = 'ACTIVE', reason = 'set by the test run', operator = $1 WHERE id IN (SELECT provider FROM ai.model)", [operator]);
 await asOperator(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
   VALUES ('interpret', 1, 1, '{openai:test-one}', $1, 'test routing')`, [operator]);
 

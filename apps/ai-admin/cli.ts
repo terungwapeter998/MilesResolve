@@ -46,6 +46,8 @@ const commands: Record<string, () => Promise<unknown>> = {
   },
   "set-state": () => (need(3), write((q) => q("UPDATE ai.model SET state = $2, reason = $3, operator = $4 WHERE id = $1 RETURNING id",
     [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such model"); }))),
+  "set-provider": () => (need(3), write((q) => q("UPDATE ai.provider SET state = $2, reason = $3, operator = $4 WHERE id = $1 RETURNING id",
+    [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such provider"); }))),
   "add-prompt": () => (need(3), write((q) => q("INSERT INTO ai.prompt (task, version, system, operator) VALUES ($1, $2, $3, $4)",
     [args[0], Number(args[1]), readFileSync(args[2]!, "utf8").trim(), operator]))),
   "set-route": () => (need(4), write((q) => q(
@@ -63,6 +65,9 @@ const commands: Record<string, () => Promise<unknown>> = {
       system: (await q("SELECT system FROM ai.prompt WHERE task = $1 AND version = $2", [task, Number(version)]))[0]?.system as string,
     }));
     if (!m || !system) throw new Error("no such model or prompt version");
+    // Disabled means nothing is sent to it, synthetic data included.
+    const state = await write(async (q) => (await q("SELECT state FROM ai.provider WHERE id = $1", [m.provider]))[0]?.state);
+    if (state === "DISABLED" || state === "RETIRED") throw new Error(`the ${m.provider} provider is ${state.toLowerCase()}`);
     const key = readFileSync(env(`MR_AI_${String(m.provider).toUpperCase()}_KEY_FILE`), "utf8").trim();
     const report = await evaluate(createProvider(m.provider, key), m as never, system, data,
       task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : undefined); // real, billed requests
@@ -74,6 +79,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     if (!report.passed) process.exitCode = 2;
   },
   show: async () => write(async (q) => console.log(JSON.stringify({
+    providers: await q("SELECT id, state, reason FROM ai.provider ORDER BY id"),
     models: await q("SELECT id, state, retention_days, max_classification, pricing_version FROM ai.model ORDER BY id"),
     routes: await q("SELECT DISTINCT ON (task) task, version, prompt_version, models FROM ai.route ORDER BY task, version DESC"),
     evaluations: await q("SELECT model, task, prompt_version, dataset_version, passed, at FROM ai.evaluation ORDER BY id DESC LIMIT 20"),

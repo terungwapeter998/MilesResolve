@@ -131,6 +131,31 @@ Indexes:
 
 Triggers: never_removed, never_rewritten, operator_write, record_change
 
+## ai.provider
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | text | no |  |
+| state | text | no | 'REGISTERED'::text |
+| reason | text | no |  |
+| operator | uuid | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK ((id = ANY (ARRAY['openai'::text, 'anthropic'::text, 'gemini'::text])))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((state = ANY (ARRAY['REGISTERED'::text, 'ACTIVE'::text, 'DISABLED'::text, 'RETIRED'::text])))`
+
+Indexes:
+
+- `btree (id) (provider_pkey)`
+
+Triggers: never_removed, operator_write, provider_guard, record_change
+
 ## ai.route
 
 Owner: BC-07 ai-runtime
