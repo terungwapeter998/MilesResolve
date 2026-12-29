@@ -48,3 +48,34 @@ second-factor session), plus the usual `PGHOST`, `PGDATABASE` and the `mr_platfo
 
 Check prices, retention terms and model IDs against your own contracts before registering: the example file says what
 was published on 2026-12-22 and leaves unknown values empty.
+
+### The `interpret` task
+
+A route, a passed evaluation and a tenant setting are needed for `interpret` in its own right; enabling triage does not
+enable it. After `add-model` (skip `set-state` for a model that is already `ACTIVE`):
+
+    node apps/ai-admin/cli.ts add-prompt interpret 1 modules/ai-runtime/config/interpret.prompt.txt
+    node apps/ai-admin/cli.ts evaluate openai:gpt-6-luna interpret 1 modules/ai-runtime/config/interpret.dataset.json
+    node apps/ai-admin/cli.ts set-state openai:gpt-6-luna APPROVED "passed interpret evaluation"
+    node apps/ai-admin/cli.ts set-state openai:gpt-6-luna ACTIVE "first production model"
+    node apps/ai-admin/cli.ts set-route interpret 1 "initial routing" openai:gpt-6-luna
+    node apps/ai-admin/cli.ts show
+
+`evaluate` sends real, billed requests: it needs `MR_AI_<PROVIDER>_KEY_FILE` for the model's provider, and must run in a
+git checkout (it records the commit). It exits with status 2 when the model does not pass. A model is used for a task only
+if its latest evaluation for that task and prompt version passed, so repeat it for a new prompt version and for each
+further model in the route.
+
+Then the tenant policy, set by a tenant administrator signed in with a second factor. The model must satisfy it: AI
+enabled, its provider listed, a monthly and a per-request budget that cover the request, and, if a longest retention is
+given, a model whose retention is known and within it. The console page sets these but has **no control for automatic
+interpretation**. To turn it on, send the whole policy to the console with that administrator's access token:
+
+    curl -X POST "$MR_PUBLIC_URL/api/ai/policy" -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+      -d '{"enabled":true,"automaticTriage":false,"automaticInterpretation":true,"providers":["openai"],
+           "maxClassification":"personal","maxRetentionDays":30,"monthlyBudgetMicros":10000000,"maxRequestMicros":100000}'
+
+Amounts are millionths of a US dollar. Saving the policy from the console page leaves automatic interpretation as it was.
+Without the switch, a person with `ai.use` can ask for one message at a time: `POST /api/ai/tasks` with
+`{"task":"interpret","receiptId":"<id>"}`, and read the result at `GET /api/receipts/<id>/interpretations` (`ai.read`).
+The worker must have the provider's key file, as above.

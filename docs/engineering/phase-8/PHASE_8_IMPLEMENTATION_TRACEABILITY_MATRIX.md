@@ -12,7 +12,7 @@ Status: written by the development agent for this phase; not independently revie
 | P08-W06 retry and dead letter | retry policy | `relay.ts`, `retry.ts` | events 001 | EC poison, crash | no deadline |
 | P08-W07 ordering | ADR-P8-02 | `events.claim` | events 001 | EC ordered | opt-in |
 | P08-W08 replay | retry policy | `resolve_parked` | events 001 | EC redrive, ET guards | parked only |
-| P08-W09 tenant-aware processing | ADR-P8-02 | `relay.ts` | events 001 | EC fairness, suspension | no backlog limit |
+| P08-W09 tenant-aware processing | ADR-P8-02 | `relay.ts` | events 001 | EC fairness, suspension, backlog limit | backlog limit at intake only (`MR_MAX_PENDING_PER_TENANT`, default 100,000, answers 429; re-counted every five seconds per process, so it can be overshot) |
 | P08-W10 provenance, correlation | envelope | receipt and event columns | both | EC first case | no tracing |
 | WP8.2 email path | ADR-P8-02 | `ingest.ts` (`message/rfc822`) | interaction 001 | EC email | forwarder not connected |
 | Retention, erasure, hold | retention assessment | `retention.ts`, SQL | interaction 001 | EC retention | 90 days unapproved |

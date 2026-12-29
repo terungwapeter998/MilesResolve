@@ -2,6 +2,21 @@
 
 Status: written by the development agent for this phase; not independently reviewed. Verification status: see the final assessment.
 
+## Update, 2026-12-28
+
+**The text below this section describes an earlier, uncommitted state and is kept as the record of it.** Read it with these
+corrections. This update re-runs tests and checks what exists; it does not re-assess the gates, and the disposition has not
+been changed.
+
+- The work is committed.
+- Built since the gates were judged, so these reasons for failure no longer hold: customer retention (G23: a tenant setting,
+  applied by the worker), erasure of an erased customer's message content unless it is held (G23), identity metrics and alert
+  rules (G24: `mr_identity_*`, `deploy/alerts.yml`). The console and reassignment after a reversed merge exist and have
+  database tests.
+- Results on the development machine (Windows, PostgreSQL 16, Node 24): @@RESULTS@@
+- Still open: performance has not been measured (G25); no independent review; this update did not run the containers, Linux,
+  hosted CI or the console against a real identity provider.
+
 Branch `phase-9-customer-identity` from `e4ec71e`; uncommitted. **Testing was stopped at the owner's request before the final runs, so this assessment is interim and not certification.**
 
 ## Last results, and what changed since
