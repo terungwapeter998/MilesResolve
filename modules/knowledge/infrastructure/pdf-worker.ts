@@ -1,11 +1,13 @@
 // The thread pdf.ts starts. It answers once, with the text or a short reason, and never with anything from the file.
+import { createRequire } from "node:module";
 import { parentPort, workerData } from "node:worker_threads";
 
 // The package's own types assume a browser, so only what is used here is described.
 type Item = { str?: string; height: number; transform: number[] };
 type Pdf = { numPages: number; getPage(n: number): Promise<{ getTextContent(): Promise<{ items: Item[] }> }> };
-const specifier: string = "pdfjs-dist/legacy/build/pdf.mjs";
-const { getDocument } = await import(specifier) as { getDocument(options: Record<string, unknown>): { promise: Promise<Pdf> } };
+// require() carries no types, and still names the package literally, so the architecture check can see it.
+const { getDocument } = createRequire(import.meta.url)("pdfjs-dist/legacy/build/pdf.mjs") as
+  { getDocument(options: Record<string, unknown>): { promise: Promise<Pdf> } };
 
 const { data, maxPages, maxChars } = workerData as { data: Uint8Array; maxPages: number; maxChars: number };
 
