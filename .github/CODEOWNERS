@@ -1,0 +1,13 @@
+# Code owners. GitHub enforces this only when branch protection has "Require review from Code Owners"
+# switched on. With a single administrator (SEC-F06) that setting would block every self-authored change,
+# so it stays off until a second trusted person exists. Until then this file routes review requests.
+* @terungwapeter998
+/.github/ @terungwapeter998
+/security/ @terungwapeter998
+/libs/ @terungwapeter998
+/tools/ @terungwapeter998
+/architecture/ @terungwapeter998
+/docs/security/ @terungwapeter998
+/package.json @terungwapeter998
+/package-lock.json @terungwapeter998
+/tsconfig.json @terungwapeter998

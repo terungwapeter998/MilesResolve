@@ -1,0 +1,11 @@
+{
+  "$comment": "interpretation.completed v1. Owner BC-08. Identifiers and a status only; the interpretation stays in app.interpretation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["interpretationId", "receiptId", "status"],
+  "properties": {
+    "interpretationId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "receiptId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "status": { "type": "string", "enum": ["completed", "review_required"] }
+  }
+}

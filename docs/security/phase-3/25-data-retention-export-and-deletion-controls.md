@@ -12,7 +12,7 @@
 | Last modified | 2026-12-20 |
 | Change history | 0.1 (2026-12-20): initial Phase 3 issue |
 
-No retention period is approved; **no real personal data may be collected** until one is (MRS-GOV-023).
+**Owner-set engineering defaults (46 D-4, 2026-12-20):** audit and security logs 1 year hot then 7 years archived; financial, transaction and dispute records 7 years; user and operational personal data 30-day soft-delete then purge, excluding legally required records; all tenant-configurable. Legal review of these periods is pending and none is implemented. **No real personal data may be collected** until the owner lifts that rule (SR-06).
 
 | Store | Deletion mechanism | Honest limit |
 |---|---|---|

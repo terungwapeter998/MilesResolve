@@ -4,8 +4,8 @@
 |---|---|
 | Document ID | P3-D43 |
 | Version | 0.1 |
-| Status | PROPOSED |
-| Approval status | Not approved |
+| Status | APPROVED BY OWNER |
+| Approval status | Approved by the owner on 2026-12-28. Gate results and disposition C are unchanged; independent review is still outstanding. |
 | Owner | Project Owner |
 | Authoring responsibility | AI engineering agent (Claude), for independent review and owner approval |
 | Created | 2026-12-20 |
@@ -132,6 +132,10 @@ ADR-030 (adopt signed context or accept); second trusted person before pilot; re
 | 18 Independent review | FAIL | Not performed |
 
 PASS 4, CONDITIONAL PASS 7, NOT VERIFIED 5, FAIL 2. A passing test suite did not produce a PASS.
+
+## Addendum, 2026-12-20: owner decisions (46)
+
+ADR-030 approved as baseline (44); key custody standard, NDPA 2023 baseline and default retention periods recorded. **Disposition remains C and no gate result changes:** nothing is implemented, E-1 to E-6 have not run, legal review, the second administrator, the independent reviewer and branch protection are open. Re-verification of the isolation suite and scans is in 41.
 
 ## 26. Recommendation for Phase 4
 

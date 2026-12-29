@@ -33,3 +33,17 @@ Checked by script after generation: all 43 numbered files exist; each has the co
 ## Not run
 
 Penetration test, dependency, container, infrastructure and static analysis scans, load tests, CI, tests of authentication, authorization, API, workers, AI and integrations: **no implementation exists to test.** A passing suite is not a security claim beyond what deliverable 35 states.
+
+## Re-verification, 2026-12-20 (after the Phase 3 commit)
+
+Environment: Windows 11, Python 3.12.10, PostgreSQL 16 binaries from `C:\Program Files\PostgreSQL\16\bin`; repository at `c06824c` plus uncommitted docs.
+
+| Command | Time (UTC-8) | Exit | Raw result | Compared with claim |
+|---|---|---|---|---|
+| python security/tests/rls/run_rls_tests.py | 13:03:54 to 13:05:11 | 0 | `47 cases (34 tests, 13 hazards); 0 failed` | Matches 35 and 43 |
+| python security/tools/scan_secrets.py | within the same window | 0 | `scanned 233 blobs in history; 0 finding(s)` | 0 findings matches. Blob count differs from the 183 in 35 and 41: history has grown since that scan; not otherwise investigated |
+| python security/tools/scan_secrets.py --worktree | after the above | 0 | `scanned 138 files; 0 finding(s)` | 0 findings matches; file count differs from the 96 in section 3 (repository grew) |
+
+Hazards reproduced again: application role can choose any tenant (SEC-F07), session-level SET leaks, superuser/owner bypass, definer and materialized view bypass.
+
+Not run: any Linux execution (Docker daemon not running), GitHub Actions (never run; `gh` not authenticated), any test of a real connection pooler. Both scans are pattern-based and do not prove the absence of secrets.

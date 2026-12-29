@@ -11,3 +11,9 @@ credentials*.json
 # generated
 __pycache__/
 *.log
+
+# dependencies
+node_modules/
+
+# local deployment secrets
+deploy/secrets/

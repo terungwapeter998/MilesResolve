@@ -1,0 +1,27 @@
+{
+  "name": "milesresolve",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MilesResolve repository root. Tooling only; see docs/engineering/phase-4.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "node --test \"libs/*/test/*.test.ts\" \"modules/*/test/*.test.ts\" \"apps/test/*.test.ts\"",
+    "test:arch": "node --test \"tools/architecture/test/*.test.mjs\"",
+    "check:arch": "node tools/architecture/check-deps.mjs",
+    "verify": "npm run typecheck && npm run test:unit && npm run test:arch && npm run check:arch",
+    "e2e:keycloak": "node tools/identity/keycloak/e2e.mjs",
+    "verify:py": "python tools/ci/check_workflows.py && python tools/migrations/check_migrations.py"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

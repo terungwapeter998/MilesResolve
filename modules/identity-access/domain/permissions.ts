@@ -1,0 +1,41 @@
+// Permission and role catalogue. This MUST equal the catalogue seeded by libs/identity/sql/001_identity_foundation.sql;
+// and the migrations that add to it (libs/customer/sql/001, libs/ai-runtime/sql/001); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
+export const PERMISSIONS = [
+  "membership.read",
+  "membership.invite",
+  "membership.change_status",
+  "role.assign",
+  "role.revoke",
+  "security_event.read",
+  "customer.read",
+  "customer.read_sensitive",
+  "customer.write",
+  "customer.verify",
+  "customer.merge",
+  "customer.erase",
+  "customer.administer",
+  "ai.use",
+  "ai.read",
+  "ai.review",
+  "ai.administer",
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
+  tenant_admin: PERMISSIONS,
+  membership_manager: ["membership.read", "membership.invite", "membership.change_status", "role.assign"],
+  member: ["membership.read"],
+  support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review"],
+  identity_steward: ["customer.read", "customer.read_sensitive", "customer.write", "customer.verify", "customer.merge"],
+};
+
+export function isPermission(value: unknown): value is Permission {
+  return typeof value === "string" && (PERMISSIONS as readonly string[]).includes(value);
+}
+
+// Unknown roles contribute nothing: an unrecognised name never widens access.
+export function permissionsOf(roles: readonly string[]): Set<Permission> {
+  const held = new Set<Permission>();
+  for (const role of roles) for (const p of ROLES[role] ?? []) held.add(p);
+  return held;
+}

@@ -1,0 +1,241 @@
+// The AI runtime against the REAL database: real logins, signed tokens, forced row security, triggers. Providers are stand-ins.
+// Run by run_ai_tests.py. usage: node ai_check.mjs <port>
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import pg from "pg";
+import { mintTenantToken } from "../../../libs/tenant-context/src/token.ts";
+import { withTenant } from "../../../libs/tenant-context/src/with-tenant.ts";
+import { relayOnce } from "../../../libs/events/src/relay.ts";
+import { ingest, signWebhook, textFor } from "../../../modules/interaction/api/index.ts";
+import { createBreaker, decide, enqueue, overview, pendingProposals, ProviderError, runNext, setPolicy } from "../../../modules/ai-runtime/api/index.ts";
+import { consumers } from "../../../apps/worker/consumers.ts";
+
+const port = Number(process.argv[2]);
+const KEY = Buffer.from(process.env.MR_TEST_KEY, "hex");
+const A = "aaaaaaaa-0000-0000-0000-000000000000", B = "bbbbbbbb-0000-0000-0000-000000000000";
+const pool = (user) => new pg.Pool({ host: "127.0.0.1", port, database: "mr", user, max: 8 });
+const [admin, app, ingressPool, relayPool, contentPool, platform, maintenance] =
+  ["postgres", "mr_app", "mr_ingress", "mr_relay", "mr_content", "mr_platform", "mr_maintenance"].map(pool);
+const sql = async (p, text, v) => (await p.query(text, v)).rows;
+const token = (tenantId, principalId, mfa = true) =>
+  mintTenantToken({ tenantId, kid: "k1", key: KEY, now: Math.floor(Date.now() / 1000), ...(principalId ? { principalId, mfa } : {}) });
+const inTenant = (tenant, who, work, mfa) => withTenant(app, token(tenant, who, mfa), work);
+const denied = /authorization denied|step-up required|permission denied|row-level security/;
+
+async function person(tenant, role) {
+  const id = (await sql(admin, "INSERT INTO identity.principal (kind) VALUES ('human') RETURNING id"))[0].id;
+  const m = (await sql(admin, "INSERT INTO app.membership (tenant_id, principal_id, status) VALUES ($1, $2, 'active') RETURNING id",
+    [tenant, id]))[0].id;
+  await sql(admin, "INSERT INTO app.role_assignment (tenant_id, membership_id, role, granted_by) VALUES ($1, $2, $3, $2)", [tenant, m, role]);
+  return id;
+}
+const [boss, agent] = [await person(A, "tenant_admin"), await person(A, "support_agent")];
+const bossB = await person(B, "tenant_admin");
+
+let failed = 0;
+async function check(name, fn) {
+  try { await fn(); console.log(`PASS ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack?.split("\n").slice(0, 4).join(" | ")}`); }
+}
+
+// ---- the platform operator ---------------------------------------------------------------------------------------------------
+const operator = (await sql(admin, "INSERT INTO identity.principal (kind) VALUES ('human') RETURNING id"))[0].id;
+await sql(admin, "INSERT INTO identity.platform_role (principal_id, role) VALUES ($1, 'operator')", [operator]);
+const secret = "s".repeat(43);
+const session = (await sql(admin, `INSERT INTO identity.session (principal_id, assurance, current_hash, idle_seconds, absolute_expires_at)
+  VALUES ($1, 'mfa', $2, 1800, now() + interval '1 hour') RETURNING id`, [operator, createHash("sha256").update(secret).digest("hex")]))[0].id;
+async function asOperator(text, v, signedIn = true) {
+  const c = await platform.connect();
+  try {
+    await c.query("BEGIN");
+    if (signedIn) await c.query("SELECT set_config('platform.session_id', $1, true), set_config('platform.session_secret', $2, true)", [session, secret]);
+    const r = await c.query(text, v);
+    await c.query("COMMIT");
+    return r.rows;
+  } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+}
+const addModel = (provider, modelId, signedIn) => asOperator(`INSERT INTO ai.model (id, provider, model_id, capabilities, max_output_tokens,
+  timeout_ms, input_micros_per_mtok, output_micros_per_mtok, pricing_version, retention_days, operator, reason)
+  VALUES ($1, $2, $3, '{text,structured_output}', 4000, 2000, 1000000, 2000000, 'test', 30, $4, 'registered by the test')`,
+  [`${provider}:${modelId}`, provider, modelId, operator], signedIn);
+const evaluation = (model, passed) => asOperator(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version,
+  samples, metrics, passed, operator) VALUES ($1, 'triage', 1, 'test', 'test', 1, '{}', $2, $3)`, [model, passed, operator]);
+const setState = (model, state) => asOperator("UPDATE ai.model SET state = $2, operator = $3 WHERE id = $1", [model, state, operator]);
+
+await check("the registry: only a signed-in operator writes, and approval needs a passed evaluation", async () => {
+  await assert.rejects(addModel("openai", "test-one", false), /operator/);
+  await assert.rejects(sql(app, "INSERT INTO ai.model (id) VALUES ('x')"), /permission denied/);
+  await addModel("openai", "test-one");
+  await addModel("anthropic", "test-two");
+  await assert.rejects(setState("openai:test-one", "APPROVED"), /passed evaluation/);
+  await asOperator("INSERT INTO ai.prompt (task, version, system, operator) VALUES ('triage', 1, 'Sort the customer message into fields.', $1)", [operator]);
+  for (const m of ["openai:test-one", "anthropic:test-two"]) {
+    await evaluation(m, true);
+    await assert.rejects(setState(m, "ACTIVE"), /only an approved model/);
+    await setState(m, "APPROVED");
+    await setState(m, "ACTIVE");
+  }
+  await asOperator(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
+    VALUES ('triage', 1, 1, '{openai:test-one,anthropic:test-two}', $1, 'test routing')`, [operator]);
+  await assert.rejects(asOperator("UPDATE ai.route SET models = '{x}'"), /permission denied|never removed/);
+  await assert.rejects(sql(admin, "DELETE FROM ai.change"), /never removed/);
+});
+
+// ---- intake ------------------------------------------------------------------------------------------------------------------
+const connection = (await sql(admin, `INSERT INTO app.inbound_connection (tenant_id, channel, label, secret_ref, max_per_minute, retention_days)
+  VALUES ($1, 'webhook', 'ai', 'conn-ai', 600, 30) RETURNING id`, [A]))[0].id;
+const whsec = "w".repeat(48);
+async function receive(text) {
+  const body = Buffer.from(JSON.stringify({ text, sender: { email: "ada@example.test" } }));
+  const headers = signWebhook({ secret: whsec, messageId: `m-${randomUUID()}`, timestamp: Math.floor(Date.now() / 1000), body });
+  const r = await ingest({ ingressPool, mintToken: token, secrets: async () => [whsec] },
+    { connectionId: connection, headers, body, contentType: "application/json" });
+  assert.equal(r.kind, "accepted");
+  return r.receiptId;
+}
+const deliver = () => relayOnce({ relayPool, appPool: app, mintToken: (t) => token(t), consumers, log() {} });
+const answer = JSON.stringify({ intent: "refund_request", urgency: "high", sentiment: "negative", needsHuman: false, summary: "Wants money back." });
+function provider(name, behave) {
+  const seen = [];
+  return { seen, name, capabilities: new Set(["structured_output"]), async generate(r) {
+    seen.push(r);
+    const out = behave ? await behave(r) : answer;
+    return { finish: "complete", text: out, toolCalls: [], usage: { inputTokens: 100, outputTokens: 20 }, model: r.model, requestId: "req-1" };
+  } };
+}
+const run = (tenant, providers, breaker = createBreaker()) => runNext({
+  inTenant: (work) => withTenant(app, token(tenant), work),
+  content: (id) => withTenant(contentPool, token(tenant), (tx) => textFor(tx, id)),
+  providers: new Map(providers.map((p) => [p.name, p])), breaker, log() {}, sleep: async () => {},
+});
+const policy = { enabled: true, providers: ["openai", "anthropic"], maxClassification: "personal", maxRetentionDays: 30,
+  monthlyBudgetMicros: 1_000_000, maxRequestMicros: 100_000, automaticTriage: true };
+const task = async (receipt) => (await sql(admin, "SELECT * FROM app.ai_task WHERE receipt_id = $1", [receipt]))[0];
+const attempts = (id) => sql(admin, "SELECT model, outcome, estimated, cost_micros FROM app.ai_attempt WHERE task_id = $1 ORDER BY started_at", [id]);
+
+await check("off until a tenant administrator turns it on; nobody else can", async () => {
+  const receipt = await receive("Where is my order?");
+  await deliver();
+  assert.equal(await task(receipt), undefined);
+  await assert.rejects(inTenant(A, agent, (tx) => setPolicy(tx, policy)), denied);
+  await assert.rejects(inTenant(A, undefined, (tx) => setPolicy(tx, policy)), denied);
+  await assert.rejects(inTenant(A, boss, (tx) => setPolicy(tx, policy), false), denied);
+  await inTenant(A, boss, (tx) => setPolicy(tx, policy));
+});
+
+await check("a new message is queued, sent without addresses, and becomes a proposal that waits for a person", async () => {
+  const receipt = await receive("I want a refund. Write to ada@example.test");
+  await deliver();
+  const openai = provider("openai");
+  assert.equal(await run(A, [openai]), true);
+  assert.ok(!openai.seen[0].input.includes("ada@example.test") && openai.seen[0].input.includes("[email removed]"));
+  const t = await task(receipt);
+  assert.deepEqual([t.status, t.outcome], ["succeeded", "proposed"]);
+  const [p] = await sql(admin, "SELECT * FROM app.ai_proposal WHERE task_id = $1", [t.id]);
+  assert.deepEqual([p.state, p.risk, p.risk_reasons], ["pending", "high", ["money"]]);
+  assert.equal(Number((await attempts(t.id))[0].cost_micros), 140);
+  await assert.rejects(inTenant(A, agent, (tx) => decide(tx, p.id, true, "looks right to me")), denied); // high risk
+  await inTenant(A, boss, (tx) => decide(tx, p.id, true, "checked the order"));
+  await assert.rejects(inTenant(A, boss, (tx) => decide(tx, p.id, false, "changed my mind")), /no such pending/);
+  await assert.rejects(inTenant(A, boss, (tx) => tx.query("UPDATE app.ai_proposal SET payload = '{}' WHERE id = $1", [p.id])), /not rewritten|decided once/);
+});
+
+await check("a person cannot write what a model said, or run work", async () => {
+  const receipt = await receive("Hello there");
+  const id = await inTenant(A, agent, (tx) => enqueue(tx, "triage", receipt, randomUUID()));
+  assert.ok(id);
+  await assert.rejects(inTenant(A, boss, (tx) => tx.query(`INSERT INTO app.ai_proposal (tenant_id, task_id, receipt_id, kind, payload, risk)
+    VALUES (app.current_tenant(), $1, $2, 'triage', '{}', 'normal')`, [id, receipt])), denied);
+  await assert.rejects(inTenant(A, boss, (tx) => tx.query("UPDATE app.ai_task SET status = 'succeeded' WHERE id = $1", [id])), denied);
+  await assert.rejects(inTenant(A, boss, (tx) => tx.query(`INSERT INTO app.ai_attempt (tenant_id, task_id, model, reserved_micros)
+    VALUES (app.current_tenant(), $1, 'openai:test-one', 1)`, [id])), denied);
+  await run(A, [provider("openai")]);
+});
+
+await check("another tenant sees and runs nothing", async () => {
+  await inTenant(B, bossB, (tx) => setPolicy(tx, policy));
+  const view = await inTenant(B, bossB, overview);
+  assert.deepEqual([view.usage, view.tasks], [[], []]);
+  assert.deepEqual(await inTenant(B, bossB, pendingProposals), []);
+  assert.equal(await run(B, [provider("openai")]), false);
+  const [a] = await sql(admin, "SELECT receipt_id FROM app.ai_task WHERE tenant_id = $1 LIMIT 1", [A]);
+  assert.equal(await withTenant(contentPool, token(B), (tx) => textFor(tx, a.receipt_id)), null);
+  await assert.rejects(inTenant(A, boss, (tx) => tx.query("SELECT body FROM app.inbound_receipt")), /permission denied/);
+  await assert.rejects(sql(contentPool, "SELECT * FROM app.ai_task"), /permission denied/);
+});
+
+await check("an overloaded provider is retried once, then the next approved one answers", async () => {
+  const receipt = await receive("My parcel is late");
+  await deliver();
+  const openai = provider("openai", () => { throw new ProviderError("overloaded"); }), anthropic = provider("anthropic");
+  await run(A, [openai, anthropic]);
+  const t = await task(receipt);
+  assert.equal(t.outcome, "proposed");
+  assert.deepEqual((await attempts(t.id)).map((a) => [a.model, a.outcome]),
+    [["openai:test-one", "overloaded"], ["openai:test-one", "overloaded"], ["anthropic:test-two", "ok"]]);
+});
+
+await check("a bad key or an unacceptable answer is not passed on to another provider", async () => {
+  for (const [behave, outcome] of [[() => { throw new ProviderError("authentication"); }, "authentication"],
+    [() => '{"intent":"approve_refund"}', "invalid_schema"]]) {
+    const receipt = await receive(`case ${outcome}`);
+    await deliver();
+    const anthropic = provider("anthropic");
+    await run(A, [provider("openai", behave), anthropic]);
+    assert.deepEqual([(await task(receipt)).outcome, anthropic.seen.length], [outcome, 0]);
+  }
+});
+
+await check("a tenant's provider restriction holds even when it is the only one that could answer", async () => {
+  await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, providers: ["openai"] }));
+  const receipt = await receive("Another question");
+  await deliver();
+  const anthropic = provider("anthropic");
+  await run(A, [provider("openai", () => { throw new ProviderError("unavailable"); }), anthropic]);
+  assert.deepEqual([(await task(receipt)).outcome, anthropic.seen.length], ["unavailable", 0]);
+  assert.ok((await attempts((await task(receipt)).id)).every((a) => a.estimated)); // the worst case is kept against the budget
+  await inTenant(A, boss, (tx) => setPolicy(tx, policy));
+});
+
+await check("the budget stops requests, and a degraded evaluation stops a model", async () => {
+  await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, monthlyBudgetMicros: 100 }));
+  let receipt = await receive("Budget case");
+  await deliver();
+  const openai = provider("openai");
+  await run(A, [openai]);
+  assert.deepEqual([(await task(receipt)).outcome, openai.seen.length], ["budget_exceeded", 0]);
+  await inTenant(A, boss, (tx) => setPolicy(tx, policy));
+  await evaluation("openai:test-one", false);
+  receipt = await receive("Regression case");
+  await deliver();
+  const anthropic = provider("anthropic");
+  await run(A, [openai, anthropic]);
+  assert.deepEqual([openai.seen.length, anthropic.seen.length], [0, 1]);
+  assert.deepEqual((await task(receipt)).routing.excluded["openai:test-one"], ["not_evaluated"]);
+});
+
+await check("erasing a message empties what a model wrote about it", async () => {
+  const [p] = await sql(admin, "SELECT receipt_id FROM app.ai_proposal WHERE tenant_id = $1 AND payload IS NOT NULL LIMIT 1", [A]);
+  await sql(admin, "UPDATE app.inbound_connection SET retention_days = 1 WHERE id = $1", [connection]);
+  await sql(admin, "ALTER TABLE app.inbound_receipt DISABLE TRIGGER USER");
+  await sql(admin, "UPDATE app.inbound_receipt SET received_at = now() - interval '3 days' WHERE id = $1", [p.receipt_id]);
+  await sql(admin, "ALTER TABLE app.inbound_receipt ENABLE TRIGGER USER");
+  for (const role of [maintenance, platform]) await assert.rejects(sql(role, "SELECT payload FROM app.ai_proposal"), /permission denied/);
+  await sql(maintenance, "SELECT app.purge_expired_content(100)");
+  assert.equal((await sql(admin, "SELECT payload FROM app.ai_proposal WHERE receipt_id = $1", [p.receipt_id]))[0].payload, null);
+});
+
+await check("the record holds no message text, cannot be forged or changed, and shows tampering", async () => {
+  const events = await sql(admin, "SELECT * FROM app.ai_event WHERE tenant_id = $1", [A]);
+  assert.ok(events.length > 20 && !JSON.stringify(events).match(/ada@example|parcel|money back/));
+  assert.equal((await inTenant(A, boss, overview)).ledger.intact, true);
+  await assert.rejects(inTenant(A, boss, (tx) => tx.query(`INSERT INTO app.ai_event (tenant_id, type, detail, prev_hash, hash)
+    VALUES (app.current_tenant(), 'forged', '{}', '', '')`)), /only by the database itself/);
+  await assert.rejects(sql(admin, "DELETE FROM app.ai_event WHERE tenant_id = $1", [A]), /never removed/);
+  await sql(admin, "ALTER TABLE app.ai_event DISABLE TRIGGER never_rewritten");
+  await sql(admin, `UPDATE app.ai_event SET detail = '{"x":1}' WHERE seq = $1`, [events[3].seq]);
+  await sql(admin, "ALTER TABLE app.ai_event ENABLE TRIGGER never_rewritten");
+  assert.equal((await inTenant(A, boss, overview)).ledger.intact, false);
+});
+
+await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));
+process.exit(failed ? 1 : 0);

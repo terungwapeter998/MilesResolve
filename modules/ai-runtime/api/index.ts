@@ -1,0 +1,9 @@
+// The only file other modules and hosts may import. MRS-AI-002: models are reached through this module and nowhere else.
+export type { Provider, ProviderName, ModelRequest, ModelResponse } from "../domain/contract.ts";
+export { ProviderError } from "../domain/contract.ts";
+export { createProvider } from "../adapters/providers.ts";
+export { createBreaker, validate, redact, riskReasons, classify, frame, ineligible, authorizeTool, costMicros, backoffMs, TASKS,
+  type TaskName, type ModelRecord, type TenantPolicy } from "../domain/rules.ts";
+export { enqueue, requestAgain, runNext, type Deps, type Sink, type SinkInput } from "../application/run.ts";
+export { overview, setPolicy, pendingProposals, decide, type PolicyInput } from "../application/govern.ts";
+export { evaluate, type Dataset, type Report } from "../application/evaluate.ts";

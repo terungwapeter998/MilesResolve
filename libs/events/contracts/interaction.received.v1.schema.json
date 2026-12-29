@@ -1,0 +1,12 @@
+{
+  "$comment": "interaction.received v1. Owner BC-03. References only: the content stays in app.inbound_receipt.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["receiptId", "connectionId", "channel", "bodySha256"],
+  "properties": {
+    "receiptId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "connectionId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "channel": { "type": "string", "enum": ["webhook", "email"] },
+    "bodySha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

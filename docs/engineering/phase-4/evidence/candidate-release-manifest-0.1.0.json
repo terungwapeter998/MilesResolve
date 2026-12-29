@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "id": "mr-tenant-context-0.1.0",
+    "version": "0.1.0",
+    "classification": "standard",
+    "target": "staging",
+    "createdAt": "2026-12-20T21:52:00Z"
+  },
+  "source": {
+    "repository": "https://github.com/terungwapeter998/milesresolve",
+    "commit": "0aaffd2d50ad5a05c7ed2e01f3c21f456dcd3e50",
+    "tag": "v0.1.0"
+  },
+  "artifacts": [
+    {
+      "name": "milesresolve-tenant-context-0.1.0.tgz",
+      "sha256": "b548c62736024cf7c2069cd3cc94f950ad83120a89f9733c2abe2addee52ecf6",
+      "bytes": 4182
+    }
+  ],
+  "sbom": {
+    "format": "CycloneDX",
+    "file": "sbom-tenant-context-0.1.0.cdx.json",
+    "sha256": "8e42249bb488c46dd3c734ac96d0d96c701b9bb03e2da4fb856e9a055abee37d"
+  },
+  "provenance": {
+    "status": "none",
+    "reference": ""
+  },
+  "signatures": {
+    "status": "none",
+    "reference": ""
+  },
+  "evidence": {
+    "ciRun": "",
+    "testsPassed": true
+  },
+  "approvals": [],
+  "migrations": [
+    "001_signed_tenant_context"
+  ]
+}

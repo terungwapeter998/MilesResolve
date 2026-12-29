@@ -1,0 +1,13 @@
+{
+  "modulesRoot": "modules",
+  "modules": {
+    "identity-access": { "allow": [] },
+    "interaction": { "allow": [] },
+    "customer": { "allow": [] },
+    "ai-runtime": { "allow": [] },
+    "interpretation": { "allow": [] }
+  },
+  "shared": ["libs"],
+  "forbidTransitive": [],
+  "domainForbidden": ["node:fs", "node:net", "node:http", "node:https", "node:child_process", "pg", "@nestjs/*"]
+}

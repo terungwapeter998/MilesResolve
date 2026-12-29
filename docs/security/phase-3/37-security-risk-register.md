@@ -16,12 +16,12 @@ Likelihood and impact 1 to 4; severity from the product using the method in deli
 
 | ID | System | Scenario | Likelihood | Impact | Severity | Controls | Treatment | Residual | Owner | Approver | Review |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| SR-01 | Database | Injected SQL chooses tenant (F07) | 2 | 4 | High | Parameterization | Mitigate (ADR-030) or accept | Open | Project Owner | Project Owner | Before real data |
+| SR-01 | Database | Injected SQL chooses tenant (F07) | 2 | 4 | High | Parameterization | Mitigate (ADR-030 approved 2026-12-20; implementation and E-1 to E-6 pending) | Open | Project Owner | Project Owner | Before real data |
 | SR-02 | Database | Bypass object added (F08-F10) | 3 | 4 | Critical | SF-01 to SF-04 | Mitigate | Low once running on product | Project Owner | Project Owner | Phase 7 |
 | SR-03 | Operations | Single administrator (F06) | 2 | 4 | High | Owner acceptance | Accept until pilot | High | Project Owner | Project Owner | Before pilot (accepted 2026-12-20) |
 | SR-04 | Repository | Unprotected or unsigned main (F01, F02) | 2 | 3 | High | None verified | Mitigate | Open | Project Owner | Project Owner | Now |
 | SR-05 | Repository | Secret committed (F03) | 2 | 3 | High | Scanner, ignore, CI (unrun) | Mitigate | Medium | Project Owner | Project Owner | After first CI run |
-| SR-06 | Privacy | Real personal data before jurisdictions known (F12) | 2 | 4 | High | Rule: no real data | Avoid | Low while rule holds | Project Owner | Project Owner | Before pilot |
+| SR-06 | Privacy | Real personal data before jurisdictions known (F12) | 2 | 4 | High | Rule: no real data (still in force; baseline NDPA 2023 and retention defaults set in 46, legal review pending) | Avoid | Low while rule holds | Project Owner | Project Owner | Before pilot |
 | SR-07 | AI | Injection biases an approver | 3 | 3 | High | Source facts shown | Mitigate | Medium | Project Owner | Project Owner | Phase 12 |
 | SR-08 | Execution | Duplicate or lost money movement | 2 | 4 | High | dispatching state, one open intent | Mitigate | Medium | Project Owner | Project Owner | Provider spike |
 | SR-09 | Platform | Capacity claim without test | 2 | 2 | Low | No claim made | Avoid | Low | Project Owner | Project Owner | Phase 3 exit |

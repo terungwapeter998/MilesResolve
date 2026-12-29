@@ -1,0 +1,92 @@
+[
+  {
+    "provider": "openai",
+    "modelId": "gpt-6-luna",
+    "capabilities": [
+      "text",
+      "structured_output",
+      "tools"
+    ],
+    "maxOutputTokens": 8000,
+    "timeoutMs": 30000,
+    "inputMicrosPerMtok": 100000,
+    "outputMicrosPerMtok": 500000,
+    "pricingVersion": "list-2026-12-22",
+    "retentionDays": 30,
+    "region": null,
+    "maxClassification": "personal",
+    "reason": "registered from published documentation"
+  },
+  {
+    "provider": "openai",
+    "modelId": "gpt-6.2-sol",
+    "capabilities": [
+      "text",
+      "structured_output",
+      "tools"
+    ],
+    "maxOutputTokens": 8000,
+    "timeoutMs": 30000,
+    "inputMicrosPerMtok": 2000000,
+    "outputMicrosPerMtok": 10000000,
+    "pricingVersion": "list-2026-12-22",
+    "retentionDays": 30,
+    "region": null,
+    "maxClassification": "personal",
+    "reason": "registered from published documentation"
+  },
+  {
+    "provider": "anthropic",
+    "modelId": "claude-haiku-5-5",
+    "capabilities": [
+      "text",
+      "structured_output",
+      "tools"
+    ],
+    "maxOutputTokens": 8000,
+    "timeoutMs": 30000,
+    "inputMicrosPerMtok": 100000,
+    "outputMicrosPerMtok": 500000,
+    "pricingVersion": "list-2026-12-22",
+    "retentionDays": null,
+    "region": null,
+    "maxClassification": "personal",
+    "reason": "registered from published documentation"
+  },
+  {
+    "provider": "anthropic",
+    "modelId": "claude-sonnet-5-6",
+    "capabilities": [
+      "text",
+      "structured_output",
+      "tools"
+    ],
+    "maxOutputTokens": 8000,
+    "timeoutMs": 30000,
+    "inputMicrosPerMtok": 2000000,
+    "outputMicrosPerMtok": 10000000,
+    "pricingVersion": "list-2026-12-22",
+    "retentionDays": null,
+    "region": null,
+    "maxClassification": "personal",
+    "reason": "registered from published documentation"
+  },
+  {
+    "provider": "gemini",
+    "modelId": "gemini-3.8-flash",
+    "capabilities": [
+      "text",
+      "structured_output",
+      "tools"
+    ],
+    "maxOutputTokens": 8000,
+    "timeoutMs": 30000,
+    "inputMicrosPerMtok": null,
+    "outputMicrosPerMtok": null,
+    "pricingVersion": null,
+    "retentionDays": null,
+    "region": null,
+    "maxClassification": "personal",
+    "reason": "registered from published documentation"
+  }
+]

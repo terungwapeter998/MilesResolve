@@ -1,0 +1,92 @@
+// Platform operator commands for the model registry. Every write is made as a named operator with a live second-factor session,
+// which the database checks; there is no other way to change what models are used.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createProvider, evaluate, type Dataset } from "../../modules/ai-runtime/api/index.ts";
+import { score } from "../../modules/interpretation/api/index.ts";
+import type { Answer } from "../../libs/interpretation/src/contract.ts";
+import { env, pool } from "../shared/runtime.ts";
+
+const [command, ...args] = process.argv.slice(2);
+const operator = env("MR_OPERATOR_ID");
+const db = pool("mr_platform");
+
+async function write<T>(work: (q: (text: string, v?: unknown[]) => Promise<Record<string, any>[]>) => Promise<T>): Promise<T> {
+  const client = await db.connect();
+  const q = async (text: string, v?: unknown[]) => (await client.query(text, v)).rows;
+  try {
+    await client.query("BEGIN");
+    await q("SELECT set_config('platform.session_id', $1, true), set_config('platform.session_secret', $2, true)",
+      [env("MR_OPERATOR_SESSION_ID"), readFileSync(env("MR_OPERATOR_SESSION_SECRET_FILE"), "utf8").trim()]);
+    const out = await work(q);
+    await client.query("COMMIT");
+    return out;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+const need = (n: number) => { if (args.length < n) throw new Error(`${command} needs ${n} arguments (see deploy/README.md)`); };
+
+const commands: Record<string, () => Promise<unknown>> = {
+  "add-model": async () => {
+    need(1);
+    const models = JSON.parse(readFileSync(args[0]!, "utf8")) as Record<string, any>[];
+    await write(async (q) => {
+      for (const m of models) {
+        await q(`INSERT INTO ai.model (id, provider, model_id, capabilities, max_output_tokens, timeout_ms, input_micros_per_mtok,
+            output_micros_per_mtok, pricing_version, retention_days, region, max_classification, operator, reason)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT (id) DO NOTHING`,
+        [`${m.provider}:${m.modelId}`, m.provider, m.modelId, m.capabilities, m.maxOutputTokens, m.timeoutMs, m.inputMicrosPerMtok,
+          m.outputMicrosPerMtok, m.pricingVersion, m.retentionDays, m.region, m.maxClassification, operator, m.reason]);
+      }
+    });
+  },
+  "set-state": () => (need(3), write((q) => q("UPDATE ai.model SET state = $2, reason = $3, operator = $4 WHERE id = $1 RETURNING id",
+    [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such model"); }))),
+  "add-prompt": () => (need(3), write((q) => q("INSERT INTO ai.prompt (task, version, system, operator) VALUES ($1, $2, $3, $4)",
+    [args[0], Number(args[1]), readFileSync(args[2]!, "utf8").trim(), operator]))),
+  "set-route": () => (need(4), write((q) => q(
+    `INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
+     VALUES ($1, (SELECT coalesce(max(version), 0) + 1 FROM ai.route WHERE task = $1), $2, $3, $4, $5)`,
+    [args[0], Number(args[1]), args.slice(3), operator, args[2]]))),
+  evaluate: async () => {
+    need(4);
+    const [modelId, task, version, file] = args as [string, string, string, string];
+    const data = JSON.parse(readFileSync(file, "utf8")) as Dataset;
+    if (data.task !== task) throw new Error("the dataset is for another task");
+    const { m, system } = await write(async (q) => ({
+      m: (await q(`SELECT provider, model_id AS "modelId", max_output_tokens AS "maxOutputTokens", timeout_ms AS "timeoutMs",
+        input_micros_per_mtok::float8 AS "inputPrice", output_micros_per_mtok::float8 AS "outputPrice" FROM ai.model WHERE id = $1`, [modelId]))[0],
+      system: (await q("SELECT system FROM ai.prompt WHERE task = $1 AND version = $2", [task, Number(version)]))[0]?.system as string,
+    }));
+    if (!m || !system) throw new Error("no such model or prompt version");
+    const key = readFileSync(env(`MR_AI_${String(m.provider).toUpperCase()}_KEY_FILE`), "utf8").trim();
+    const report = await evaluate(createProvider(m.provider, key), m as never, system, data,
+      task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : undefined); // real, billed requests
+    const code = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
+    await write((q) => q(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version, samples, metrics, passed, operator)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [modelId, task, Number(version), data.version, process.env.MR_CODE_VERSION ?? code,
+      report.samples, JSON.stringify({ ...report.metrics, failures: report.failures.slice(0, 50) }), report.passed, operator]));
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.passed) process.exitCode = 2;
+  },
+  show: async () => write(async (q) => console.log(JSON.stringify({
+    models: await q("SELECT id, state, retention_days, max_classification, pricing_version FROM ai.model ORDER BY id"),
+    routes: await q("SELECT DISTINCT ON (task) task, version, prompt_version, models FROM ai.route ORDER BY task, version DESC"),
+    evaluations: await q("SELECT model, task, prompt_version, dataset_version, passed, at FROM ai.evaluation ORDER BY id DESC LIMIT 20"),
+  }, null, 2))),
+};
+
+try {
+  const run = command && Object.hasOwn(commands, command) ? commands[command] : undefined;
+  if (!run) throw new Error(`commands: ${Object.keys(commands).join(", ")}`);
+  await run();
+} catch (error) {
+  console.error((error as Error).message);
+  process.exitCode = 1;
+} finally {
+  await db.end();
+}

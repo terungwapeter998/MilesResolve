@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer records - MilesResolve</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Customer records</h1>
+  <form id="workspace">
+    <label for="tenant">Workspace ID</label>
+    <input id="tenant" autocomplete="off" spellcheck="false" size="42" required>
+    <button>Open</button>
+  </form>
+  <a href="/auth/login">Sign in</a>
+  <button type="button" id="signout">Sign out</button>
+</header>
+<div id="notice" role="status" aria-live="polite"></div>
+<div id="shell">
+  <nav aria-label="Records">
+    <form id="search" role="search">
+      <label for="q">Find by email, phone or ID</label>
+      <input id="q" autocomplete="off" spellcheck="false">
+      <button>Find</button>
+    </form>
+    <div class="switch">
+      <button type="button" id="show-records">Records</button>
+      <button type="button" id="show-duplicates">Possible duplicates</button>
+      <button type="button" id="show-retention">Retention</button>
+      <button type="button" id="show-ai">AI</button>
+    </div>
+    <ul id="list"></ul>
+  </nav>
+  <main id="view" tabindex="-1">
+    <p class="empty">Sign in, open your workspace, then choose a record.</p>
+  </main>
+</div>
+<dialog id="confirm">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <label for="confirm-reason">Reason (kept on record, at least 20 characters)</label>
+    <textarea id="confirm-reason" minlength="20" maxlength="1000" rows="3" required></textarea>
+    <div class="actions">
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="ok" id="confirm-ok" class="primary"></button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

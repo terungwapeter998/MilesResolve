@@ -1,0 +1,4 @@
+# One line-ending policy for every machine; keeps hashes, scans and reproducibility stable.
+* text=auto eol=lf
+*.png binary
+*.pdf binary

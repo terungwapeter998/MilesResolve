@@ -12,7 +12,7 @@
 | Last modified | 2026-12-20 |
 | Change history | 0.1 (2026-12-20): initial Phase 3 issue |
 
-**No compliance is claimed.** Jurisdictions are unknown (OD-09). Design targets the Nigeria Data Protection Act 2023 and GDPR as a working assumption recorded in Phase 1, not as a legal finding.
+**No compliance is claimed.** Owner baseline (46 D-3, 2026-12-20): Nigeria, NDPA 2023, is the primary initial jurisdiction; GDPR and others are later targets. The tenant record must carry `jurisdiction` and `data_region`. This is an engineering baseline, not a legal finding; applicability and transfer rules still need qualified legal review (OD-09 partly resolved).
 
 ## Privacy impact assessment
 

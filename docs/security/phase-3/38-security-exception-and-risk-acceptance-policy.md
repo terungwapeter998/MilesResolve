@@ -29,3 +29,7 @@ Risk ID; threat; likelihood; impact; severity; controls; treatment; residual; ow
 ## In force
 
 SR-03 accepted until the pilot begins, then it expires.
+
+**W-1 (2026-12-20), owner-approved waiver of the Phase 2 pre-implementation prerequisites for M-TC1 only** (47). Justification: ADR-030 is the first control every tenant table depends on, and delaying it leaves SR-01 open. Technical: the library has no business logic and no server. Compensating controls: test-first development; tests run against a real PostgreSQL cluster; the secret scan and existing isolation suite must stay green; independent review still required (Gate 18). Risk owner and approver: Project Owner. Expiry: when M-TC1 exit evidence is filed or other product code is proposed (calendar date to be set by the owner, maximum 90 days). Reassessment: at exit.
+
+**W-1 CLOSED 2026-12-20 on the owner's instruction ("all the 4. yes", item 3).** M-TC1 exit evidence is filed (Phase 3 docs 40 and 41; Phase 4 doc 43). No other product code may rely on W-1. Phase 4 additions (`tools/`, `architecture/`, workflow) are engineering tooling, not product code. Pre-implementation prerequisites other than ADR-002 remain unmet for any further product code.
