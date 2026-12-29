@@ -1,6 +1,6 @@
 // Takes one queued task to a proposal or a recorded failure. No database transaction is held while a provider is called.
 import { ProviderError, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
-import { backoffMs, classify, costMicros, estimateTokens, frame, ineligible, MAX_TRIES, redact, retryable, riskReasons, TASKS,
+import { backoffMs, classify, costMicros, estimateTokens, frame, ineligible, MAX_TRIES, passing, redact, retryable, riskReasons, TASKS,
   validate, type Breaker, type ModelRecord, type TaskName, type TenantPolicy } from "../domain/rules.ts";
 import type { Span } from "../../../libs/foundation/src/sensitive-text.ts";
 
@@ -32,6 +32,17 @@ export async function enqueue(tx: Tx, task: TaskName, receiptId: string, correla
   return rows<{ id: string }>(await tx.query(
     `INSERT INTO app.ai_task (tenant_id, task, receipt_id, correlation_id, generation) VALUES (app.current_tenant(), $1, $2, $3, $4)
      ON CONFLICT (tenant_id, task, receipt_id, generation) DO NOTHING RETURNING id`, [task, receiptId, correlationId, generation]))[0]?.id ?? null;
+}
+
+/** Asks for a task once per message. One that failed for a passing reason may be asked for again; null otherwise. */
+export async function request(tx: Tx, task: TaskName, receiptId: string, correlationId: string): Promise<string | null> {
+  const first = await enqueue(tx, task, receiptId, correlationId); // the database checks the permission, conflict or not
+  if (first) return first;
+  const last = rows<{ generation: number; status: string; outcome: string | null }>(await tx.query(
+    "SELECT generation, status, outcome FROM app.ai_task WHERE task = $1 AND receipt_id = $2 ORDER BY generation DESC LIMIT 1",
+    [task, receiptId]))[0];
+  if (last?.status !== "failed" || !passing(last.outcome ?? "")) return null;
+  return enqueue(tx, task, receiptId, correlationId, last.generation + 1); // two asking at once make one
 }
 
 /** Processes a message again. An unfinished task is returned as it is; otherwise the next generation is queued. */

@@ -7,7 +7,7 @@ directly against PostgreSQL.
    `mr_relay`, `mr_maintenance` (random, 16+ characters), `token.key` (`openssl rand -hex 32`), `token.kid` (`k1`),
    and a directory `connections/` for webhook secrets.
 2. `docker compose -f deploy/compose.yaml up --build`
-3. Create a tenant and activate it (Phase 5), then a connection, as `mr_platform`:
+3. Create the first tenant and its administrator (below), then a connection, as `mr_platform`:
    `INSERT INTO app.inbound_connection (tenant_id, channel, label, secret_ref) VALUES (:tenant, 'webhook', 'name', 'tenant/name');`
    and write its secret (32+ bytes) to `deploy/secrets/connections/tenant/name`. To rotate, keep the old one as `name.previous`.
 
@@ -16,6 +16,57 @@ a total limit: raise it there and limit per sender in the proxy.
 
 A database that was built by the earlier test fixture: `python tools/db/migrate.py --mark <path>` for each migration it
 already has, then run `migrate.py`.
+
+## First tenant and administrator
+
+Nothing can be signed into until this is done. Write `deploy/secrets/first-admin.json`:
+
+    {"tenant": {"key": "acme-first-0001", "name": "Acme", "jurisdiction": "NG", "region": "ng-lagos-1"},
+     "administrator": {"provider": "keycloak", "subject": "<the person's user id at the identity provider>"}}
+
+`key` is any 8 to 128 characters that you keep for this tenant. `provider` must equal the console's `MR_OIDC_PROVIDER`.
+`subject` is the `sub` the provider issues (in Keycloak, the user's ID), never an email address. Then:
+
+    docker compose -f deploy/compose.yaml run --rm -v "$PWD/deploy/secrets/first-admin.json:/tmp/first-admin.json:ro" \
+      --entrypoint sh setup -c 'export PGPASSWORD=$(cat /run/secrets/postgres) && python3 tools/db/bootstrap.py /tmp/first-admin.json'
+
+Without containers: set `PGHOST`, `PGDATABASE`, `PGUSER=<superuser>` and `PGPASSFILE`, then
+`python tools/db/bootstrap.py <file>`. It prints the tenant, principal and membership ids.
+
+- It is one transaction, and running it again with the same file changes nothing.
+- It never gives a second administrator to a tenant that has one: the administrator invites everyone else. A suspended
+  tenant, a disabled person and an unlinked identity are refused.
+- It needs a superuser. The membership and role are written directly, because nobody holds `membership.invite` yet and
+  forced row security stops `mr_owner`. Triggers stay on; both rows are recorded in `identity.admin_change`, which names
+  the database user, so record who ran it and why.
+- The administrator must sign in with a second factor to change roles or memberships.
+- It does not create a platform operator for the AI commands below.
+
+## Rotate the tenant-token signing key
+
+Both keys are accepted during the overlap, so nothing is refused while the processes are switched. Put the new key in
+`deploy/secrets/next/`, with a key id that was never used:
+
+    mkdir -p deploy/secrets/next && openssl rand -hex 32 > deploy/secrets/next/token.key && echo k2 > deploy/secrets/next/token.kid
+
+1. Add it. It becomes `active` and the old key `verify-only`:
+
+       docker compose -f deploy/compose.yaml run --rm -v "$PWD/deploy/secrets/next:/next:ro" --entrypoint sh setup \
+         -c 'export PGPASSWORD=$(cat /run/secrets/postgres) && python3 tools/db/rotate_key.py add /next'
+
+2. Move both files from `deploy/secrets/next/` over `deploy/secrets/token.key` and `token.kid`, set `MR_TOKEN_KID=k2`
+   in `deploy/.env`, and recreate every process that signs:
+   `docker compose -f deploy/compose.yaml up -d --force-recreate ingest worker` (add `console` with its profile).
+   The key id and the key must change together; a mismatch refuses every request.
+3. At least two minutes after the last process restarted, retire the old key, running the command of step 1 with
+   `rotate_key.py retire k1`. Its tokens are refused from that moment and the id cannot be used again.
+
+`rotate_key.py status` lists key ids and states. The tool refuses to retire the active key, or any key within two minutes
+of adding the replacement. It cannot see which key the processes use, so check that all were restarted before step 3.
+
+**Key exposed:** do steps 1 and 2 at once, then `rotate_key.py retire <old id> --compromised`, which does not wait.
+Without containers, run `python tools/db/rotate_key.py` with the `PG*` variables above and point `MR_TOKEN_KEY_FILE` and
+`MR_TOKEN_KID` at the new key.
 
 ## Console (customer review and context)
 

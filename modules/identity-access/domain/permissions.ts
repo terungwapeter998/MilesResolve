@@ -1,5 +1,5 @@
 // Permission and role catalogue. This MUST equal the catalogue seeded by libs/identity/sql/001_identity_foundation.sql;
-// and the migrations that add to it (libs/customer/sql/001, libs/ai-runtime/sql/001); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
+// and the migrations that add to it (libs/customer/sql/001, libs/ai-runtime/sql/001, libs/knowledge/sql/001); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
 export const PERMISSIONS = [
   "membership.read",
   "membership.invite",
@@ -18,6 +18,9 @@ export const PERMISSIONS = [
   "ai.read",
   "ai.review",
   "ai.administer",
+  "knowledge.read",
+  "knowledge.write",
+  "knowledge.publish",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -25,8 +28,10 @@ export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
   tenant_admin: PERMISSIONS,
   membership_manager: ["membership.read", "membership.invite", "membership.change_status", "role.assign"],
   member: ["membership.read"],
-  support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review"],
+  support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review", "knowledge.read"],
   identity_steward: ["customer.read", "customer.read_sensitive", "customer.write", "customer.verify", "customer.merge"],
+  knowledge_editor: ["knowledge.read", "knowledge.write"],
+  knowledge_publisher: ["knowledge.read", "knowledge.publish"],
 };
 
 export function isPermission(value: unknown): value is Permission {

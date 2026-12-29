@@ -24,6 +24,7 @@ a { color: var(--action); }
 #shell { display: grid; grid-template-columns: 20rem 1fr; min-height: calc(100vh - 6rem); }
 nav { padding: 1rem 1.5rem; border-right: 1px solid var(--line); }
 nav input { width: 100%; margin-bottom: .4rem; }
+select { font: inherit; color: inherit; max-width: 100%; }
 .switch { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; }
 ul { list-style: none; margin: 0; padding: 0; }
 nav li button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); padding: .6rem 0; }

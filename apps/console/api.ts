@@ -6,11 +6,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { withTenant, type Pool } from "../../libs/tenant-context/src/with-tenant.ts";
 import {
   arrivals, assembleContext, compare, eraseCustomer, findCustomers, merge, mergesOf, openCandidates, reassign, rejectCandidate,
-  retentionDays, reverseMerge, setRetention, type Selected,
+  retentionDays, reverseMerge, setRetention, identitySources, registerSource, unlinkIdentifier, verifyIdentifier, type Selected,
 } from "../../modules/customer/api/index.ts";
-import { decide, enqueue, overview, pendingProposals, requestAgain, setPolicy } from "../../modules/ai-runtime/api/index.ts";
+import { decide, overview, pendingProposals, request, requestAgain, setPolicy } from "../../modules/ai-runtime/api/index.ts";
 
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
+import { recordDenial } from "../../modules/identity-access/api/index.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
@@ -33,6 +34,17 @@ const oneOf = <T extends string>(v: unknown, allowed: readonly T[]) => {
 const whole = (v: unknown, max: number) => {
   if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > max) throw new BadRequest("a number is out of range");
   return v as number;
+};
+const text = (v: unknown, max: number) => {
+  if (typeof v !== "string" || !v.trim() || v.trim().length > max) throw new BadRequest(`give up to ${max} characters`);
+  return v.trim();
+};
+const source = (b: Record<string, unknown>) => {
+  const system = oneOf(b.system, ["connection", "provider", "manual"] as const);
+  if (typeof b.authoritative !== "boolean") throw new BadRequest("say whether the source is authoritative");
+  // A connection is matched by its id as the database writes it.
+  return { system, account: system === "connection" ? uuid(text(b.account, 36).toLowerCase()) : text(b.account, 200),
+    label: text(b.label, 100), authoritative: b.authoritative };
 };
 const aiPolicy = (b: Record<string, unknown>) => {
   if (!Array.isArray(b.providers) || b.providers.length > 3) throw new BadRequest("choose providers");
@@ -57,6 +69,10 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
     customerId: uuid(i.ids[0]), purpose: "support", categories: ["profile", "identifiers", "relationships", "interactions"],
     includeSensitive: i.query.get("sensitive") === "1" })],
   ["GET", /^\/api\/customers\/([^/]+)\/merges$/, (tx, i) => mergesOf(tx, uuid(i.ids[0]))],
+  ["GET", /^\/api\/sources$/, (tx) => identitySources(tx)],
+  ["POST", /^\/api\/sources$/, async (tx, i) => ({ id: await registerSource(tx, source(i.body)) })],
+  ["POST", /^\/api\/identifiers\/([^/]+)\/verify$/, (tx, i) => verifyIdentifier(tx, uuid(i.ids[0]), text(i.body.method, 100))],
+  ["POST", /^\/api\/identifiers\/([^/]+)\/unlink$/, (tx, i) => unlinkIdentifier(tx, uuid(i.ids[0]))],
   ["GET", /^\/api\/duplicates$/, (tx) => openCandidates(tx)],
   ["GET", /^\/api\/compare$/, (tx, i) => compare(tx, uuid(i.query.get("a")), uuid(i.query.get("b")))],
   ["GET", /^\/api\/merges\/([^/]+)\/arrivals$/, (tx, i) => arrivals(tx, uuid(i.ids[0]))],
@@ -65,7 +81,7 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["POST", /^\/api\/ai\/tasks$/, async (tx, i) => {
     const task = oneOf(i.body.task, ["triage", "reply_draft", "interpret"] as const), receiptId = uuid(i.body.receiptId);
     // An interpretation may be asked for again; each asking is a new generation.
-    return { id: await (task === "interpret" ? requestAgain : enqueue)(tx, task, receiptId, randomUUID()) };
+    return { id: await (task === "interpret" ? requestAgain : request)(tx, task, receiptId, randomUUID()) };
   }],
   ["GET", /^\/api\/receipts\/([^/]+)\/interpretations$/, (tx, i) => interpretationsFor(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],
@@ -146,6 +162,12 @@ export function createConsoleHandler(deps: {
       send(200, result);
     } catch (error) {
       const [status, message] = failure(error);
+      // The refused transaction rolled back, so the refusal is written in one of its own. It never changes the answer.
+      const refused = status === 403 ? /^(authorization denied|step-up required): ([a-z_]+\.[a-z_]+)/.exec((error as Error).message) : null;
+      if (refused) {
+        await withTenant(deps.appPool, token, (tx) => recordDenial(tx, refused[2]!, refused[1] === "step-up required" ? "REQUIRE_STEP_UP" : "DENY"))
+          .catch(() => deps.log("console.denial_not_recorded"));
+      }
       if (status === 500) deps.log("console.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       send(status, { error: message });
     }

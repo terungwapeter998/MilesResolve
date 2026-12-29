@@ -36,7 +36,7 @@ services:
       MR_ADMIN_PORT: "9090"
       MR_SECRETS_DIR: /srv/connection-secrets
       MR_TOKEN_KEY_FILE: /run/secrets/token.key
-      MR_TOKEN_KID: k1
+      MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_INGRESS: /run/secrets/mr_ingress
     secrets: [mr_ingress, token.key]
     volumes: ["./secrets/connections:/srv/connection-secrets:ro"]
@@ -51,7 +51,7 @@ services:
       MR_ADMIN_HOST: 0.0.0.0
       MR_ADMIN_PORT: "9090"
       MR_TOKEN_KEY_FILE: /run/secrets/token.key
-      MR_TOKEN_KID: k1
+      MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_RELAY: /run/secrets/mr_relay
       MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
       MR_PASSWORD_FILE_MR_MAINTENANCE: /run/secrets/mr_maintenance
@@ -75,7 +75,7 @@ services:
       MR_ADMIN_HOST: 0.0.0.0
       MR_ADMIN_PORT: "9090"
       MR_TOKEN_KEY_FILE: /run/secrets/token.key
-      MR_TOKEN_KID: k1
+      MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
       MR_PASSWORD_FILE_MR_IDENTITY: /run/secrets/mr_identity
       MR_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client

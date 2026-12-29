@@ -5,7 +5,8 @@
     "interaction": { "allow": [] },
     "customer": { "allow": [] },
     "ai-runtime": { "allow": [] },
-    "interpretation": { "allow": [] }
+    "interpretation": { "allow": [] },
+    "knowledge": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],
