@@ -446,7 +446,7 @@ async function openAi() {
   const limits = await api("/api/agent/policy");
   const agentOn = h("input", { type: "checkbox" });
   agentOn.checked = limits.enabled;
-  const toolBoxes = ["customer.context.read", "knowledge.search", "reply.propose"].map((id) => {
+  const toolBoxes = ["customer.context.read", "case.history.read", "knowledge.search", "reply.propose"].map((id) => {
     const input = h("input", { type: "checkbox" });
     input.checked = limits.disabledTools.includes(id);
     return [id, input];
