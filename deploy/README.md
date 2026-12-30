@@ -168,3 +168,20 @@ The tools are `customer.context.read`, `knowledge.search` and `reply.propose`.
 
 A run keeps the version it started under. Each workspace can switch agents or single tools off and set how many runs may go
 at once and per hour, under AI in the console. Runs that end without a draft are listed there under "Handed to a person".
+
+## Sending approved replies
+
+Off by default at three places; all must be turned on.
+
+1. Put each destination's signing secret (32+ bytes) in `deploy/secrets/actions/<tenant>/<name>` and set
+   `MR_ACTION_SECRETS_DIR=/srv/action-secrets` for the worker.
+2. As a platform operator:
+   `ai-admin set-endpoint <tenant id> <connection id> https://help.example.com/replies <tenant>/<name> ACTIVE "why"` and
+   `ai-admin set-action reply.send ACTIVE "why"`.
+3. A workspace administrator saves sending rules on the console's Sending page.
+
+One person asks for a send, a different person holding `action.approve` approves it, and the worker posts it once, signed like
+inbound webhooks (`x-mr-message-id` is the action id: the receiver should refuse a repeat). A send with an unknown outcome is
+never repeated; someone checks the receiving system and records what happened. Stop all sending:
+`ai-admin set-action reply.send DISABLED "why"`.
+

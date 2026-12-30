@@ -403,6 +403,58 @@ async function openAgents() {
   );
 }
 
+// ---- sending: an approved draft goes out only after a second person approves it ---------------------------------------------
+async function openSending() {
+  const [{ actions, sendable }, policy] = [await api("/api/actions"), await api("/api/actions/policy")];
+  const change = (path, title, note, button, body) => async () => {
+    const reason = await ask(title, note, button);
+    if (reason === null) return;
+    await api(path, { ...body, reason });
+    await openSending();
+  };
+  const act = (a, verb, label, note, body) =>
+    h("button", { type: "button", onclick: run(change(`/api/actions/${a.id}/${verb}`, label, note, label, body)) }, label);
+  const buttons = (a) => {
+    if (a.state === "awaiting_approval") {
+      return [act(a, "approve", "Approve", `This exact text goes to ${a.url}:\n\n${a.text}`, { contentSha256: a.contentSha256 }),
+        act(a, "reject", "Reject", "Say why it should not be sent.", {}),
+        h("button", { type: "button", onclick: run(async () => { await api(`/api/actions/${a.id}/cancel`, {}); await openSending(); }) }, "Cancel")];
+    }
+    if (a.state === "approved") return [act(a, "revoke", "Revoke", "Withdraw the approval before it is sent.", {})];
+    if (a.state === "unknown") {
+      return [act(a, "reconcile", "It was sent", "Say how you checked with the receiving system.", { wasSent: true }),
+        act(a, "reconcile", "It was not sent", "Say how you checked with the receiving system.", { wasSent: false })];
+    }
+    return [];
+  };
+  const enabled = h("input", { type: "checkbox", checked: policy.current?.enabled ?? false });
+  const highRisk = h("input", { type: "checkbox", checked: policy.current?.allowHighRisk ?? false });
+  const perDay = h("input", { type: "number", min: 0, max: 10000, value: policy.current?.maxPerDay ?? 0 });
+  show(
+    h("h2", null, "Sending"),
+    h("p", null, policy.platform?.state === "ACTIVE" ? "Sending is available on this platform." : "Sending is switched off on this platform."),
+    h("h3", null, "This workspace's rules"),
+    h("p", { class: "tag" }, policy.current ? `Version ${policy.current.version}: ${policy.current.reason}` : "No rules yet, so nothing can be sent."),
+    h("label", null, enabled, " Allow sending"),
+    h("label", null, highRisk, " Allow drafts marked high risk"),
+    h("label", null, "Most sends in a day ", perDay),
+    h("button", { type: "button", onclick: run(async () => {
+      const reason = await ask("Change the sending rules", "A new version replaces the old one. Approvals made under the old one lapse.", "Save");
+      if (reason === null) return;
+      await api("/api/actions/policy", { enabled: enabled.checked, allowHighRisk: highRisk.checked, maxPerDay: Number(perDay.value), reason });
+      await openSending();
+    }) }, "Save rules"),
+    h("h3", null, "Approved drafts not yet sent"),
+    table(["Message", "Risk", "Text", ""], sendable.map((p) => [short(p.receiptId), p.risk, p.text,
+      h("button", { type: "button", onclick: run(change("/api/actions", "Ask to send",
+        "Another person must approve before it goes.", "Ask", { proposalId: p.id })) }, "Ask to send")]), "Nothing."),
+    h("h3", null, "Sends"),
+    table(["Asked", "State", "Why", "Text", ""], actions.map((a) => [when(a.createdAt), a.state,
+      a.refusals.join(", ") || a.outcomeCode || "", a.text ?? "(erased)", buttons(a)]), "None."),
+    h("p", { class: "empty" }, "“Succeeded” means the receiving system accepted it, not that the customer has read it."),
+  );
+}
+
 // ---- identity sources ---------------------------------------------------------------------------------------------------------
 async function openSources() {
   const found = await api("/api/sources");
@@ -614,6 +666,7 @@ $("show-duplicates").addEventListener("click", run(listDuplicates));
 $("show-retention").addEventListener("click", run(openRetention));
 $("show-ai").addEventListener("click", run(openAi));
 $("show-agents").addEventListener("click", run(openAgents));
+$("show-sending").addEventListener("click", run(openSending));
 $("show-sources").addEventListener("click", run(openSources));
 $("show-knowledge").addEventListener("click", run(openKnowledge));
 if ($("tenant").value) run(listRecords)();

@@ -59,6 +59,11 @@ const commands: Record<string, () => Promise<unknown>> = {
     [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such model"); }))),
   "set-provider": () => (need(3), write((q) => q("UPDATE ai.provider SET state = $2, reason = $3, operator = $4 WHERE id = $1 RETURNING id",
     [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such provider"); }))),
+  "set-action": () => (need(3), write((q) => q("UPDATE ai.action_type SET state = $2, reason = $3, operator = $4 WHERE action = $1 RETURNING action",
+    [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such action"); }))),
+  "set-endpoint": () => (need(6), write((q) => q(`INSERT INTO app.delivery_endpoint (tenant_id, connection_id, url, secret_ref, state, reason, operator)
+    VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (tenant_id, connection_id)
+    DO UPDATE SET url = $3, secret_ref = $4, state = $5, reason = $6, operator = $7, updated_at = now()`, [...args.slice(0, 6), operator]))),
   "set-tool": () => (need(3), write(async (q) => {
     if (args[1] !== "on" && args[1] !== "off") throw new Error("say on or off");
     await q(`INSERT INTO ai.tool_block (tool, blocked, reason, operator) VALUES ($1, $2, $3, $4)

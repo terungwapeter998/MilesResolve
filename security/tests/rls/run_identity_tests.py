@@ -1172,6 +1172,7 @@ def tests(db):
         "every policy is exactly the tenant predicate, except the dispatcher on the outbox":
             [  # Phase 8: keys, routing, retention and erasure, exercised in run_event_tests.py
              "ai_proposal.operator_erases", "ai_proposal.retention_erases", "ai_task.queue_discovery",  # run_ai_tests.py
+             "action.queue_discovery", "delivery_endpoint.operator_manages",  # run_action_tests.py
              "content_erasure.operator_erasure",
              "content_erasure.retention_log",
              "content_hold.operator_hold",

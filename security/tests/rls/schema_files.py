@@ -36,4 +36,7 @@ LATER = [
     LIBS / "ai-runtime" / "sql" / "008_state_transitions.sql",
     LIBS / "agent-runtime" / "sql" / "001_agent_runtime.sql",
     LIBS / "agent-runtime" / "sql" / "002_agent_governance.sql",
+    LIBS / "policy" / "sql" / "001_policy.sql",
+    LIBS / "execution" / "sql" / "001_execution.sql",
+    LIBS / "approval" / "sql" / "001_approval.sql",
 ]

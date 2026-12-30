@@ -24,6 +24,7 @@ export interface AgentRun {
   /** `input` must already be redacted and framed. `retrieved` is every other text that went into it, before redaction:
    *  it counts towards the data classification. Throws an Error whose message is a short code. */
   ask(name: "agent_plan" | "agent_compose", input: string, retrieved?: string[]): Promise<string>;
+}
 /** A published passage a task may draw on. Everything but the text is what a proposal keeps about a citation. */
 export interface Reference { passageId: string; versionId: string; documentId: string; title: string; number: number; text: string; digest: string }
 // These answer only from published passages: with none, no model is asked.

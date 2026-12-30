@@ -11,6 +11,9 @@ import {
 import { decide, overview, pendingProposals, request, requestAgain, setPolicy, taskTrace } from "../../modules/ai-runtime/api/index.ts";
 
 import { agentPolicy, cancelRun, claimHandoff, listHandoffs, listRuns, operations, resolveHandoff, runTrace, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
+import { sendPolicy, setSendPolicy, decisionsFor } from "../../modules/policy/api/index.ts";
+import { approve, approvalsFor, reject, revoke } from "../../modules/approval/api/index.ts";
+import { cancelSend, listActions, reconcile, requestSend, sendable } from "../../modules/execution/api/index.ts";
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
 import {
   CATEGORIES, createDocument, extractText, pdfText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
@@ -135,6 +138,21 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["GET", /^\/api\/receipts\/([^/]+)\/interpretations$/, (tx, i) => interpretationsFor(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],
   ["GET", /^\/api\/agent\/runs$/, (tx) => listRuns(tx)],
+  ["GET", /^\/api\/actions$/, async (tx) => ({ actions: await listActions(tx), sendable: await sendable(tx) })],
+  ["POST", /^\/api\/actions$/, (tx, i) => requestSend(tx, uuid(i.body.proposalId), reason(i.body.reason))],
+  ["GET", /^\/api\/actions\/policy$/, (tx) => sendPolicy(tx)],
+  ["POST", /^\/api\/actions\/policy$/, (tx, i) => setSendPolicy(tx, { enabled: i.body.enabled === true,
+    allowHighRisk: i.body.allowHighRisk === true, maxPerDay: whole(i.body.maxPerDay, 10_000), reason: reason(i.body.reason) })],
+  ["GET", /^\/api\/actions\/([^/]+)$/, async (tx, i) => ({
+    decisions: await decisionsFor(tx, uuid(i.ids[0])), approvals: await approvalsFor(tx, uuid(i.ids[0])) })],
+  ["POST", /^\/api\/actions\/([^/]+)\/approve$/, (tx, i) => approve(tx, uuid(i.ids[0]), text(i.body.contentSha256, 64), reason(i.body.reason))],
+  ["POST", /^\/api\/actions\/([^/]+)\/reject$/, (tx, i) => reject(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/actions\/([^/]+)\/revoke$/, (tx, i) => revoke(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/actions\/([^/]+)\/cancel$/, (tx, i) => cancelSend(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/actions\/([^/]+)\/reconcile$/, (tx, i) => {
+    if (typeof i.body.wasSent !== "boolean") throw new BadRequest("say whether it was sent");
+    return reconcile(tx, uuid(i.ids[0]), i.body.wasSent, reason(i.body.reason));
+  }],
   ["GET", /^\/api\/agent\/operations$/, (tx) => operations(tx)],
   ["GET", /^\/api\/agent\/runs\/([^/]+)\/trace$/, async (tx, i) => ({
     ...(await runTrace(tx, uuid(i.ids[0]))), ...(await taskTrace(tx, uuid(i.ids[0]))) })],

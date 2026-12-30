@@ -5,6 +5,8 @@ import { expireCustomers, identityStats, tenantsWithRetention } from "../../modu
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
 import { withTenant } from "../../libs/tenant-context/src/with-tenant.ts";
 import { adminServer, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
+import { fileSecrets } from "../shared/secrets.ts";
+import { createActionRunner } from "./actions.ts";
 import { configuredProviders, createAiRunner } from "./ai.ts";
 import { consumers } from "./consumers.ts";
 
@@ -26,6 +28,20 @@ async function runAi() {
   while (!stopping.signal.aborted) {
     const done = await pass().catch((error) => {
       log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Sending approved replies, only when a directory of destination secrets is configured.
+async function runActions() {
+  const dir = process.env.MR_ACTION_SECRETS_DIR;
+  if (!dir) return;
+  const pass = createActionRunner({ appPool, maintenance, mintToken, secrets: fileSecrets(dir), log });
+  while (!stopping.signal.aborted) {
+    const done = await pass().catch((error) => {
+      log("action.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       return 0;
     });
     if (done === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
@@ -68,6 +84,7 @@ async function housekeep() {
 
 log("process.started", { consumers: consumers.length, aiProviders: providers.size });
 const ai = runAi();
+const actions = runActions();
 let nextHousekeeping = 0;
 while (!stopping.signal.aborted) {
   let claimed = 0;
@@ -84,4 +101,5 @@ while (!stopping.signal.aborted) {
 }
 admin.close();
 await ai;
+await actions;
 await Promise.all([relayPool.end(), appPool.end(), maintenance.end(), contentPool?.end()]);

@@ -355,7 +355,7 @@ def tests(db, seeded):
                    "AND NOT (roles = '{mr_dispatcher}' AND tablename = 'outbox') AND NOT roles = '{mr_guard}' AND policyname <> 'readable' "
                    "AND policyname NOT IN ('operator_redrive', 'relay_keys', 'operator_log', 'ingress_route', 'operator_manage', "
                    "'operator_hold', 'operator_erasure', 'operator_content', 'retention_receipts', 'retention_connections', "
-                   "'retention_holds', 'retention_log', 'operator_erases', 'retention_erases', 'queue_discovery', "
+                   "'retention_holds', 'retention_log', 'operator_erases', 'retention_erases', 'queue_discovery', 'operator_manages', "
                    "'retention_erased_customers', 'retention_links', 'retention_tenants', 'monitoring', "
                    "'system_reads') "  # narrower than the tenant predicate: tested in knowledge_check.mjs
                    "AND (coalesce(qual, with_check) <> '(tenant_id = app.current_tenant())' "

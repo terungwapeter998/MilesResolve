@@ -7,7 +7,10 @@
     "ai-runtime": { "allow": [] },
     "interpretation": { "allow": [] },
     "knowledge": { "allow": [] },
-    "agent-runtime": { "allow": [] }
+    "agent-runtime": { "allow": [] },
+    "policy": { "allow": [] },
+    "approval": { "allow": [] },
+    "execution": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],

@@ -30,3 +30,6 @@ libs/ai-runtime/sql/007_context_limit.sql
 libs/ai-runtime/sql/008_state_transitions.sql
 libs/agent-runtime/sql/001_agent_runtime.sql
 libs/agent-runtime/sql/002_agent_governance.sql
+libs/policy/sql/001_policy.sql
+libs/execution/sql/001_execution.sql
+libs/approval/sql/001_approval.sql
