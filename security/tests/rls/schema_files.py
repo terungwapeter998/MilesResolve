@@ -42,4 +42,10 @@ LATER = [
     LIBS / "policy" / "sql" / "001_policy.sql",
     LIBS / "execution" / "sql" / "001_execution.sql",
     LIBS / "approval" / "sql" / "001_approval.sql",
+    LIBS / "interpretation" / "sql" / "002_correction_metrics.sql",
+    LIBS / "knowledge" / "sql" / "003_review_and_metrics.sql",
+    LIBS / "events" / "sql" / "002_backfill.sql",
+    LIBS / "interaction" / "sql" / "006_console_access.sql",
+    LIBS / "customer" / "sql" / "003_manual_decisions_export_undo.sql",
+    LIBS / "identity" / "sql" / "006_audit_credentials_revocation.sql",
 ]

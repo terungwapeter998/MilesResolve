@@ -1,6 +1,5 @@
-// The thread pdf.ts starts. It answers once, with the text or a short reason, and never with anything from the file.
+// The process pdf.ts starts. It answers once, with the text or a short reason, and never with anything else from the file.
 import { createRequire } from "node:module";
-import { parentPort, workerData } from "node:worker_threads";
 
 // The package's own types assume a browser, so only what is used here is described.
 type Item = { str?: string; height: number; transform: number[] };
@@ -9,9 +8,9 @@ type Pdf = { numPages: number; getPage(n: number): Promise<{ getTextContent(): P
 const { getDocument } = createRequire(import.meta.url)("pdfjs-dist/legacy/build/pdf.mjs") as
   { getDocument(options: Record<string, unknown>): { promise: Promise<Pdf> } };
 
-const { data, maxPages, maxChars } = workerData as { data: Uint8Array; maxPages: number; maxChars: number };
+interface Job { data: Uint8Array; maxPages: number; maxChars: number }
 
-async function read(): Promise<{ text: string } | { failure: "unreadable" | "empty" | "long" }> {
+async function read({ data, maxPages, maxChars }: Job): Promise<{ text: string } | { failure: "unreadable" | "empty" | "long" }> {
   const document = await getDocument({ data, verbosity: 0, disableFontFace: true, useSystemFonts: false }).promise;
   if (document.numPages > maxPages) return { failure: "long" };
   const pages: string[] = [];
@@ -36,4 +35,11 @@ async function read(): Promise<{ text: string } | { failure: "unreadable" | "emp
   return pages.length ? { text: pages.join("\n\n") } : { failure: "empty" };
 }
 
-parentPort!.postMessage(await read().catch(() => ({ failure: "unreadable" as const })));
+// The listener stays until the answer is sent, which keeps the channel, and so the process, alive while the parser works.
+process.on("message", (job) => {
+  // The parser may take the memory it is given, so it gets a plain copy of the bytes.
+  const { data, ...limits } = job as Job;
+  void read({ ...limits, data: new Uint8Array(data) }).catch(() => ({ failure: "unreadable" as const }))
+    .then((answer) => process.send!(answer, () => process.disconnect()));
+});
+process.on("disconnect", () => process.exit());

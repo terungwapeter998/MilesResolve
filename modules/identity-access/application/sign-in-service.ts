@@ -10,6 +10,12 @@ export interface SignInPorts {
   rotate(sessionId: string, presentedHash: string, newHash: string): Promise<RefreshStatus>;
   /** Ends the session only if the presented digest is its current refresh token. True when a session was ended. */
   revoke(sessionId: string, presentedHash: string): Promise<boolean>;
+  /** Records a refused sign-in. `reason` is fixed text from this module, never anything a provider or caller sent. */
+  recordFailure?(reason: string): Promise<void>;
+}
+/** A failure to record never changes the refusal. */
+export async function recordSignInFailure(ports: SignInPorts, reason: string): Promise<void> {
+  try { await ports.recordFailure?.(reason); } catch { /* the refusal stands */ }
 }
 export const SESSION_ABSOLUTE_SECONDS = 8 * 3600;
 export const SESSION_IDLE_SECONDS = 30 * 60;
@@ -25,7 +31,10 @@ export async function signIn(ports: SignInPorts, input: { assertion: VerifiedAss
   try {
     const link = await ports.findLink(input.assertion.provider, input.assertion.subject);
     const result = resolveSignIn({ assertion: input.assertion, link, now: input.now });
-    if (result.kind !== "AUTHENTICATED") return refused(result.internalReason);
+    if (result.kind !== "AUTHENTICATED") {
+      await recordSignInFailure(ports, result.internalReason);
+      return refused(result.internalReason);
+    }
     const secret = newSecret();
     const sessionId = await ports.openSession({ principalId: result.principalId, assurance: result.assurance, refreshHash: digest(secret),
       absoluteSeconds: SESSION_ABSOLUTE_SECONDS, idleSeconds: SESSION_IDLE_SECONDS });

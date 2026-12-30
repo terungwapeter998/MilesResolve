@@ -78,3 +78,57 @@ groups:
         expr: mr_ai_oldest_seconds{state="queued"} > 300
         for: 5m
         annotations: { summary: "Model tasks have waited over five minutes." }
+  - name: milesresolve-agent
+    rules:
+      - alert: SpendLimitReached
+        expr: increase(mr_events_total{name="ai.task_failed",code="spend_limit"}[1h]) > 0
+        annotations: { summary: "An operator spend limit refused work: see ai-admin spend." }
+      - alert: SpendLimitNearlyReached
+        expr: mr_ai_spend_limit_ratio > 0.8
+        annotations: { summary: "More than four fifths of a monthly spend limit is used." }
+      - alert: AgentRunsFailing
+        expr: sum(increase(mr_events_total{name="agent.run",state=~"failed|timed_out"}[15m])) > 5
+        annotations: { summary: "Agent runs are failing or timing out." }
+      - alert: AgentRunNeedsReview
+        expr: increase(mr_events_total{name="agent.run",state="requires_review"}[1h]) > 0
+        annotations: { summary: "An agent run ended without knowing whether it wrote: a person has to check it." }
+      - alert: ModelOrAgentRunStuck
+        expr: mr_ai_oldest_seconds{state="running"} > 600
+        for: 5m
+        annotations: { summary: "A model task, or the agent run inside it, has not finished in ten minutes." }
+  - name: milesresolve-understanding
+    rules:
+      - alert: InterpretationReviewDelayed
+        expr: mr_interpretation{kind="review_oldest_seconds"} > 86400
+        for: 15m
+        annotations: { summary: "A message has waited over a day for someone to review its interpretation." }
+      - alert: InterpretationsRefused
+        expr: increase(mr_events_total{name="ai.task_failed",code=~"invalid_evidence|invalid_language|too_many"}[1h]) > 10
+        annotations: { summary: "Many interpretations are being refused: check the model and prompt versions." }
+      - alert: KnowledgeDraftsWaiting
+        expr: mr_knowledge{kind="draft_oldest_seconds"} > 604800
+        for: 1h
+        annotations: { summary: "Knowledge has waited over a week for someone to publish or reject it." }
+      - alert: KnowledgeReviewOverdue
+        expr: mr_knowledge{kind="review_overdue"} > 0
+        for: 1h
+        annotations: { summary: "A document is past its review-by date." }
+      - alert: KnowledgeExpired
+        expr: mr_knowledge{kind="expired"} > 0
+        for: 1h
+        annotations: { summary: "Published knowledge has ended and nothing has taken its place." }
+      # identity: counted by the console process, so these need it running
+      - alert: BreakGlassActive
+        expr: mr_break_glass_active > 0
+        annotations: { summary: "Emergency operator access is open: tell a second person and check the reason." }
+      - alert: BreakGlassUnreviewed
+        expr: mr_break_glass_unreviewed > 0
+        for: 24h
+        annotations: { summary: "A break-glass grant has not been reviewed: run identity-admin report-unreviewed." }
+      - alert: SessionTokenReplayed
+        expr: mr_session_replays_last_hour > 0
+        annotations: { summary: "A used refresh token was presented again: the session was ended; check for theft." }
+      - alert: KnowledgeSearchesEmpty
+        expr: mr_knowledge{kind="searches_empty_last_day"} > 20 and mr_knowledge{kind="searches_empty_last_day"} > ignoring(kind) (0.5 * mr_knowledge{kind="searches_last_day"})
+        for: 1h
+        annotations: { summary: "More than half of knowledge searches find nothing." }

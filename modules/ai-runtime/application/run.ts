@@ -17,13 +17,19 @@ export interface Deps {
   sinks?: Partial<Record<TaskName, Sink>>;                  // supplied by the host: who stores a task's answer
   references?: Partial<Record<TaskName, (tx: Tx, message: string) => Promise<Reference[]>>>; // supplied by the host: BC-06
   agent?: (run: AgentRun) => Promise<{ ok: boolean; outcome: string }>; // supplied by the host: the agent runtime
+  /** Called in the transaction that ends an agent task without success, so that the host can announce what happened. */
+  agentEnded?: (tx: Tx, end: { taskId: string; correlationId: string; outcome: string }) => Promise<void>;
 }
 /** What the agent runtime is given: the message, who asked, and a way to ask a model under this task's budget and policy. */
 export interface AgentRun {
   taskId: string; receiptId: string; requestedBy: string; correlationId: string; content: string;
   /** `input` must already be redacted and framed. `retrieved` is every other text that went into it, before redaction:
    *  it counts towards the data classification. Throws an Error whose message is a short code. */
-  ask(name: "agent_plan" | "agent_compose", input: string, retrieved?: string[]): Promise<string>;
+  ask(name: "agent_plan" | "agent_compose", input: string, retrieved?: string[], options?: AskOptions): Promise<string>;
+}
+export interface AskOptions {
+  signal?: AbortSignal; // the run's deadline or cancellation: it reaches the request to the provider
+  replan?: boolean;     // recorded on the attempt
 }
 /** A published passage a task may draw on. Everything but the text is what a proposal keeps about a citation. */
 export interface Reference { passageId: string; versionId: string; documentId: string; title: string; number: number; text: string; digest: string }
@@ -56,7 +62,9 @@ export async function request(tx: Tx, task: QueueTask, receiptId: string, correl
   const last = rows<{ generation: number; status: string; outcome: string | null }>(await tx.query(
     "SELECT generation, status, outcome FROM app.ai_task WHERE task = $1 AND receipt_id = $2 ORDER BY generation DESC LIMIT 1",
     [task, receiptId]))[0];
-  if (last?.status !== "failed" || !passing(last.outcome ?? "")) return null;
+  const again = last?.status === "failed" && passing(last.outcome ?? "")
+    || last?.status === "denied" && last.outcome === "cancelled"; // a person took it back before it started
+  if (!last || !again) return null;
   return enqueue(tx, task, receiptId, correlationId, last.generation + 1); // two asking at once make one
 }
 
@@ -88,8 +96,12 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | { agent: Omit<AgentRu
        ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
      RETURNING id, task, receipt_id AS "receiptId", generation, correlation_id AS "correlationId", requested_by AS "requestedBy"`))[0];
   if (!t) return "idle";
+  const ended = async (outcome: string) => {
+    if (t.task === "agent_reply") await deps.agentEnded?.(tx, { taskId: t.id, correlationId: t.correlationId, outcome });
+  };
   const deny = async (outcome: string) => {
     await finish(tx, t.id, "denied", outcome);
+    await ended(outcome);
     deps.log("ai.task_denied", { code: outcome });
     return "done" as const;
   };
@@ -110,6 +122,7 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | { agent: Omit<AgentRu
        WHERE task_id = $1 AND outcome IS NULL`, [t.id]);
     const outcome = sent.some((a) => a.unknown) ? "submission_unknown" : "answer_lost";
     await finish(tx, t.id, "failed", outcome);
+    await ended(outcome);
     deps.log("ai.task_failed", { code: outcome });
     return "done";
   }
@@ -154,8 +167,12 @@ async function choose(deps: Deps, tx: Tx, taskId: string, name: TaskName, policy
   const configured = new Set(deps.providers.keys());
   const inputTokens = reservedTokens(route.system + input + JSON.stringify(TASKS[name].schema));
   const why = records.map((m) => [m.id, ineligible(m, policy, { classification, configured, inputTokens })] as const);
+  // An agent task makes several calls under different routes: each attempt records its own versions, so the task's stay empty.
+  // `routing` is the latest choice; the database reads its classification when the attempt is made.
+  const own = name !== "agent_plan" && name !== "agent_compose";
   await tx.query("UPDATE app.ai_task SET route_version = $2, prompt_version = $3, routing = $4 WHERE id = $1",
-    [taskId, route.version, route.promptVersion, JSON.stringify({ classification, redacted: found, excluded: Object.fromEntries(why) })]);
+    [taskId, own ? route.version : null, own ? route.promptVersion : null,
+      JSON.stringify({ classification, redacted: found, excluded: Object.fromEntries(why) })]);
   const models = records.filter((_, i) => why[i]![1].length === 0);
   if (models.length === 0) return "no_eligible_model";
   return { system: route.system, models, promptVersion: route.promptVersion, routeVersion: route.version };
@@ -163,9 +180,10 @@ async function choose(deps: Deps, tx: Tx, taskId: string, name: TaskName, policy
 
 type Tried = { response: ModelResponse } | { failed: string; next: boolean; waitMs?: number };
 
-type Call = Pick<Plan, "id" | "task" | "system" | "input" | "models">;
+type Call = Pick<Plan, "id" | "task" | "system" | "input" | "models" | "routeVersion" | "promptVersion"> & { kind?: string };
 
-async function attempt(deps: Deps, plan: Call, m: ModelRecord): Promise<Tried> {
+async function attempt(deps: Deps, plan: Call, m: ModelRecord, signal?: AbortSignal): Promise<Tried> {
+  if (signal?.aborted) return { failed: "aborted", next: false }; // nothing is reserved or sent
   const spec = TASKS[plan.task];
   const maxOutputTokens = Math.min(spec.maxOutputTokens, m.maxOutputTokens);
   // The schema is sent too, and is billed.
@@ -174,9 +192,10 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord): Promise<Tried> {
   let id: string, price: { inputPrice: number; outputPrice: number };
   try {
     ({ id, ...price } = await deps.inTenant(async (tx) => rows<{ id: string; inputPrice: number; outputPrice: number }>(await tx.query(
-      `INSERT INTO app.ai_attempt (tenant_id, task_id, model, reserved_micros) VALUES (app.current_tenant(), $1, $2, $3)
+      `INSERT INTO app.ai_attempt (tenant_id, task_id, model, reserved_micros, route_version, prompt_version, call_kind)
+       VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)
        RETURNING id, input_micros_per_mtok::float8 AS "inputPrice", output_micros_per_mtok::float8 AS "outputPrice"`,
-      [plan.id, m.id, costMicros(worstInput, maxOutputTokens, m)]))[0]!));
+      [plan.id, m.id, costMicros(worstInput, maxOutputTokens, m), plan.routeVersion, plan.promptVersion, plan.kind ?? plan.task]))[0]!));
   } catch (error) { // the database's budget, concurrency and allow-list checks
     const reason = (error as { code?: string; message: string }).code === "55000" ? (error as Error).message : null;
     if (!reason) throw error;
@@ -198,7 +217,8 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord): Promise<Tried> {
 
   try {
     const response = await deps.providers.get(m.provider)!.generate({ model: m.modelId, system: plan.system, input: plan.input,
-      maxOutputTokens, schema: { name: plan.task, schema: spec.schema } }, AbortSignal.timeout(m.timeoutMs));
+      maxOutputTokens, schema: { name: plan.task, schema: spec.schema } },
+    signal ? AbortSignal.any([signal, AbortSignal.timeout(m.timeoutMs)]) : AbortSignal.timeout(m.timeoutMs));
     deps.breaker.succeeded(m.id);
     await settle(response.finish === "complete" ? "ok" : response.finish, response, true);
     return { response };
@@ -206,6 +226,7 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord): Promise<Tried> {
     if (!(error instanceof ProviderError)) throw error;
     // After a timeout or a lost answer the provider may still bill: keep the worst case against the budget.
     await settle(error.category, { usage: null, requestId: error.requestId }, ["timeout", "unavailable", "malformed_response"].includes(error.category));
+    if (signal?.aborted) return { failed: "aborted", next: false }; // we stopped waiting; that says nothing about the model
     // A probe that fails for any reason leaves it open; only lasting trouble counts towards opening it.
     if (TRANSIENT.has(error.category) && deps.breaker.failed(m.id)) deps.log("ai.breaker_opened", { provider: m.provider });
     if (!retryable(error.category)) return { failed: error.category, next: false };
@@ -215,16 +236,17 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord): Promise<Tried> {
 }
 
 /** Tries the eligible models in order, within the deadline. */
-async function call(deps: Deps, plan: Call): Promise<{ response: ModelResponse; model: ModelRecord } | { failed: string }> {
+async function call(deps: Deps, plan: Call, signal?: AbortSignal): Promise<{ response: ModelResponse; model: ModelRecord } | { failed: string }> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let failed = "providers_unavailable";
   const now = deps.now ?? Date.now, started = now();
 
   models: for (const m of plan.models) {
     for (let tries = 1; tries <= MAX_TRIES; tries++) {
+      if (signal?.aborted) { failed = "aborted"; break models; }
       if (now() - started > DEADLINE_MS) break models;
       if (!deps.breaker.allows(m.id)) continue models;
-      const got = await attempt(deps, plan, m);
+      const got = await attempt(deps, plan, m, signal);
       if ("response" in got) return { response: got.response, model: m };
       failed = got.failed;
       if (!got.next) break models;
@@ -237,14 +259,15 @@ async function call(deps: Deps, plan: Call): Promise<{ response: ModelResponse; 
 
 /** One model call for an agent: same eligibility, budget, attempt records and checks as any other task. */
 async function ask(deps: Deps, run: Omit<AgentRun, "ask">, name: "agent_plan" | "agent_compose", input: string,
-  retrieved: string[] = []): Promise<string> {
+  retrieved: string[] = [], options: AskOptions = {}): Promise<string> {
   const raw = [run.content, ...retrieved].join("\n"); // everything being disclosed, not only the message
   const chosen = await deps.inTenant(async (tx) => {
     const policy = rows<TenantPolicy>(await tx.query(POLICY))[0];
     return policy?.enabled ? choose(deps, tx, run.taskId, name, policy, raw, redact(raw).found, input) : "ai_disabled";
   });
   if (typeof chosen === "string") throw new Error(chosen);
-  const got = await call(deps, { id: run.taskId, task: name, input, ...chosen });
+  const got = await call(deps, { id: run.taskId, task: name, input, ...chosen, ...(options.replan ? { kind: "agent_replan" } : {}) },
+    options.signal);
   if ("failed" in got) throw new Error(got.failed);
   if (got.response.finish !== "complete") throw new Error(got.response.finish);
   const checked = validate(name, got.response.text, input);
@@ -269,8 +292,12 @@ export async function runNext(deps: Deps): Promise<boolean> {
   if (plan === "done") return true;
   if ("agent" in plan) {
     const run = plan.agent;
-    const result = await deps.agent!({ ...run, ask: (name, input, retrieved) => ask(deps, run, name, input, retrieved) });
-    await deps.inTenant((tx) => finish(tx, run.taskId, result.ok ? "succeeded" : "failed", result.outcome));
+    const result = await deps.agent!({ ...run,
+      ask: (name, input, retrieved, options) => ask(deps, run, name, input, retrieved, options) });
+    await deps.inTenant(async (tx) => {
+      await finish(tx, run.taskId, result.ok ? "succeeded" : "failed", result.outcome);
+      if (!result.ok) await deps.agentEnded?.(tx, { taskId: run.taskId, correlationId: run.correlationId, outcome: result.outcome });
+    });
     if (!result.ok) deps.log("ai.task_failed", { code: result.outcome });
     return true;
   }

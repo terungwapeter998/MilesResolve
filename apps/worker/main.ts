@@ -3,13 +3,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { relayOnce } from "../../libs/events/src/relay.ts";
 import { expireCustomers, identityStats, tenantsWithRetention } from "../../modules/customer/api/index.ts";
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
+import { interpretationStats } from "../../modules/interpretation/api/index.ts";
+import { knowledgeStats } from "../../modules/knowledge/api/index.ts";
 import { withTenant } from "../../libs/tenant-context/src/with-tenant.ts";
-import { adminServer, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
+import { adminServer, checkConfig, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
 import { fileSecrets } from "../shared/secrets.ts";
 import { createActionRunner } from "./actions.ts";
 import { configuredProviders, createAiRunner } from "./ai.ts";
 import { consumers } from "./consumers.ts";
 
+checkConfig({ required: ["PGHOST", "PGDATABASE"], tokenKey: true, numbers: ["PGPORT", "MR_POOL_SIZE", "MR_POLL_MS", "MR_HOUSEKEEPING_MS"] });
 const { metrics, log } = observability("worker");
 const relayPool = pool("mr_relay"), appPool = pool("mr_app"), maintenance = pool("mr_maintenance");
 const mintToken = tokenMinter();
@@ -64,7 +67,13 @@ async function report() {
     metrics.gauge("mr_ai_tasks", { state: r.status }, r.n);
     metrics.gauge("mr_ai_oldest_seconds", { state: r.status }, r.oldest);
   }
+  // How much of each operator spend limit is used this month. Workspaces are not labels, so their own budgets are not here.
+  const limits = await maintenance.query(`SELECT l.scope, (coalesce(s.micros, 0)::float8 / l.monthly_micros) AS ratio FROM ai.spend_limit l
+    LEFT JOIN ai.spend s ON s.scope = l.scope AND s.month = date_trunc('month', now())::date WHERE l.monthly_micros > 0`);
+  for (const r of limits.rows) metrics.gauge("mr_ai_spend_limit_ratio", { scope: r.scope }, r.ratio);
   for (const s of await identityStats(maintenance)) metrics.gauge(`mr_identity_${s.metric}`, { kind: s.label }, s.value);
+  for (const s of await interpretationStats(maintenance)) metrics.gauge("mr_interpretation", { kind: s.kind }, s.value);
+  for (const s of await knowledgeStats(maintenance)) metrics.gauge("mr_knowledge", { kind: s.kind }, s.value);
 }
 
 async function expire() {

@@ -36,3 +36,9 @@ libs/agent-runtime/sql/003_case_history.sql
 libs/policy/sql/001_policy.sql
 libs/execution/sql/001_execution.sql
 libs/approval/sql/001_approval.sql
+libs/interpretation/sql/002_correction_metrics.sql
+libs/knowledge/sql/003_review_and_metrics.sql
+libs/events/sql/002_backfill.sql
+libs/interaction/sql/006_console_access.sql
+libs/customer/sql/003_manual_decisions_export_undo.sql
+libs/identity/sql/006_audit_credentials_revocation.sql

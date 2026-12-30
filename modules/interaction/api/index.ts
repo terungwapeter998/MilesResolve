@@ -7,3 +7,6 @@ export { purgeExpiredContent } from "../application/retention.ts";
 export { senderFor } from "../application/sender.ts";
 export { textFor } from "../application/content.ts";
 export type { Sender } from "../domain/sender.ts";
+export { listMessages, messageMeta, openMessage, type Message } from "../application/messages.ts";
+export { listConnections, createConnection, updateConnection, revokeConnection, type Connection, type NewConnection } from "../application/connections.ts";
+export { conversations, CONVERSATION_GAP_HOURS, type Conversation } from "../application/conversations.ts";

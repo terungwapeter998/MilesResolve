@@ -78,8 +78,21 @@ export async function listHandoffs(tx: Tx) {
   await tx.query("SELECT app.require('ai.read')");
   return rows(await tx.query(
     `SELECT task_id AS id, receipt_id AS "receiptId", reason, run_state AS "runState", state,
-       coalesce(claimed_by = app.current_principal(), false) AS mine, created_at AS "createdAt"
-     FROM app.agent_handoff WHERE state <> 'resolved' ORDER BY (run_state = 'requires_review') DESC, created_at LIMIT 50`));
+       coalesce(claimed_by = app.current_principal(), false) AS mine, created_at AS "createdAt",
+       assigned_to AS "assignedTo", coalesce(assigned_to = app.current_principal(), false) AS "assignedToMe",
+       due_at AS "dueAt", coalesce(due_at < now(), false) AS overdue
+     FROM app.agent_handoff WHERE state <> 'resolved'
+     ORDER BY (run_state = 'requires_review') DESC, due_at NULLS LAST, created_at LIMIT 50`));
+}
+
+/** Sets who should work an unresolved handoff and by when; a field left undefined stays, null clears it. */
+export async function assignHandoff(tx: Tx, taskId: string, change: { assignedTo?: string | null; dueAt?: string | null }): Promise<void> {
+  const done = rows(await tx.query(
+    `UPDATE app.agent_handoff SET assigned_to = CASE WHEN $2::boolean THEN $3::uuid ELSE assigned_to END,
+       due_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE due_at END
+     WHERE task_id = $1 AND state <> 'resolved' RETURNING 1`,
+    [taskId, change.assignedTo !== undefined, change.assignedTo ?? null, change.dueAt !== undefined, change.dueAt ?? null]));
+  if (done.length === 0) throw new Error("no such unresolved handoff");
 }
 
 export async function claimHandoff(tx: Tx, taskId: string): Promise<void> {
@@ -94,13 +107,17 @@ export async function resolveHandoff(tx: Tx, taskId: string, resolution: string)
   if (done.length === 0) throw new Error("no such claimed handoff");
 }
 
-export interface AgentPolicy { enabled: boolean; disabledTools: string[]; maxConcurrent: number; maxRunsPerHour: number }
+export interface AgentPolicy {
+  enabled: boolean; disabledTools: string[]; maxConcurrent: number; maxRunsPerHour: number;
+  handoffDueMinutes?: number | null; // left as it was when not given; null: handoffs get no due time
+}
 
 export async function agentPolicy(tx: Tx): Promise<AgentPolicy> {
   await tx.query("SELECT app.require('ai.read')");
   return rows<AgentPolicy>(await tx.query(
-    `SELECT enabled, disabled_tools AS "disabledTools", max_concurrent AS "maxConcurrent", max_runs_per_hour AS "maxRunsPerHour"
-     FROM app.agent_policy`))[0] ?? { enabled: true, disabledTools: [], maxConcurrent: 2, maxRunsPerHour: 30 };
+    `SELECT enabled, disabled_tools AS "disabledTools", max_concurrent AS "maxConcurrent", max_runs_per_hour AS "maxRunsPerHour",
+       handoff_due_minutes AS "handoffDueMinutes" FROM app.agent_policy`))[0]
+    ?? { enabled: true, disabledTools: [], maxConcurrent: 2, maxRunsPerHour: 30, handoffDueMinutes: null };
 }
 
 export async function setAgentPolicy(tx: Tx, p: AgentPolicy): Promise<void> {
@@ -109,6 +126,7 @@ export async function setAgentPolicy(tx: Tx, p: AgentPolicy): Promise<void> {
      VALUES (app.current_tenant(), $1, $2, $3, $4)
      ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, disabled_tools = $2, max_concurrent = $3, max_runs_per_hour = $4`,
     [p.enabled, p.disabledTools, p.maxConcurrent, p.maxRunsPerHour]);
+  if (p.handoffDueMinutes !== undefined) await tx.query("UPDATE app.agent_policy SET handoff_due_minutes = $1", [p.handoffDueMinutes]);
 }
 
 /** What an operator of one workspace needs to see. Read from the records themselves, never kept separately. */

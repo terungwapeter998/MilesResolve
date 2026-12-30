@@ -68,6 +68,33 @@ of adding the replacement. It cannot see which key the processes use, so check t
 Without containers, run `python tools/db/rotate_key.py` with the `PG*` variables above and point `MR_TOKEN_KEY_FILE` and
 `MR_TOKEN_KID` at the new key.
 
+## People, operators and service credentials
+
+Administrators manage members and roles, and read security events, at `<public url>/people.html`. A person is added by
+their id at the sign-in provider; they start as `invited`, and an administrator other than them activates the membership.
+Changing roles or a membership's status needs a second-factor sign-in.
+
+Operator commands run as `node apps/identity-admin/cli.ts <command>` with `PGHOST`, `PGDATABASE`,
+`MR_PASSWORD_FILE_MR_IDENTITY` (and `MR_PASSWORD_FILE_MR_PLATFORM` for tenant commands). All but the two platform-role
+commands also need `MR_OPERATOR_SESSION_ID` and `MR_OPERATOR_SESSION_SECRET_FILE`, a live second-factor session, as for
+the AI commands below. Run without arguments, it lists the commands.
+
+| Task | Commands |
+|---|---|
+| Platform roles | `find-principal <provider> <subject>`, `grant-platform-role <principal> operator\|grant_approver`, `revoke-platform-role` |
+| Operator access | `request-grant <tenant> <reason> <permission>...`, `approve-grant <grant> <minutes>`, `revoke-grant`, `grants` |
+| Emergency access | `break-glass <tenant> <minutes> <reason> <permission>...`, `report-unreviewed`, `review-grant <grant>` (a `grant_approver` other than the requester) |
+| Compromise | `sessions <principal>`, `revoke-session`, `revoke-sessions`, `disable-principal` (final) |
+| Services | `create-service`, `issue-credential <principal> <days> <label>`, `credentials`, `revoke-credential` |
+| Tenants | `tenant`, `suspend-tenant`, `reactivate-tenant`, `terminate-tenant <tenant> <key> <reason>`, `finish-termination` (no data is deleted) |
+| Events | `log [principal]` |
+
+A service credential works only where `MR_SERVICE_CREDENTIALS=1` is set on the console, and only at
+`POST /auth/service-token` (`authorization: Bearer <credential>`, body `{"tenantId":"<id>"}`), which answers a one-minute
+tenant token without a second factor. The service must first be an active member of the tenant
+(`POST /api/people/members` with `{"servicePrincipalId":"<id>"}`, then activated). To rotate, issue a second credential,
+move the service to it, and revoke the first.
+
 ## Console (customer review and context)
 
 Also create `deploy/secrets/mr_identity` (the role's password; the setup step now needs it) and, to run the console,
@@ -120,14 +147,9 @@ further model in the route.
 
 Then the tenant policy, set by a tenant administrator signed in with a second factor. The model must satisfy it: AI
 enabled, its provider listed, a monthly and a per-request budget that cover the request, and, if a longest retention is
-given, a model whose retention is known and within it. The console page sets these but has **no control for automatic
-interpretation**. To turn it on, send the whole policy to the console with that administrator's access token:
+given, a model whose retention is known and within it. The console's AI settings page sets these, including
+"Interpret each new message automatically".
 
-    curl -X POST "$MR_PUBLIC_URL/api/ai/policy" -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
-      -d '{"enabled":true,"automaticTriage":false,"automaticInterpretation":true,"providers":["openai"],
-           "maxClassification":"personal","maxRetentionDays":30,"monthlyBudgetMicros":10000000,"maxRequestMicros":100000}'
-
-Amounts are millionths of a US dollar. Saving the policy from the console page leaves automatic interpretation as it was.
 Without the switch, a person with `ai.use` can ask for one message at a time: `POST /api/ai/tasks` with
 `{"task":"interpret","receiptId":"<id>"}`, and read the result at `GET /api/receipts/<id>/interpretations` (`ai.read`).
 The worker must have the provider's key file, as above.
@@ -168,6 +190,22 @@ A workspace sets its own budget and daily request quota on the console. Across a
 Totals count from when migration `010` is applied. Limits cover workspace requests; evaluation and probe spend is recorded and
 included by `reconcile`, but not limited.
 
+### Changing a model and correcting usage
+
+    node apps/ai-admin/cli.ts update-model openai:gpt-6-luna changes.json "why"
+
+`changes.json` holds only what changes, with the names `add-model` uses, for example
+`{"inputMicrosPerMtok":...,"outputMicrosPerMtok":...,"pricingVersion":"..."}`. A new price needs a new `pricingVersion`;
+earlier attempts keep the price they were costed with.
+
+A request with outcome `submission_unknown` is counted at its whole reservation. When the invoice or the provider's usage
+report shows what it really cost, record the difference (negative if it cost less than was counted):
+
+    node apps/ai-admin/cli.ts correct <tenant-id> <attempt-id> openai:gpt-6-luna 2026-12 -0.04 "invoice line 17" "why"
+
+The attempt is not rewritten. Running the same reference again changes nothing. Corrections move the operator's totals
+(`spend`, `reconcile` and the limits), not the workspace's own monthly budget.
+
 ## Agent replies
 
 "Prepare with agent" on a customer's record runs a bounded plan: read verified customer facts, search published knowledge,
@@ -175,13 +213,14 @@ then draft a reply for a person to decide. It has no tool that sends or changes 
 
 Before it works, do for both `agent_plan` and `agent_compose` what the sections above do for other tasks: add the prompt
 (`modules/ai-runtime/config/<task>.prompt.txt`), evaluate with `<task>.dataset.json` (real, billed requests), and set a route.
-The person asking needs `ai.use`, and `customer.read` or `knowledge.read` for the tools the plan chooses.
+The person asking needs `ai.use`, and `customer.read` or `knowledge.read` for the tools the plan chooses
+(`case.history.read` needs `customer.read` too).
 
 To switch a tool off at once, for every workspace (`on` restores it):
 
     node apps/ai-admin/cli.ts set-tool knowledge.search off "why"
 
-The tools are `customer.context.read`, `knowledge.search` and `reply.propose`.
+The tools are `customer.context.read`, `case.history.read`, `knowledge.search` and `reply.propose`.
 
 ### Agent definitions and limits
 
@@ -190,7 +229,9 @@ The tools are `customer.context.read`, `knowledge.search` and `reply.propose`.
     node apps/ai-admin/cli.ts retire-tool customer.context.read "why"     # cannot be undone
 
 A run keeps the version it started under. Each workspace can switch agents or single tools off and set how many runs may go
-at once and per hour, under AI in the console. Runs that end without a draft are listed there under "Handed to a person".
+at once and per hour, under AI in the console. Runs that end without a draft are listed there under "Handed to a person",
+including runs refused because agents were off, busy or over the hourly limit. A handoff has a due time only if the workspace
+has set one (`handoffDueMinutes`); the console has no control for that or for assignment yet.
 
 ## Sending approved replies
 
@@ -208,3 +249,18 @@ inbound webhooks (`x-mr-message-id` is the action id: the receiver should refuse
 never repeated; someone checks the receiving system and records what happened. Stop all sending:
 `ai-admin set-action reply.send DISABLED "why"`.
 
+
+## Operator: stopped work, legal holds and erasure
+
+Needs the same `MR_OPERATOR_*` variables and `mr_platform` password as the AI commands.
+
+    node apps/operator/cli.ts parked [tenant]
+    node apps/operator/cli.ts redrive <tenant> <consumer> <event> "why, at least 20 characters"   # or: skip
+    node apps/operator/cli.ts backfill <tenant> <consumer> 2026-12-01 "why, at least 20 characters"
+    node apps/operator/cli.ts hold <tenant> <receipt> "why, at least 20 characters"
+    node apps/operator/cli.ts holds <tenant>
+    node apps/operator/cli.ts release <tenant> <hold>
+    node apps/operator/cli.ts erase <tenant> <receipt> "why, at least 20 characters"
+
+`backfill` gives a consumer the earlier events it subscribes to and never received; a delivery that exists is not repeated.
+The console's Connections page lets a tenant administrator create connections; its secret file must still be placed by you.

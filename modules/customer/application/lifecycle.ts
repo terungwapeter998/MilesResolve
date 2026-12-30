@@ -59,6 +59,12 @@ export async function registerSource(tx: Tx, s: Pick<Source, "system" | "account
      VALUES (app.current_tenant(), $1, $2, $3, $4) RETURNING id`, [s.system, s.account, s.label, s.authoritative]))[0]!.id;
 }
 
+/** Final. What it says afterwards is recorded as nobody's; what it already gave stays. */
+export async function revokeSource(tx: Tx, id: string): Promise<void> {
+  const done = rows(await tx.query("UPDATE app.identity_source SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING 1", [id]));
+  if (done.length === 0) throw new Error("no such source");
+}
+
 // ---- finding records ----------------------------------------------------------------------------------------------------------
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export interface Found { id: string; kind: string; state: string; name: string | null; identifier: string | null }

@@ -7,10 +7,16 @@ import { withTenant, type Pool } from "../../libs/tenant-context/src/with-tenant
 import {
   arrivals, assembleContext, compare, eraseCustomer, findCustomers, merge, mergesOf, openCandidates, reassign, rejectCandidate,
   retentionDays, reverseMerge, setRetention, identitySources, registerSource, unlinkIdentifier, verifyIdentifier, type Selected,
+  addIdentifier, addRelationship, createCustomer, endRelationship, exportCustomer, FACT_ATTRIBUTES, linkMessage, linksFor, manualSources,
+  mask, reassignmentsOf, recordFact, RELATIONS, revokeSource as revokeIdentitySource, scanDuplicates, uncertainDecisions, undoReassignment,
 } from "../../modules/customer/api/index.ts";
+import {
+  createConnection, listConnections, listMessages, messageMeta, openMessage, revokeConnection, textFor, updateConnection,
+} from "../../modules/interaction/api/index.ts";
+import { traceEvents } from "../../libs/events/src/trace.ts";
 import { cancelTask, decide, overview, pendingProposals, request, requestAgain, setPolicy, taskTrace } from "../../modules/ai-runtime/api/index.ts";
 
-import { agentPolicy, cancelRun, claimHandoff, listHandoffs, listRuns, operations, resolveHandoff, runTrace, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
+import { agentPolicy, assignHandoff, cancelRun, claimHandoff, listHandoffs, listRuns, operations, resolveHandoff, runTrace, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
 import { sendPolicy, setSendPolicy, decisionsFor } from "../../modules/policy/api/index.ts";
 import { approve, approvalsFor, reject, revoke } from "../../modules/approval/api/index.ts";
 import { cancelSend, listActions, reconcile, requestSend, sendable } from "../../modules/execution/api/index.ts";
@@ -21,13 +27,16 @@ import {
 } from "../../modules/knowledge/api/index.ts";
 import { recordDenial } from "../../modules/identity-access/api/index.ts";
 
+import { knowledgeRoutes } from "./knowledge-routes.ts";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
 // A version carries a whole document: 200,000 characters, each at most six bytes in JSON,
 const MAX_DOCUMENT_BODY = 8_000_000; // also a PDF, Word or HTML file of under 6 MB, in base64
 const DOCUMENT_ROUTE = /^\/api\/knowledge\/documents\/[^/]+\/versions$/;
 type Tx = Parameters<Parameters<typeof withTenant>[2]>[0];
-type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown> };
+type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown>;
+  content: (receiptId: string) => Promise<string | null> }; // message words, through the content login
 
 export class BadRequest extends Error {}
 const uuid = (v: unknown) => {
@@ -95,6 +104,46 @@ const version = (b: Record<string, unknown>) => {
   return { content, audience: oneOf(b.audience, ["internal", "customer"] as const), effectiveFrom: instant(b.effectiveFrom),
     effectiveUntil: b.effectiveUntil === null || b.effectiveUntil === undefined ? null : instant(b.effectiveUntil) };
 };
+const connectionSettings = (b: Record<string, unknown>) => {
+  const maxPerMinute = whole(b.maxPerMinute, 60_000), retentionDays = whole(b.retentionDays, 3650);
+  if (maxPerMinute < 1 || retentionDays < 1) throw new BadRequest("a number is out of range");
+  return { label: text(b.label, 80), maxPerMinute, retentionDays };
+};
+const secretName = (v: unknown) => {
+  if (typeof v !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(v)) throw new BadRequest("use letters, digits, - or _ for the secret name");
+  return v;
+};
+const masked = (s: Awaited<ReturnType<typeof openMessage>>["sender"]) => s && {
+  name: s.name, externalId: s.externalId, email: s.email && mask("email", s.email), phone: s.phone && mask("phone", s.phone) };
+
+async function messages(tx: Tx, i: Input) {
+  const filter = oneOf(i.query.get("filter") ?? "all", ["all", "unlinked", "quarantined"] as const);
+  const before = i.query.get("before");
+  const page = await listMessages(tx, { quarantined: filter === "quarantined", before: before ? instant(before) : null });
+  const links = await linksFor(tx, page.map((m) => m.id));
+  return {
+    messages: page.map((m) => ({ ...m, customerId: links.get(m.id) ?? null })).filter((m) => filter !== "unlinked" || !m.customerId),
+    next: page.length === 100 ? page[page.length - 1]!.receivedAt : null,
+  };
+}
+async function message(tx: Tx, i: Input) {
+  const id = uuid(i.ids[0]);
+  const found = await openMessage(tx, id); // the permission check and the access record come before the words
+  return { message: found.message, sender: masked(found.sender), customerId: (await linksFor(tx, [id])).get(id) ?? null,
+    text: found.message.status === "accepted" && found.message.hasBody ? await i.content(id) : null };
+}
+/** One customer's data with the words of their newest 200 messages. Each message read is recorded like any other. */
+async function exported(tx: Tx, i: Input) {
+  const data = await exportCustomer(tx, uuid(i.ids[0]));
+  const words = [];
+  for (const { receiptId } of data.interactions.slice(0, 200)) {
+    const found = await openMessage(tx, receiptId);
+    words.push({ receiptId, receivedAt: found.message.receivedAt, sender: found.sender,
+      text: found.message.hasBody ? await i.content(receiptId) : null });
+  }
+  return { ...data, messages: words, messagesTruncated: data.interactions.length > words.length };
+}
+
 const chosen = (v: unknown) => {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > 200) throw new BadRequest("too many items");
@@ -102,6 +151,44 @@ const chosen = (v: unknown) => {
 };
 
 const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Promise<unknown>][] = [
+  ...knowledgeRoutes,
+  ["GET", /^\/api\/messages$/, messages],
+  ["GET", /^\/api\/messages\/([^/]+)$/, message],
+  ["POST", /^\/api\/messages\/([^/]+)\/link$/, async (tx, i) => {
+    const found = await messageMeta(tx, uuid(i.ids[0]));
+    return linkMessage(tx, found.id, uuid(i.body.customerId), found.correlationId);
+  }],
+  ["POST", /^\/api\/messages\/([^/]+)\/customer$/, async (tx, i) => {
+    const found = await messageMeta(tx, uuid(i.ids[0]));
+    const id = await createCustomer(tx, oneOf(i.body.kind, ["individual", "organisation"] as const));
+    await linkMessage(tx, found.id, id, found.correlationId);
+    return { id };
+  }],
+  ["GET", /^\/api\/identity\/uncertain$/, (tx) => uncertainDecisions(tx)],
+  ["GET", /^\/api\/trace\/([^/]+)$/, async (tx, i) => {
+    await tx.query("SELECT app.require('customer.read')");
+    return traceEvents(tx, uuid(i.ids[0]));
+  }],
+  ["GET", /^\/api\/connections$/, (tx) => listConnections(tx)],
+  ["POST", /^\/api\/connections$/, (tx, i) => createConnection(tx, {
+    channel: oneOf(i.body.channel, ["webhook", "email"] as const), secretName: secretName(i.body.secretName), ...connectionSettings(i.body) })],
+  ["POST", /^\/api\/connections\/([^/]+)$/, (tx, i) => updateConnection(tx, uuid(i.ids[0]), connectionSettings(i.body))],
+  ["POST", /^\/api\/connections\/([^/]+)\/revoke$/, (tx, i) => revokeConnection(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/sources\/([^/]+)\/revoke$/, (tx, i) => revokeIdentitySource(tx, uuid(i.ids[0]))],
+  ["GET", /^\/api\/manual-sources$/, (tx) => manualSources(tx)],
+  ["POST", /^\/api\/customers$/, async (tx, i) => ({ id: await createCustomer(tx, oneOf(i.body.kind, ["individual", "organisation"] as const)) })],
+  ["POST", /^\/api\/customers\/([^/]+)\/identifiers$/, (tx, i) => addIdentifier(tx, uuid(i.ids[0]), {
+    kind: oneOf(i.body.kind, ["email", "phone", "external"] as const), value: text(i.body.value, 320), sourceId: uuid(i.body.sourceId) })],
+  ["POST", /^\/api\/customers\/([^/]+)\/facts$/, (tx, i) => recordFact(tx, uuid(i.ids[0]), {
+    attribute: oneOf(i.body.attribute, FACT_ATTRIBUTES), value: text(i.body.value, 500), sourceId: uuid(i.body.sourceId),
+    replace: i.body.replace === true })],
+  ["POST", /^\/api\/relationships$/, (tx, i) => addRelationship(tx, { personId: uuid(i.body.personId),
+    organisationId: uuid(i.body.organisationId), relation: oneOf(i.body.relation, RELATIONS), sourceId: uuid(i.body.sourceId) })],
+  ["POST", /^\/api\/relationships\/([^/]+)\/end$/, (tx, i) => endRelationship(tx, uuid(i.ids[0]))],
+  ["GET", /^\/api\/customers\/([^/]+)\/export$/, exported],
+  ["GET", /^\/api\/customers\/([^/]+)\/reassignments$/, (tx, i) => reassignmentsOf(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/reassignments\/([^/]+)\/undo$/, (tx, i) => undoReassignment(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/duplicates\/scan$/, (tx) => scanDuplicates(tx)],
   ["GET", /^\/api\/knowledge$/, (tx) => library(tx)],
   ["GET", /^\/api\/knowledge\/versions\/([^/]+)$/, (tx, i) => versionText(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/knowledge\/search$/, (tx, i) => search(tx, { query: text(i.body.query, 500),
@@ -161,12 +248,18 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["GET", /^\/api\/agent\/handoffs$/, (tx) => listHandoffs(tx)],
   ["POST", /^\/api\/agent\/handoffs\/([^/]+)\/claim$/, (tx, i) => claimHandoff(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/agent\/handoffs\/([^/]+)\/resolve$/, (tx, i) => resolveHandoff(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["POST", /^\/api\/agent\/handoffs\/([^/]+)\/assign$/, (tx, i) => assignHandoff(tx, uuid(i.ids[0]), {
+    ...(i.body.assignedTo === undefined ? {} : { assignedTo: i.body.assignedTo === null ? null : uuid(i.body.assignedTo) }),
+    ...(i.body.dueAt === undefined ? {} : { dueAt: i.body.dueAt === null ? null : text(i.body.dueAt, 40) }) })],
   ["GET", /^\/api\/agent\/policy$/, (tx) => agentPolicy(tx)],
   ["POST", /^\/api\/agent\/policy$/, (tx, i) => {
     if (!Array.isArray(i.body.disabledTools) || i.body.disabledTools.length > 20) throw new BadRequest("choose tools");
     return setAgentPolicy(tx, { enabled: i.body.enabled === true,
-      disabledTools: i.body.disabledTools.map((t) => oneOf(t, ["customer.context.read", "knowledge.search", "reply.propose"] as const)),
-      maxConcurrent: Math.max(1, whole(i.body.maxConcurrent, 10)), maxRunsPerHour: whole(i.body.maxRunsPerHour, 500) });
+      disabledTools: i.body.disabledTools.map((t) => oneOf(t, ["customer.context.read", "case.history.read", "knowledge.search", "reply.propose"] as const)),
+      maxConcurrent: Math.max(1, whole(i.body.maxConcurrent, 10)), maxRunsPerHour: whole(i.body.maxRunsPerHour, 500),
+      // Not given leaves it as it was; null means handoffs get no due time.
+      ...(i.body.handoffDueMinutes === undefined ? {}
+        : { handoffDueMinutes: i.body.handoffDueMinutes === null ? null : Math.max(1, whole(i.body.handoffDueMinutes, 100_000)) }) });
   }],
   ["POST", /^\/api\/agent\/runs\/([^/]+)\/cancel$/, (tx, i) => cancelRun(tx, uuid(i.ids[0]))],
   ["GET", /^\/api\/retention$/, async (tx) => ({ days: await retentionDays(tx) })],
@@ -207,6 +300,7 @@ const file = (name: string, type: string) => [type, readFileSync(new URL(`public
 const STATIC: Record<string, readonly [string, Buffer]> = {
   "/": file("index.html", "text/html; charset=utf-8"),
   "/app.js": file("app.js", "text/javascript; charset=utf-8"),
+  "/knowledge-views.js": file("knowledge-views.js", "text/javascript; charset=utf-8"),
   "/app.css": file("app.css", "text/css; charset=utf-8"),
 };
 const HEADERS = {
@@ -216,6 +310,7 @@ const HEADERS = {
 
 export function createConsoleHandler(deps: {
   appPool: Pool;
+  contentPool?: Pool; // role mr_content; without it message words cannot be shown
   auth: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
   log: (name: string, fields?: Record<string, string | number>) => void;
 }) {
@@ -243,7 +338,11 @@ export function createConsoleHandler(deps: {
         const content = await pdfText(fileBytes(body.content)).catch((error: Error) => { throw new BadRequest(error.message); });
         body = { ...body, format: "text", content };
       }
-      const input: Input = { ids: route[1].exec(url.pathname)!.slice(1), query: url.searchParams, body };
+      const words = async (receiptId: string) => {
+        if (!deps.contentPool) throw Object.assign(new Error("reading messages is not configured"), { code: "55000" });
+        return withTenant(deps.contentPool, token, (tx) => textFor(tx, receiptId));
+      };
+      const input: Input = { ids: route[1].exec(url.pathname)!.slice(1), query: url.searchParams, body, content: words };
       const result = await withTenant(deps.appPool, token, async (tx) => {
         // The console acts only for people: a token without one is the system's and is refused here.
         const who = (await tx.query("SELECT app.current_principal() AS who")) as { rows: { who: string | null }[] };

@@ -66,13 +66,23 @@ const nothing = (text) => h("li", { class: "empty" }, text);
 
 async function listRecords() {
   const found = await api(`/api/customers?q=${encodeURIComponent($("q").value)}`);
-  $("list").replaceChildren(...found.map((c) => item(c.name || c.identifier || `Record ${short(c.id)}`,
+  const create = (kind, label) => item(label, "Record by hand", async () => {
+    if (!window.confirm(`Create a new ${kind} record?`)) return;
+    const { id } = await api("/api/customers", { kind });
+    await listRecords();
+    await openRecord(id);
+  });
+  $("list").replaceChildren(create("individual", "New person"), create("organisation", "New organisation"), ...found.map((c) => item(c.name || c.identifier || `Record ${short(c.id)}`,
     `${c.kind}${c.state === "merged" ? ", merged" : ""} · ${c.identifier || short(c.id)}`, () => openRecord(c.id))),
     ...(found.length ? [] : [nothing("No record matches. Search needs the whole address, number or ID.")]));
 }
 async function listDuplicates() {
   const found = await api("/api/duplicates");
-  $("list").replaceChildren(...found.map((d) => item(`${short(d.customerA)} and ${short(d.customerB)}`,
+  $("list").replaceChildren(item("Look for duplicates", "Checks existing records for shared addresses and numbers", async () => {
+    const { found: added } = await api("/api/duplicates/scan", {});
+    await listDuplicates();
+    say(`${added} new pair(s) to review.`);
+  }), ...found.map((d) => item(`${short(d.customerA)} and ${short(d.customerB)}`,
     d.classification === "conflicting_verified" ? "Verified details contradict" : "Share an unverified detail",
     () => openComparison(d.customerA, d.customerB))), ...(found.length ? [] : [nothing("No pairs are waiting for review.")]));
 }
@@ -87,6 +97,8 @@ async function openRecord(id, sensitive = false) {
   const c = await api(`/api/customers/${id}/context${sensitive ? "?sensitive=1" : ""}`);
   const current = c.customer.id;
   const merges = await api(`/api/customers/${current}/merges`).catch(() => []); // only reviewers may see them
+  const moves = await api(`/api/customers/${current}/reassignments`).catch(() => []);
+  const sources = await api("/api/manual-sources").catch(() => []);
   const name = [...new Set(c.facts.filter((f) => f.attribute === "display_name").map((f) => f.value))].sort().join(" / ");
   show(
     h("h2", null, name || `Record ${short(current)}`),
@@ -96,6 +108,7 @@ async function openRecord(id, sensitive = false) {
     c.restricted.length ? h("p", null, `Withheld: ${c.restricted.join(", ")}`) : null,
     h("div", { class: "actions" },
       h("button", { type: "button", onclick: run(() => openRecord(id, !sensitive)) }, sensitive ? "Hide full details" : "Show full details"),
+      h("button", { type: "button", onclick: run(() => download(current)) }, "Export data"),
       h("button", { type: "button", class: "danger", onclick: run(() => erase(current)) }, "Erase customer")),
     h("h3", null, "Identifiers"),
     table(["Type", "Value", "Status", "Last seen", ""], c.identifiers.map((i) => [i.kind, i.value,
@@ -107,14 +120,29 @@ async function openRecord(id, sensitive = false) {
     table(["Attribute", "Value", "Status", "Recorded"], c.facts.map((f) => [f.attribute.replaceAll("_", " "), f.value,
       f.verification === "verified" ? "Verified" : "Not verified", `${when(f.recordedAt)}${f.stale ? " (old)" : ""}`]), "No facts recorded."),
     h("h3", null, "Relationships"),
-    table(["Relation", "Person", "Organisation", "Status"], c.relationships.map((r) => [r.relation.replaceAll("_", " "),
-      short(r.personId), short(r.organisationId), r.verification]), "No relationships."),
+    table(["Relation", "Person", "Organisation", "Status", ""], c.relationships.map((r) => [r.relation.replaceAll("_", " "),
+      short(r.personId), short(r.organisationId), r.verification, h("button", { type: "button", onclick: run(async () => {
+        if (!window.confirm("End this relationship?")) return;
+        await api(`/api/relationships/${r.id}/end`, {});
+        await openRecord(id);
+      }) }, "End")]), "No relationships."),
+    h("h3", null, "Record by hand"),
+    sources.length ? manualForms(c.customer, sources, id)
+      : h("p", { class: "empty" }, "Register a source of type Manual entry under Sources first."),
     h("h3", null, "Recent messages"),
-    table(["Message", "Linked", "Ask AI"], c.interactions.map((x) => [x.receiptId, when(x.linkedAt),
-      [["triage", "Triage"], ["reply_draft", "Draft reply"], ["cited_reply", "Draft from knowledge"], ["agent_reply", "Prepare with agent"]].map(([task, label]) => h("button", { type: "button", onclick: run(async () => {
-        const { id } = await api("/api/ai/tasks", { task, receiptId: x.receiptId });
-        say(id ? "Queued. The result appears under AI." : "Already asked for this message.");
-      }) }, label))]), "No messages are linked."),
+    table(["Message", "Linked", "Ask AI"], c.interactions.map((x) => [
+      h("button", { type: "button", onclick: run(() => openMessage(x.receiptId)) }, `Read ${short(x.receiptId)}`), when(x.linkedAt),
+      askButtons(x.receiptId)]), "No messages are linked."),
+    moves.length ? h("h3", null, "Items moved after a reversed merge") : null,
+    moves.length ? table(["When", "What", "Reason", ""], moves.map((r) => [when(r.at),
+      `${r.items} item(s) from ${short(r.survivorId)} to ${short(r.sourceId)}${r.undone ? ", undone" : ""}`, r.reason,
+      r.undone ? "" : h("button", { type: "button", onclick: run(async () => {
+        const reason = await ask("Undo this move?", "The items go back to the record they were moved from.", "Undo move");
+        if (reason === null) return;
+        await api(`/api/reassignments/${r.id}/undo`, { reason });
+        await openRecord(id);
+        say("Move undone");
+      }) }, "Undo")]), "") : null,
     merges.length ? h("h3", null, "Merge history") : null,
     merges.length ? table(["When", "What", "Reason", ""], merges.map((m) => [when(m.at),
       `${short(m.sourceId)} into ${short(m.survivorId)}${m.reversedAt ? ", reversed" : ""}`, m.reason,
@@ -157,6 +185,171 @@ async function reverse(m, id) {
   say("Merge reversed");
   await listRecords();
   await openArrivals(m);
+}
+
+const askButtons = (receiptId) => [["triage", "Triage"], ["reply_draft", "Draft reply"], ["interpret", "Interpret"],
+  ["cited_reply", "Draft from knowledge"], ["agent_reply", "Prepare with agent"]].map(([task, label]) =>
+  h("button", { type: "button", onclick: run(async () => {
+    const { id } = await api("/api/ai/tasks", { task, receiptId });
+    say(id ? "Queued. The result appears when the worker has run." : "Already asked for this message.");
+  }) }, label));
+
+// ---- recording by hand ---------------------------------------------------------------------------------------------------------
+function manualForms(customer, sources, id) {
+  const select = (values) => h("select", null, values.map(([v, label]) => h("option", { value: v }, label ?? v.replaceAll("_", " "))));
+  const source = select(sources.map((s) => [s.id, s.label]));
+  const input = (label, max) => h("input", { required: true, maxlength: max, autocomplete: "off", "aria-label": label, placeholder: label });
+  const save = (send) => run(async () => { await send(); await openRecord(id); say("Recorded, not verified"); });
+  const kind = select([["email"], ["phone"], ["external", "provider ID"]]), value = input("Identifier", "320");
+  const attribute = select([["display_name"], ["preferred_language"], ["company_name"], ["postal_address"], ["date_of_birth"]]);
+  const fact = input("Value", "500"), replace = h("input", { type: "checkbox" });
+  const relation = select([["authorised_contact"], ["billing_contact"], ["shipping_contact"], ["representative"], ["owner"]]);
+  const organisation = customer.kind === "organisation";
+  const other = input(organisation ? "Person's record ID" : "Organisation's record ID", "36");
+  return h("div", null,
+    h("label", null, "Source ", source),
+    h("form", { onsubmit: save(() => api(`/api/customers/${customer.id}/identifiers`,
+      { kind: kind.value, value: value.value, sourceId: source.value })) }, kind, " ", value, " ", h("button", null, "Add identifier")),
+    h("form", { onsubmit: save(() => api(`/api/customers/${customer.id}/facts`,
+      { attribute: attribute.value, value: fact.value, sourceId: source.value, replace: replace.checked })) },
+      attribute, " ", fact, " ", h("label", { class: "choice" }, replace, " Replaces what this source said before"),
+      " ", h("button", null, "Add fact")),
+    h("form", { onsubmit: save(() => api("/api/relationships", { relation: relation.value, sourceId: source.value,
+      personId: organisation ? other.value.trim() : customer.id, organisationId: organisation ? customer.id : other.value.trim() })) },
+      relation, " ", other, " ", h("button", null, "Add relationship")));
+}
+
+async function download(id) {
+  if (!window.confirm("Download everything held about this customer, unmasked? The export is recorded.")) return;
+  const data = await api(`/api/customers/${id}/export`);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  h("a", { href: url, download: `customer-${id}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  say(data.messagesTruncated ? "Exported. Only the newest 200 messages are included." : "Exported");
+}
+
+// ---- messages ------------------------------------------------------------------------------------------------------------------
+async function listMessages(filter = "all", before = null) {
+  const found = await api(`/api/messages?filter=${filter}${before ? `&before=${encodeURIComponent(before)}` : ""}`);
+  const pick = (value, label) => item(label, value === filter ? "Shown now" : "", () => listMessages(value));
+  $("list").replaceChildren(pick("all", "All messages"), pick("unlinked", "Without a customer"), pick("quarantined", "Quarantined"),
+    ...found.messages.map((m) => item(`${m.connection} · ${short(m.id)}`,
+      `${when(m.receivedAt)} · ${m.status === "quarantined" ? "quarantined" : m.customerId ? "linked" : "no customer"}${m.hasBody ? "" : " · content erased"}`,
+      () => openMessage(m.id))),
+    ...(found.messages.length ? [] : [nothing("No messages here.")]),
+    ...(found.next ? [item("Older messages", "", () => listMessages(filter, found.next))] : []));
+}
+
+async function openMessage(id) {
+  const { message: m, sender, customerId, text } = await api(`/api/messages/${id}`);
+  const readings = m.status === "accepted" ? await api(`/api/receipts/${id}/interpretations`).catch(() => []) : [];
+  const customer = h("input", { required: true, maxlength: "36", autocomplete: "off", size: "42", "aria-label": "Customer ID" });
+  const linked = async (message) => { await openMessage(id); say(message); };
+  const create = (kind, label) => h("button", { type: "button", onclick: run(async () => {
+    if (!window.confirm(`Create a new ${kind} and link this message to it? A link changes only by merging records.`)) return;
+    await api(`/api/messages/${id}/customer`, { kind });
+    await linked("Created and linked");
+  }) }, label);
+  const shown = (v) => (v !== null && typeof v === "object" ? JSON.stringify(v) : String(v ?? ""));
+  show(
+    h("h2", null, `Message ${short(id)}`),
+    h("p", { class: "tag" }, `${m.connection} (${m.channel}) · ${when(m.receivedAt)} · ${m.status}${m.reason ? `: ${m.reason}` : ""}`),
+    sender ? h("p", null, `Says it is from: ${[sender.name, sender.email, sender.phone, sender.externalId].filter(Boolean).join(" · ")}`) : null,
+    text === null ? h("p", { class: "empty" }, "There is no readable text: it is erased, quarantined or in a form that is not read.")
+      : h("pre", { class: "document" }, text),
+    h("div", { class: "actions" },
+      customerId ? h("button", { type: "button", onclick: run(() => openRecord(customerId)) }, "Open customer") : null,
+      h("button", { type: "button", onclick: run(() => openMessageTrace(m.correlationId)) }, "Trace")),
+    m.status === "accepted" ? h("h3", null, "Ask AI") : null,
+    m.status === "accepted" ? h("div", { class: "actions" }, askButtons(id)) : null,
+    readings.length ? h("h3", null, "Interpretations") : null,
+    ...readings.map((r) => h("section", null,
+      h("h4", null, `Generation ${r.generation}${r.current ? "" : " (older)"}: ${r.status}`),
+      table(["Field", "Value"], Object.entries((r.correction?.result ?? r.result) || {}).map(([k, v]) => [k, shown(v)]), "Nothing."))),
+    customerId ? null : h("h3", null, "Who is this?"),
+    customerId ? null : h("form", { onsubmit: run(async () => {
+      if (!window.confirm("Link this message to that record? A link changes only by merging records.")) return;
+      await api(`/api/messages/${id}/link`, { customerId: customer.value.trim() });
+      await linked("Linked");
+    }) }, h("label", null, "Customer record ID (find it under Records)"), customer, " ", h("button", null, "Link")),
+    customerId ? null : h("div", { class: "actions" }, create("individual", "Link to a new person"), create("organisation", "Link to a new organisation")),
+  );
+}
+
+async function openMessageTrace(correlationId) {
+  const found = await api(`/api/trace/${correlationId}`);
+  show(
+    h("h2", null, "Trace"),
+    h("p", { class: "tag" }, `correlation ${correlationId}`),
+    table(["When", "Event", "Consumer", "State", "Attempts", "Last error"], found.map((e) => [when(e.recordedAt), e.type,
+      e.consumer ?? "", e.state ?? "", e.attempts ?? "", e.lastError ?? ""]), "Nothing was published for this message."),
+  );
+}
+
+// ---- messages the rules would not link on their own -----------------------------------------------------------------------------
+async function listUncertain() {
+  const found = await api("/api/identity/uncertain");
+  $("list").replaceChildren(...found.map((d) => item(`Message ${short(d.receiptId)}`,
+    `${d.outcome.replaceAll("_", " ").toLowerCase()}${d.candidates.length ? ` · ${d.candidates.length} possible record(s)` : ""}`,
+    async () => {
+      await openMessage(d.receiptId);
+      $("view").append(h("h3", null, "Possible records"),
+        h("p", null, d.reasons.join(", ").replaceAll("_", " ")),
+        ...(d.candidates.length ? d.candidates.map((id) => h("p", null, `${id} `,
+          h("button", { type: "button", onclick: run(() => openRecord(id)) }, "Look"), " ",
+          h("button", { type: "button", onclick: run(async () => {
+            if (!window.confirm(`Link this message to ${short(id)}? A link changes only by merging records.`)) return;
+            await api(`/api/messages/${d.receiptId}/link`, { customerId: id });
+            await listUncertain();
+            await openMessage(d.receiptId);
+            say("Linked");
+          }) }, "Link"))) : [h("p", { class: "empty" }, "None found.")]));
+    })), ...(found.length ? [] : [nothing("No message is waiting for a decision.")]));
+}
+
+// ---- inbound connections -----------------------------------------------------------------------------------------------------
+async function openConnections() {
+  const found = await api("/api/connections");
+  const number = (value, max, label) => h("input", { type: "number", required: true, min: "1", max, value, "aria-label": label });
+  const channel = h("select", null, h("option", { value: "webhook" }, "Webhook"), h("option", { value: "email" }, "Email"));
+  const label = h("input", { id: "conn-label", required: true, maxlength: "80", autocomplete: "off" });
+  const secret = h("input", { id: "conn-secret", required: true, maxlength: "64", pattern: "[A-Za-z0-9_\\-]+", autocomplete: "off" });
+  const rate = number("", "60000", "Messages per minute"), keep = number("", "3650", "Days content is kept");
+  const row = (c) => {
+    const name = h("input", { value: c.label, maxlength: "80", "aria-label": "Name" });
+    const perMinute = number(c.maxPerMinute, "60000", "Messages per minute"), days = number(c.retentionDays, "3650", "Days content is kept");
+    if (c.state !== "active") return [c.label, c.channel, c.id, c.maxPerMinute, c.retentionDays, "Revoked"];
+    return [name, c.channel, c.id, perMinute, days, [
+      h("button", { type: "button", onclick: run(async () => {
+        if (Number(days.value) < c.retentionDays && !window.confirm("Shorter retention erases older message content at the next sweep. Continue?")) return;
+        await api(`/api/connections/${c.id}`, { label: name.value, maxPerMinute: Number(perMinute.value), retentionDays: Number(days.value) });
+        await openConnections();
+        say("Saved");
+      }) }, "Save"),
+      h("button", { type: "button", class: "danger", onclick: run(async () => {
+        if (!window.confirm(`Revoke ${c.label}? What it sends is refused from now on. This cannot be undone.`)) return;
+        await api(`/api/connections/${c.id}/revoke`, {});
+        await openConnections();
+        say("Revoked");
+      }) }, "Revoke")]];
+  };
+  show(
+    h("h2", null, "Inbound connections"),
+    table(["Name", "Type", "Connection ID", "Per minute", "Days kept", ""], found.map(row), "No connections yet."),
+    h("h3", null, "New connection"),
+    h("form", { onsubmit: run(async () => {
+      const made = await api("/api/connections", { channel: channel.value, label: label.value, secretName: secret.value,
+        maxPerMinute: Number(rate.value), retentionDays: Number(keep.value) });
+      await openConnections();
+      say(`Created. Whoever runs the platform must put its secret in the file connections/${made.secretRef}.`);
+    }) },
+      h("label", null, "Type"), channel,
+      h("label", { for: "conn-label" }, "Name"), label,
+      h("label", { for: "conn-secret" }, "Secret name"), secret,
+      h("label", null, "Most messages per minute"), rate,
+      h("label", null, "Days message content is kept"), keep,
+      h("p", null, h("button", null, "Create connection"))),
+  );
 }
 
 // ---- data that arrived while two records were one ----------------------------------------------------------------------------
@@ -260,6 +453,7 @@ async function openAi() {
   });
   const atOnce = h("input", { id: "at-once", type: "number", min: "1", max: "10", value: limits.maxConcurrent });
   const perHour = h("input", { id: "per-hour", type: "number", min: "0", max: "500", value: limits.maxRunsPerHour });
+  const dueIn = h("input", { id: "due-in", type: "number", min: "1", value: limits.handoffDueMinutes ?? "" });
   const claim = (id) => run(async () => { await api(`/api/agent/handoffs/${id}/claim`, {}); await openAi(); });
   const resolve = (id) => run(async () => {
     const reason = await ask("Close this handoff", "Say what you did about this message.", "Close");
@@ -282,6 +476,8 @@ async function openAi() {
   const perRequest = h("input", { id: "per-request", type: "number", min: "0", step: "0.01", value: p.maxRequestMicros / 1e6 });
   const perDayInput = h("input", { id: "per-day", type: "number", min: "0", value: p.maxRequestsPerDay ?? "" });
   const citedInput = h("input", { type: "checkbox" });
+  const interpretInput = h("input", { type: "checkbox" });
+  interpretInput.checked = !!p.automaticInterpretation;
   citedInput.checked = !!p.automaticCitedReply;
   const retention = h("input", { id: "keep", type: "number", min: "0", value: p.maxRetentionDays ?? "" });
   const data = h("select", { id: "data" }, ["public", "personal", "sensitive"].map((v) =>
@@ -312,14 +508,16 @@ async function openAi() {
       going.includes(r.state) && !r.cancelRequested ? h("button", { type: "button", onclick: cancel(r.id) }, "Stop") : ""]),
       "No agent runs yet."),
     h("h3", null, "Handed to a person"),
-    table(["Message", "Why", "Run ended as", "Since", ""], handoffs.map((x) => [short(x.receiptId), x.reason, x.runState, when(x.createdAt),
+    table(["Message", "Why", "Run ended as", "Since", "Due", ""], handoffs.map((x) => [short(x.receiptId), x.reason, x.runState, when(x.createdAt),
+      x.dueAt ? `${when(x.dueAt)}${x.overdue ? " (overdue)" : ""}${x.assignedToMe ? ", yours" : ""}` : x.assignedToMe ? "Yours" : "",
       x.state === "open" ? h("button", { type: "button", onclick: claim(x.id) }, "Take it")
         : h("button", { type: "button", onclick: resolve(x.id) }, x.mine ? "Close" : "Close (someone else has it)")]), "Nothing is waiting."),
     h("h3", null, "Agent limits"),
     h("form", { onsubmit: run(async () => {
       await api("/api/agent/policy", { enabled: agentOn.checked,
         disabledTools: toolBoxes.filter(([, input]) => input.checked).map(([id]) => id),
-        maxConcurrent: Number(atOnce.value), maxRunsPerHour: Number(perHour.value) });
+        maxConcurrent: Number(atOnce.value), maxRunsPerHour: Number(perHour.value),
+        handoffDueMinutes: dueIn.value === "" ? null : Number(dueIn.value) });
       say("Agent limits saved");
       await openAi();
     }) },
@@ -327,6 +525,7 @@ async function openAi() {
       toolBoxes.map(([id, input]) => h("label", { class: "choice" }, input, ` Switch off ${id}`)),
       h("label", { for: "at-once" }, "Runs at the same time"), atOnce,
       h("label", { for: "per-hour" }, "Runs started per hour"), perHour,
+      h("label", { for: "due-in" }, "Minutes to work a handoff (blank: no due time)"), dueIn,
       h("p", null, h("button", null, "Save agent limits"))),
     h("h3", null, "Spend this month"),
     table(["Model", "Requests", "Failed", "Calculated cost", "Estimated", "Average ms"],
@@ -340,6 +539,7 @@ async function openAi() {
     h("h3", null, "Settings"),
     h("form", { onsubmit: run(async () => {
       await api("/api/ai/policy", { enabled: on.checked, automaticTriage: auto.checked, automaticCitedReply: citedInput.checked,
+        automaticInterpretation: interpretInput.checked,
         providers: providers.filter(([, , input]) => input.checked).map(([id]) => id), maxClassification: data.value,
         maxRetentionDays: retention.value === "" ? null : Number(retention.value),
         monthlyBudgetMicros: Math.round(Number(budget.value) * 1e6), maxRequestMicros: Math.round(Number(perRequest.value) * 1e6),
@@ -348,7 +548,7 @@ async function openAi() {
       await openAi();
     }) },
       h("label", { for: "per-day" }, "Most model requests in a day (blank for no limit)"), perDayInput,
-      onRow, autoRow, h("label", { class: "choice" }, citedInput, " Draft a reply from published knowledge for each new message"), providers.map(([, row]) => row),
+      onRow, autoRow, h("label", { class: "choice" }, interpretInput, " Interpret each new message automatically"), h("label", { class: "choice" }, citedInput, " Draft a reply from published knowledge for each new message"), providers.map(([, row]) => row),
       h("label", { for: "budget" }, "Monthly budget (US dollars)"), budget,
       h("label", { for: "per-request" }, "Most one request may cost (US dollars)"), perRequest,
       h("label", { for: "data" }, "Most sensitive data a model may receive"), data,
@@ -472,8 +672,14 @@ async function openSources() {
   show(
     h("h2", null, "Where customer details come from"),
     h("p", null, "Messages from a source that is not registered are not linked to any customer."),
-    table(["Name", "Type", "Account", "Trust"], found.map((s) => [s.label, s.system, s.account,
-      s.revokedAt ? "Revoked" : s.authoritative ? "Authoritative" : "Not authoritative"]), "No sources are registered."),
+    table(["Name", "Type", "Account", "Trust", ""], found.map((s) => [s.label, s.system, s.account,
+      s.revokedAt ? "Revoked" : s.authoritative ? "Authoritative" : "Not authoritative",
+      s.revokedAt ? "" : h("button", { type: "button", class: "danger", onclick: run(async () => {
+        if (!window.confirm(`Revoke ${s.label}? This cannot be undone, and the same account cannot be registered again.`)) return;
+        await api(`/api/sources/${s.id}/revoke`, {});
+        await openSources();
+        say("Source revoked");
+      }) }, "Revoke")]), "No sources are registered."),
     h("h3", null, "Register a source"),
     h("form", { onsubmit: run(async () => {
       if (authoritative.checked && !window.confirm("Believe this source's own identifiers, and let it create customers?")) return;
@@ -669,6 +875,9 @@ $("signout").addEventListener("click", run(async () => {
 }));
 $("show-records").addEventListener("click", run(listRecords));
 $("show-duplicates").addEventListener("click", run(listDuplicates));
+$("show-messages").addEventListener("click", run(() => listMessages()));
+$("show-identity").addEventListener("click", run(listUncertain));
+$("show-connections").addEventListener("click", run(openConnections));
 $("show-retention").addEventListener("click", run(openRetention));
 $("show-ai").addEventListener("click", run(openAi));
 $("show-agents").addEventListener("click", run(openAgents));

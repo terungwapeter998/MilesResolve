@@ -35,18 +35,22 @@ export async function runAgent(run: AgentRun, system: Run, asRequester: Run, log
   const started = new Map<number, { tool: string; at: number }>();
 
   const ports: Ports = {
-    async model(kind, input) {
+    async model(kind, input, signal) {
+      gatewayFailure = ""; // a failed follow-up plan that the run survived is not why a later step failed
       try {
         if (kind !== "compose") {
           // A plan is made from the message alone, and on a second try from the queries that found nothing: never from
           // anything a tool returned.
-          const note = kind === "replan" ? `\nThese searches found nothing, so word any new search differently: ${input.emptyQueries!.join("; ")}` : "";
-          const answer = JSON.parse(await run.ask("agent_plan", frame(redact(message + note).text))) as { steps: { tool: string; query: string }[] };
+          // Our note goes after the customer's fence, not inside it. The queries are the model's words: one line each.
+          const note = kind === "replan" ? "\nThese searches found nothing, so word any new search differently: "
+            + redact(input.emptyQueries!.map((q) => q.replaceAll(/[\s<>]+/g, " ")).join("; ")).text : "";
+          const answer = JSON.parse(await run.ask("agent_plan", frame(message) + note, [], { signal, replan: kind === "replan" })) as
+            { steps: { tool: string; query: string }[] };
           return JSON.stringify({ steps: answer.steps.map((s) =>
             ({ tool: s.tool, args: s.tool === "knowledge.search" ? { query: s.query } : {} })) });
         }
         const found = input.results.map((r) => ({ text: redact(readable(r.tool, r.output)).text }));
-        const answer = JSON.parse(await run.ask("agent_compose", withPassages(message, found), input.results.map((r) => r.output))) as { reply: string; needsHuman: boolean; asksCustomer: boolean };
+        const answer = JSON.parse(await run.ask("agent_compose", withPassages(message, found), input.results.map((r) => r.output), { signal })) as { reply: string; needsHuman: boolean; asksCustomer: boolean };
         needsHuman = answer.needsHuman;
         asksCustomer = answer.asksCustomer;
         return answer.reply;
@@ -91,15 +95,15 @@ export async function runAgent(run: AgentRun, system: Run, asRequester: Run, log
           `${f.attribute}: ${f.value} (${f.verification}${f.stale ? ", old" : ""})`.slice(0, 200));
         return JSON.stringify({ linked: true, facts, conflicts: context.conflicts.slice(0, 10) });
       }),
+      // Needs customer.read as well as ai.use, and reading the customer's history is recorded like any other context read.
       "case.history.read": () => asRequester(async (tx) => {
-        const earlier = (await tx.query(
-          `SELECT other.receipt_id AS id FROM app.interaction_customer this
-           JOIN app.interaction_customer other ON other.customer_id = this.customer_id AND other.tenant_id = this.tenant_id
-           WHERE this.receipt_id = $1 AND other.receipt_id <> $1 LIMIT 50`, [receiptId])) as { rows: { id: string }[] };
-        const linked = (await tx.query("SELECT 1 FROM app.interaction_customer WHERE receipt_id = $1 LIMIT 1", [receiptId])) as
-          { rows: unknown[] };
-        const replies = await approvedReplies(tx, earlier.rows.map((r) => r.id));
-        return JSON.stringify({ linked: linked.rows.length > 0, replies: replies.map((r) => r.slice(0, 1_200)) });
+        const linked = (await tx.query("SELECT customer_id AS id FROM app.interaction_customer WHERE receipt_id = $1 LIMIT 1",
+          [receiptId])) as { rows: { id: string }[] };
+        if (!linked.rows[0]) return JSON.stringify({ linked: false, replies: [] });
+        const context = await assembleContext(tx, { customerId: linked.rows[0].id, purpose: "ai_assist", categories: ["interactions"] });
+        const earlier = (context.interactions ?? []).map((i) => i.receiptId).filter((id) => id !== receiptId);
+        const replies = await approvedReplies(tx, earlier);
+        return JSON.stringify({ linked: true, replies: replies.map((r) => r.slice(0, 1_200)) });
       }),
       "knowledge.search": (args) => asRequester(async (tx) => {
         const found = await search(tx, { query: args.query!, purpose: "customer_reply", limit: 3 });
@@ -120,6 +124,25 @@ export async function runAgent(run: AgentRun, system: Run, asRequester: Run, log
   if (out.state === "completed") return { ok: true, outcome: "proposed" };
   const reason = gatewayFailure && out.reason === "runtime_error" ? gatewayFailure : out.reason;
   return { ok: false, outcome: /^[a-z_]{1,40}$/.test(reason) ? reason : "agent_failed" };
+}
+
+/**
+ * An agent task ended without success and no move of its run announced it: refused at admission, or interrupted. Runs in the
+ * transaction that ends the task, after the database has moved any unfinished run to review and opened the handoff.
+ */
+export async function announceEnd(tx: Tx, end: { taskId: string; correlationId: string; outcome: string }, log: Log): Promise<void> {
+  let state = "failed", reason = end.outcome;
+  if (!ADMISSION.has(end.outcome)) {
+    const run = (await tx.query("SELECT state, reason FROM app.agent_run WHERE task_id = $1", [end.taskId])) as
+      { rows: { state: string; reason: string }[] };
+    // Any other ending of a run was published with the move that ended it.
+    const row = run.rows[0];
+    if (row?.reason !== "interrupted") return;
+    ({ state, reason } = row);
+    log("agent.run", { state, code: reason, trace_id: end.correlationId.replaceAll("-", "") });
+  }
+  await publish(tx, { type: "agent.run_finished", version: 1, aggregateType: "agent_run", aggregateId: end.taskId,
+    correlationId: end.correlationId, data: { runId: end.taskId, state, reason: reason.slice(0, 40) } });
 }
 
 /** A tool's checked answer, as the words the model is given. */

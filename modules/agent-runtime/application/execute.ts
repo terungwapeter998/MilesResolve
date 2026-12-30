@@ -27,6 +27,8 @@ export interface Ports {
 
 export interface Outcome { state: RunState; reason: string; completed: string[] }
 
+const CANCEL_CHECK_MS = 2_000; // how often a model call in progress is checked for a request to stop
+
 const foundNothing = (output: string) => (JSON.parse(output) as { passages: string[] }).passages.length === 0;
 const sameCall = (s: Step) => JSON.stringify([s.tool.id, ...Object.keys(s.tool.input).map((k) => s.args[k]!.trim().toLowerCase())]);
 
@@ -56,6 +58,19 @@ export async function execute(purpose: string, ports: Ports,
     now() >= deadline ? finish("timed_out", "deadline")
       : (await ports.cancelled()) ? finish("cancelled", "cancelled") : null;
 
+  /** One model call. The signal aborts at the run's deadline, or soon after a person asks the run to stop. */
+  const think = async (kind: "plan" | "replan" | "compose", input: Parameters<Ports["model"]>[1]): Promise<string> => {
+    const cancel = new AbortController();
+    const watch = setInterval(() => {
+      ports.cancelled().then((yes) => { if (yes) cancel.abort(); }, () => {}); // checked again between steps
+    }, CANCEL_CHECK_MS);
+    try {
+      return await ports.model(kind, input, AbortSignal.any([cancel.signal, AbortSignal.timeout(Math.max(1, deadline - now()))]));
+    } finally {
+      clearInterval(watch);
+    }
+  };
+
   /** The broker. Returns the output, or why the run must stop. */
   const invoke = async (index: number, { tool, args }: Step): Promise<{ output: string } | { stop: RunState; reason: string }> => {
     if (badArguments(tool.input, args)) return { stop: "failed", reason: "bad_arguments" };
@@ -63,7 +78,10 @@ export async function execute(purpose: string, ports: Ports,
     if ((await ports.disabled()).has(tool.id)) return { stop: "handed_off", reason: "tool_disabled" };
     if (!Object.hasOwn(ports.tools, tool.id)) return { stop: "failed", reason: "no_adapter" };
     let allowed = false;
-    try { allowed = (await ports.permitted(tool.permission)) === true; } catch { /* unavailable is not allowed */ }
+    try {
+      allowed = (await ports.permitted(tool.permission)) === true
+        && (tool.alsoRequires === undefined || (await ports.permitted(tool.alsoRequires)) === true);
+    } catch { allowed = false; /* unavailable is not allowed */ }
     if (!(await ports.begin(index, tool, args))) {
       // Refused because a person asked to stop is not the same as the step having run before.
       return (await ports.cancelled()) ? { stop: "cancelled", reason: "cancelled" } : { stop: "requires_review", reason: "already_started" };
@@ -102,7 +120,7 @@ export async function execute(purpose: string, ports: Ports,
     const offered = eligible(registry, purpose, await ports.disabled()).filter((t) => definition.tools.includes(t.id))
       .map(({ id, description, input }) => ({ id, description, input }));
     if (offered.length === 0) return await finish("handed_off", "no_eligible_tool");
-    const proposed = await ports.model("plan", { offered, results: [] }, AbortSignal.timeout(Math.max(1, deadline - now())));
+    const proposed = await think("plan", { offered, results: [] });
     const plan = validatePlan(proposed, registry, purpose, await ports.disabled(), definition);
     if (!plan.ok) return await finish("handed_off", `plan_${plan.problem}`);
 
@@ -125,8 +143,17 @@ export async function execute(purpose: string, ports: Ports,
         replanned = true;
         const search = offered.filter((t) => t.id === "knowledge.search");
         if (search.length === 0) continue;
-        const again = validatePlan(await ports.model("replan", { offered: search, results: [], emptyQueries },
-          AbortSignal.timeout(Math.max(1, deadline - now()))), registry, purpose, await ports.disabled(), definition);
+        const before = await halted();
+        if (before) return before;
+        let followUp: string;
+        try {
+          followUp = await think("replan", { offered: search, results: [], emptyQueries });
+        } catch { // only a second search is lost: the draft is made from what there is
+          const stopped = await halted();
+          if (stopped) return stopped;
+          continue;
+        }
+        const again = validatePlan(followUp, registry, purpose, await ports.disabled(), definition);
         if (!again.ok) continue; // a bad follow-up plan adds nothing; the draft is made from what there is
         const done_ = new Set(steps.map(sameCall));
         steps.push(...again.steps.filter((s) => s.tool.id === "knowledge.search" && !done_.has(sameCall(s))).slice(0, room));
@@ -136,7 +163,7 @@ export async function execute(purpose: string, ports: Ports,
     if (!(await move("composing"))) return { state, reason: "state_conflict", completed };
     const halt = await halted();
     if (halt) return halt;
-    const reply = await ports.model("compose", { offered: [], results }, AbortSignal.timeout(Math.max(1, deadline - now())));
+    const reply = await think("compose", { offered: [], results });
     if (reply.trim() === "") return await finish("handed_off", "no_reply");
     const late = await halted();
     if (late) return late;
@@ -147,6 +174,13 @@ export async function execute(purpose: string, ports: Ports,
     return await finish("completed", "draft_awaiting_review"); // drafted, not sent and not resolved
   } catch {
     stop.abort();
+    // A call that was aborted on purpose is a cancellation or a timeout, not a fault.
+    if (!wrote) {
+      try {
+        const stopped = await halted();
+        if (stopped) return stopped;
+      } catch { /* the flag cannot be read: fall through */ }
+    }
     // Never the error text: it can quote what was read. After a write began, "failed" would claim nothing was written.
     return await finish(wrote ? "requires_review" : "failed", wrote ? "outcome_unknown" : "runtime_error");
   }

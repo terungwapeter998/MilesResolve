@@ -21,7 +21,10 @@ export const SQL = {
     "SELECT s.principal_id, s.assurance FROM identity.session s JOIN identity.principal p ON p.id = s.principal_id " +
     "WHERE s.id = $1::uuid AND s.current_hash = $2 AND s.revoked_at IS NULL AND s.absolute_expires_at > now() " +
     "AND s.last_seen_at + make_interval(secs => s.idle_seconds) > now() AND p.state = 'active'",
-  revoke: "UPDATE identity.session SET revoked_at = now() WHERE id = $1::uuid AND current_hash = $2 AND revoked_at IS NULL RETURNING id",
+  // set_config in RETURNING is evaluated before the AFTER trigger that logs the end of the session reads it.
+  revoke: "UPDATE identity.session SET revoked_at = now() WHERE id = $1::uuid AND current_hash = $2 AND revoked_at IS NULL " +
+    "RETURNING id, set_config('mr.session_end', 'logout', true)",
+  signInFailed: "INSERT INTO identity.security_log (event_type, detail) VALUES ('signin.failed', $1)",
 } as const;
 
 const STATUSES: readonly RefreshStatus[] = ["ok", "replay", "expired", "revoked", "unknown"];
@@ -65,6 +68,9 @@ export function createPgSignInPorts(db: Queryable): SignInPorts {
     async revoke(sessionId, presentedHash) {
       const { rows } = await db.query(SQL.revoke, [sessionId, presentedHash]);
       return rows.length === 1;
+    },
+    async recordFailure(reason) {
+      await db.query(SQL.signInFailed, [reason]);
     },
   };
 }

@@ -80,16 +80,19 @@ services:
       MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
       MR_PASSWORD_FILE_MR_IDENTITY: /run/secrets/mr_identity
+      MR_PASSWORD_FILE_MR_CONTENT: /run/secrets/mr_content
       MR_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client
       MR_PUBLIC_URL: ${MR_PUBLIC_URL:-http://localhost:8081}
       MR_TRUST_PROXY: ${MR_TRUST_PROXY:-0}
+      # 1 lets service principals exchange their credential for a tenant token (POST /auth/service-token)
+      MR_SERVICE_CREDENTIALS: ${MR_SERVICE_CREDENTIALS:-0}
       MR_OIDC_PROVIDER: ${MR_OIDC_PROVIDER:-}
       MR_OIDC_ISSUER: ${MR_OIDC_ISSUER:-}
       MR_OIDC_CLIENT_ID: ${MR_OIDC_CLIENT_ID:-}
       MR_OIDC_AUTHORIZATION_URL: ${MR_OIDC_AUTHORIZATION_URL:-}
       MR_OIDC_TOKEN_URL: ${MR_OIDC_TOKEN_URL:-}
       MR_OIDC_JWKS_URL: ${MR_OIDC_JWKS_URL:-}
-    secrets: [mr_app, mr_identity, oidc_client, token.key]
+    secrets: [mr_app, mr_identity, mr_content, oidc_client, token.key]
     ports: ["127.0.0.1:8081:8081"]
 secrets:
   postgres: { file: ./secrets/postgres }

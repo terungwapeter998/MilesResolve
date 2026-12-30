@@ -4,5 +4,5 @@ export { LIMITS, DEFAULT_DEFINITION, canMove, validatePlan, type Definition, typ
 export { execute, type Ports, type Outcome, type Result } from "../application/execute.ts";
 export {
   createRun, moveRun, cancelRequested, blockedTools, beginStep, endStep, addSources, listRuns, cancelRun, listHandoffs, claimHandoff,
-  resolveHandoff, agentPolicy, setAgentPolicy, operations, runTrace, type AgentPolicy,
+  assignHandoff, resolveHandoff, agentPolicy, setAgentPolicy, operations, runTrace, type AgentPolicy,
 } from "../infrastructure/store.ts";

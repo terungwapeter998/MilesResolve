@@ -12,6 +12,7 @@ export interface Tool {
   owner: string;              // the module whose data it touches
   category: Category;
   permission: string;         // checked for the requester when the tool runs, not when the plan is made
+  alsoRequires?: string;      // a second permission, when the tool touches two modules' data
   purposes: readonly string[];
   plannable: boolean;         // false: only the runtime may use it, never a model's plan
   description: string;        // shown to the model; ours, never tenant text
@@ -45,7 +46,7 @@ export const TOOLS: Registry = registry([
     purposes: ["support_reply"], plannable: true, description: "The verified facts held about the customer this task is about.",
     input: {}, timeoutMs: 5_000, maxOutputBytes: 8_000,
     output: (v) => record(v, "linked", "facts", "conflicts") && typeof v.linked === "boolean" && texts(v.facts) && texts(v.conflicts) },
-  { id: "case.history.read", version: 1, owner: "ai-runtime", category: "A", permission: "ai.use",
+  { id: "case.history.read", version: 1, owner: "ai-runtime", category: "A", permission: "ai.use", alsoRequires: "customer.read",
     purposes: ["support_reply"], plannable: true, description: "Replies a person already approved for this customer's earlier messages.",
     input: {}, timeoutMs: 5_000, maxOutputBytes: 14_000,
     output: (v) => record(v, "linked", "replies") && typeof v.linked === "boolean" && texts(v.replies) },

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { costMicros, createProvider, evaluate, type Dataset, type Provider } from "../../modules/ai-runtime/api/index.ts";
 import { TOOLS, validatePlan } from "../../modules/agent-runtime/api/index.ts";
-import { score } from "../../modules/interpretation/api/index.ts";
+import { scoreForEvaluation } from "../../modules/interpretation/api/index.ts";
 import type { Answer } from "../../libs/interpretation/src/contract.ts";
 import { env, pool } from "../shared/runtime.ts";
 
@@ -76,6 +76,32 @@ const commands: Record<string, () => Promise<unknown>> = {
       }
     });
   },
+  // update-model <id> <changes.json> <reason>. A new price needs a new pricingVersion; the database checks that too.
+  "update-model": () => (need(3), write(async (q) => {
+    const columns: Record<string, string> = { capabilities: "capabilities", maxOutputTokens: "max_output_tokens", timeoutMs: "timeout_ms",
+      inputMicrosPerMtok: "input_micros_per_mtok", outputMicrosPerMtok: "output_micros_per_mtok", pricingVersion: "pricing_version",
+      retentionDays: "retention_days", region: "region", maxClassification: "max_classification", maxInputTokens: "max_input_tokens" };
+    const changes = Object.entries(JSON.parse(readFileSync(args[1]!, "utf8")) as Record<string, unknown>);
+    const unknown = changes.filter(([k]) => !Object.hasOwn(columns, k)).map(([k]) => k);
+    if (unknown.length > 0 || changes.length === 0) throw new Error(`fields that can change: ${Object.keys(columns).join(", ")}`);
+    const set = changes.map(([k], i) => `${columns[k]} = $${i + 4}, `).join("");
+    const done = await q(`UPDATE ai.model SET ${set}reason = $2, operator = $3 WHERE id = $1 RETURNING id`,
+      [args[0], args[2], operator, ...changes.map(([, v]) => v)]);
+    if (done.length === 0) throw new Error("no such model");
+  })),
+  // correct <tenant-id> <attempt-id> <model-id> <YYYY-MM> <+/-dollars> <reference> <note>
+  correct: () => (need(7), write(async (q) => {
+    const [tenant, attempt, model, month, dollars, reference, note] = args as [string, string, string, string, string, string, string];
+    const delta = Math.round(Number(dollars) * 1e6);
+    if (!Number.isSafeInteger(delta) || delta === 0) throw new Error("give the difference from what was recorded, in dollars, and not zero");
+    const made = await q(`INSERT INTO ai.usage_correction (tenant_id, attempt_id, model, month, delta_micros, reference, note, operator)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (tenant_id, attempt_id, reference) DO NOTHING RETURNING id`,
+    [tenant, attempt, model, `${month}-01`, delta, reference, note, operator]);
+    if (made.length > 0) return console.log("recorded");
+    const [had] = await q(`SELECT delta_micros::float8 AS delta FROM ai.usage_correction
+      WHERE tenant_id = $1 AND attempt_id = $2 AND reference = $3`, [tenant, attempt, reference]);
+    console.log(`already recorded under this reference: $${had!.delta / 1e6}. Nothing changed.`);
+  })),
   "set-state": () => (need(3), write((q) => q("UPDATE ai.model SET state = $2, reason = $3, operator = $4 WHERE id = $1 RETURNING id",
     [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such model"); }))),
   "set-provider": () => (need(3), write((q) => q("UPDATE ai.provider SET state = $2, reason = $3, operator = $4 WHERE id = $1 RETURNING id",
@@ -160,7 +186,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     let report;
     try {
       report = await evaluate(meter.provider, m as never, system, data,
-        task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : task === "agent_plan" ? planned : undefined); // real, billed requests
+        task === "interpret" ? (value, sent) => scoreForEvaluation(value as unknown as Answer, sent) : task === "agent_plan" ? planned : undefined); // real, billed requests
     } finally {
       await meter.record(modelId, task, "evaluation", m as never); // also when the run stops part way
     }

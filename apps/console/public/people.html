@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>People - MilesResolve</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/people.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>People</h1>
+  <form id="workspace">
+    <label for="tenant">Workspace ID</label>
+    <input id="tenant" autocomplete="off" spellcheck="false" size="42" required>
+    <button>Open</button>
+  </form>
+  <a href="/">Records</a>
+  <a href="/auth/login">Sign in</a>
+</header>
+<div id="notice" role="status" aria-live="polite"></div>
+<main>
+  <h2>Members</h2>
+  <form id="invite">
+    <label for="subject">Add a person by their ID at the sign-in provider (not an email address)</label>
+    <input id="subject" autocomplete="off" spellcheck="false" size="42" required>
+    <button>Invite</button>
+  </form>
+  <div id="members"></div>
+  <h2>Security events</h2>
+  <button type="button" id="show-events">Show</button>
+  <div id="events"></div>
+</main>
+</body>
+</html>

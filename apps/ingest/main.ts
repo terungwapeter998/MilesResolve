@@ -4,8 +4,10 @@ import { createServer } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { createIngestHandler, createLimiter, ingest } from "../../modules/interaction/api/index.ts";
 import { fileSecrets } from "../shared/secrets.ts";
-import { adminServer, env, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
+import { adminServer, checkConfig, env, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
 
+checkConfig({ required: ["PGHOST", "PGDATABASE", "MR_SECRETS_DIR"], tokenKey: true,
+  numbers: ["PGPORT","MR_POOL_SIZE", "MR_MAX_PENDING_PER_TENANT", "MR_MAX_PER_IP_PER_MINUTE", "MR_MAX_IN_FLIGHT", "MR_MAX_CONNECTIONS"] });
 const { metrics, log } = observability("ingest");
 const ingressPool = pool("mr_ingress");
 const deps = { ingressPool, mintToken: tokenMinter(), secrets: fileSecrets(env("MR_SECRETS_DIR")), log,

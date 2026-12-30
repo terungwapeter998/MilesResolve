@@ -1,0 +1,4 @@
+{
+  "_comment": "Dated engineering exceptions (docs/engineering/phase-4/39). tools/ci/check_exceptions.py fails on an expired or incomplete one. Only the Project Owner approves an exception.",
+  "exceptions": []
+}

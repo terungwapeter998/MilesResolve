@@ -6,6 +6,7 @@
 <title>Customer records - MilesResolve</title>
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
+<script src="/knowledge-views.js" defer></script>
 </head>
 <body>
 <header>
@@ -16,6 +17,7 @@
     <button>Open</button>
   </form>
   <a href="/auth/login">Sign in</a>
+  <a href="/people.html">People</a>
   <button type="button" id="signout">Sign out</button>
 </header>
 <div id="notice" role="status" aria-live="polite"></div>
@@ -28,6 +30,9 @@
     </form>
     <div class="switch">
       <button type="button" id="show-records">Records</button>
+      <button type="button" id="show-messages">Messages</button>
+      <button type="button" id="show-identity">Identity queue</button>
+      <button type="button" id="show-connections">Connections</button>
       <button type="button" id="show-duplicates">Possible duplicates</button>
       <button type="button" id="show-retention">Retention</button>
       <button type="button" id="show-ai">AI</button>

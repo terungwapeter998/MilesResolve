@@ -65,3 +65,12 @@ export function score(answer: Answer, sent: string): Record<string, string> | nu
     abstention: answer.abstention,
   };
 }
+
+/** score(), and also the languages, the entity types and the urgency signals, for a dataset that labels them. */
+export function scoreForEvaluation(answer: Answer, sent: string): Record<string, string> | null {
+  const basic = score(answer, sent);
+  if (!basic) return null;
+  const set = (values: string[]) => [...new Set(values)].sort().join(",");
+  return { ...basic, languages: set(answer.languages.map((l) => l.code)), entities: set(answer.entities.map((e) => e.type)),
+    urgency: set(answer.urgencySignals.map((u) => u.kind)) };
+}

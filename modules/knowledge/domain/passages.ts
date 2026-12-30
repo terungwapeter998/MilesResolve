@@ -1,6 +1,8 @@
 // Cuts a text or Markdown document into the pieces search returns. Positions are code points in the text as stored, so the
 // database can check that every passage really is that part of the document. No I/O.
 export const MAX_PASSAGE = 1200;
+/** The most the database takes. A table or list longer than this has to be cut, and is cut between its lines. */
+export const MAX_STORED = 32_000;
 
 export interface Passage { heading: string; start: number; end: number; text: string }
 
@@ -38,8 +40,31 @@ export function passages(document: string): Passage[] {
     if (last && last.heading === block.heading && block.end - last.start <= MAX_PASSAGE) { last.end = block.end; last.whole &&= block.whole; }
     else joined.push({ ...block });
   }
-  return joined.flatMap((block) => (block.whole || block.end - block.start <= MAX_PASSAGE ? [block] : sentences(points, block)))
+  const cut = (block: Block) => {
+    if (block.end - block.start <= MAX_PASSAGE) return [block];
+    if (!block.whole) return sentences(points, block);
+    return block.end - block.start <= MAX_STORED ? [block] : lines(points, block);
+  };
+  return joined.flatMap(cut)
     .map(({ heading, start, end }) => ({ heading, start, end, text: points.slice(start, end).join("") }));
+}
+
+/** A table or list too long to store, cut at the last line end that fits. A single line that long is cut like prose. */
+function lines(points: string[], block: Block): Block[] {
+  const out: Block[] = [];
+  let from = block.start;
+  while (block.end - from > MAX_STORED) {
+    let at = from + MAX_STORED;
+    while (at > from && points[at] !== "\n") at--;
+    if (at === from) return [...out, ...sentences(points, { ...block, start: from })];
+    let end = at;
+    while (/\s/.test(points[end - 1]!)) end--;
+    out.push({ ...block, start: from, end });
+    from = at;
+    while (from < block.end && /\s/.test(points[from]!)) from++;
+  }
+  if (from < block.end) out.push({ ...block, start: from });
+  return out;
 }
 
 /** Long prose, cut at the last sentence end that fits, or failing that the last space. */

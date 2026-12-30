@@ -5,7 +5,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { startLogin, finishLogin, type OidcClient, type SavedLogin, type FetchFn } from "../application/oidc-flow.ts";
 import type { Jwk } from "../application/oidc-verify.ts";
-import { signIn, refreshSession, signOut, type SignInPorts } from "../application/sign-in-service.ts";
+import { signIn, refreshSession, signOut, recordSignInFailure, type SignInPorts } from "../application/sign-in-service.ts";
+import type { ServiceCredentials } from "./pg-directory.ts";
 import { selectTenant, type SelectionPorts } from "../application/tenant-selection.ts";
 import { createLimiter, createPendingStore, type Limiter } from "./http-guards.ts";
 
@@ -22,6 +23,8 @@ export interface AuthHttpConfig {
   signIn: SignInPorts;
   sessions: SessionReader;
   tenants: SelectionPorts;
+  /** Given only where workloads are meant to sign in: adds POST /auth/service-token, the one place a service credential is accepted. */
+  services?: ServiceCredentials;
   fetchFn: FetchFn;
   keys: () => Promise<readonly Jwk[]>;
   refreshKeys?: () => Promise<readonly Jwk[]>;
@@ -77,7 +80,8 @@ export function createAuthHandler(cfg: AuthHttpConfig): (req: IncomingMessage, r
     try {
       const url = new URL(req.url ?? "/", "http://local");
       const route = `${req.method} ${url.pathname}`;
-      const known = ["GET /auth/login", "GET /auth/callback", "POST /auth/refresh", "POST /auth/logout", "POST /auth/tenant"];
+      const known = ["GET /auth/login", "GET /auth/callback", "POST /auth/refresh", "POST /auth/logout", "POST /auth/tenant",
+        ...(cfg.services ? ["POST /auth/service-token"] : [])];
       if (!known.includes(route)) {
         return refuse(res, known.some((k) => k.endsWith(` ${url.pathname}`)) ? 405 : 404, "not found");
       }
@@ -97,15 +101,38 @@ export function createAuthHandler(cfg: AuthHttpConfig): (req: IncomingMessage, r
       if (route === "GET /auth/callback") {
         const saved = cookies[LOGIN_COOKIE] ? pending.take(cookies[LOGIN_COOKIE]) : undefined;
         clear(res, LOGIN_COOKIE);
-        if (!saved) return refuse(res, 401, "sign-in failed"); // no matching login started by this browser
+        if (!saved) { // no matching login started by this browser
+          await recordSignInFailure(cfg.signIn, "no login was started by this browser");
+          return refuse(res, 401, "sign-in failed");
+        }
         const params = Object.fromEntries(["code", "state", "error"].map((k) => [k, url.searchParams.get(k) ?? undefined]));
         const verified = await finishLogin({ client: cfg.client, params: params as never, saved, fetchFn: cfg.fetchFn, keys: cfg.keys,
           ...(cfg.refreshKeys ? { refreshKeys: cfg.refreshKeys } : {}), now: nowSeconds() });
-        if (!verified.ok) return refuse(res, 401, "sign-in failed");
+        if (!verified.ok) {
+          await recordSignInFailure(cfg.signIn, "the provider's answer was not accepted");
+          return refuse(res, 401, "sign-in failed");
+        }
         const opened = await signIn(cfg.signIn, { assertion: verified.assertion, now: nowSeconds() });
         if (!opened.ok) return refuse(res, 401, "sign-in failed");
         setCookie(res, SESSION_COOKIE, opened.refreshToken, 8 * 3600, "Strict");
         return send(res, 302, undefined, { location: cfg.postLoginUrl });
+      }
+
+      // A workload, not a browser: it proves itself with its own credential and no cookie is read, so there is no origin to check.
+      // The token is never a second-factor one, so nothing that needs step-up is reachable with it.
+      if (route === "POST /auth/service-token" && cfg.services) {
+        const credential = /^Bearer ([0-9a-f-]{36}\.[A-Za-z0-9_-]{32,128})$/.exec(req.headers.authorization ?? "")?.[1];
+        const input = await readJson(req);
+        const wanted = input !== null && typeof input === "object" ? (input as Record<string, unknown>)["tenantId"] : undefined;
+        if (!credential || typeof wanted !== "string" || !UUID.test(wanted)) return refuse(res, 400, "bad request");
+        const principalId = await cfg.services.verify(credential);
+        if (!principalId) {
+          await cfg.services.refused("credential not accepted").catch(() => {});
+          return refuse(res, 401, "not accepted");
+        }
+        const chosen = await selectTenant(cfg.tenants, { principalId, tenantId: wanted, assurance: "password" });
+        if (!chosen.ok) return refuse(res, 403, chosen.publicMessage);
+        return send(res, 200, { token: chosen.token });
       }
 
       // Everything below changes state or reveals session data: same origin only, JSON only.

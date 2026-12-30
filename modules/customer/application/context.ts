@@ -14,7 +14,7 @@ export interface Context {
   customer: { id: string; kind: string; version: number; requestedId: string };
   facts?: Fact[]; conflicts: string[];
   identifiers?: { id: string; kind: Kind; value: string; verification: string; lastSeenAt: Date; stale: boolean }[];
-  relationships?: { relation: string; personId: string; organisationId: string; verification: string }[];
+  relationships?: { id: string; relation: string; personId: string; organisationId: string; verification: string }[];
   interactions?: { receiptId: string; linkedAt: Date }[];
   missing: string[]; restricted: string[];
 }
@@ -61,7 +61,7 @@ export async function assembleContext(tx: Tx, request: ContextRequest): Promise<
   }
   if (request.categories.includes("relationships")) {
     context.relationships = rows<NonNullable<Context["relationships"]>[number]>(await tx.query(
-      `SELECT relation, person_id AS "personId", organisation_id AS "organisationId", verification
+      `SELECT id, relation, person_id AS "personId", organisation_id AS "organisationId", verification
        FROM app.customer_relationship WHERE ended_at IS NULL AND $1 IN (person_id, organisation_id)`, [found.id]));
   }
   if (request.categories.includes("interactions")) {

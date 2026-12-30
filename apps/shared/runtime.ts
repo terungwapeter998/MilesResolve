@@ -16,6 +16,48 @@ export const num = (name: string, fallback: number) => {
   return n;
 };
 
+export interface ConfigSpec {
+  required?: readonly string[];
+  /** Must name a readable, non-empty file. */
+  files?: readonly string[];
+  urls?: readonly string[];
+  /** Positive numbers, when set. */
+  numbers?: readonly string[];
+  /** The tenant-token key: MR_TOKEN_KEY_FILE and MR_TOKEN_KID. */
+  tokenKey?: boolean;
+}
+/** Checked once at start-up, so that a process with a broken configuration stops at once and says everything that is wrong.
+ * Only names are reported, never values. */
+export function checkConfig(spec: ConfigSpec): void {
+  const problems: string[] = [];
+  const value = (name: string) => process.env[name] ?? "";
+  const read = (name: string): string | undefined => {
+    if (!value(name)) { problems.push(`${name} is required`); return undefined; }
+    try {
+      const text = readFileSync(value(name), "utf8").trim();
+      if (text) return text;
+      problems.push(`${name} names an empty file`);
+    } catch {
+      problems.push(`${name} names a file that cannot be read`);
+    }
+    return undefined;
+  };
+  for (const name of spec.required ?? []) if (!value(name)) problems.push(`${name} is required`);
+  for (const name of spec.files ?? []) read(name);
+  for (const name of spec.urls ?? []) {
+    if (!URL.canParse(value(name)) || !/^https?:$/.test(new URL(value(name)).protocol)) problems.push(`${name} must be an http or https URL`);
+  }
+  for (const name of spec.numbers ?? []) {
+    if (value(name) && !(Number(value(name)) > 0 && Number.isFinite(Number(value(name))))) problems.push(`${name} must be a positive number`);
+  }
+  if (spec.tokenKey) {
+    const key = read("MR_TOKEN_KEY_FILE");
+    if (key !== undefined && !/^[0-9a-f]{64,}$/.test(key)) problems.push("MR_TOKEN_KEY_FILE must hold at least 64 lowercase hex characters");
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(value("MR_TOKEN_KID"))) problems.push("MR_TOKEN_KID must be 1 to 64 letters, digits, - or _");
+  }
+  if (problems.length) throw new Error(`configuration is not usable: ${[...new Set(problems)].join("; ")}`);
+}
+
 export function pool(user: string): pg.Pool {
   const passwordFile = process.env[`MR_PASSWORD_FILE_${user.toUpperCase()}`];
   const p = new pg.Pool({

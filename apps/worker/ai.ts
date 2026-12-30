@@ -7,7 +7,7 @@ import { createBreaker, createProvider, ProviderError, runNext, type Provider, t
 import { record } from "../../modules/interpretation/api/index.ts";
 import { citable } from "../../modules/knowledge/api/index.ts";
 import { textFor } from "../../modules/interaction/api/index.ts";
-import { runAgent } from "./agent.ts";
+import { announceEnd, runAgent } from "./agent.ts";
 
 /**
  * The key is read for each request, so replacing the file rotates or revokes it without a restart. A missing or malformed key
@@ -56,6 +56,7 @@ export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; mainten
           providers: deps.providers, breaker, log: deps.log, sinks: { interpret: record }, references: { cited_reply: citable },
           agent: (run) => runAgent(run, (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),
             (work) => withTenant(deps.appPool, deps.mintToken(tenant, run.requestedBy), work), deps.log),
+          agentEnded: (tx, end) => announceEnd(tx, end, deps.log),
         })) done++;
       } catch (error) {
         deps.log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });

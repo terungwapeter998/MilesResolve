@@ -4,13 +4,19 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { mintTenantToken } from "../../libs/tenant-context/src/token.ts";
 import { withTenant } from "../../libs/tenant-context/src/with-tenant.ts";
-import { createAuthHandler, createJwksSource, createPgSessionReader, createPgSignInPorts, validateClient, type OidcClient }
-  from "../../modules/identity-access/api/index.ts";
-import { adminServer, env, observability, pool } from "../shared/runtime.ts";
+import { createAuthHandler, createJwksSource, createPgDirectory, createPgServiceCredentials, createPgSessionReader,
+  createPgSignInPorts, validateClient, type OidcClient } from "../../modules/identity-access/api/index.ts";
+import { adminServer, checkConfig, env, observability, pool } from "../shared/runtime.ts";
 import { createConsoleHandler } from "./api.ts";
+import { withIdentityRoutes } from "./identity-routes.ts";
 
+checkConfig({
+  required: ["PGHOST", "PGDATABASE", "MR_OIDC_PROVIDER", "MR_OIDC_CLIENT_ID"], files: ["MR_OIDC_CLIENT_SECRET_FILE"],
+  urls: ["MR_PUBLIC_URL", "MR_OIDC_ISSUER", "MR_OIDC_AUTHORIZATION_URL", "MR_OIDC_TOKEN_URL", "MR_OIDC_JWKS_URL"],
+  numbers: ["PGPORT","MR_POOL_SIZE"], tokenKey: true,
+});
 const { metrics, log } = observability("console");
-const appPool = pool("mr_app"), identityPool = pool("mr_identity");
+const appPool = pool("mr_app"), identityPool = pool("mr_identity"), contentPool = pool("mr_content");
 const key = Buffer.from(readFileSync(env("MR_TOKEN_KEY_FILE"), "utf8").trim(), "hex");
 const kid = env("MR_TOKEN_KID");
 const mint = (tenantId: string, principalId: string, mfa = false) =>
@@ -36,6 +42,8 @@ const auth = createAuthHandler({
   trustProxy: env("MR_TRUST_PROXY", "0") === "1",
   client, allowedOrigin: origin, postLoginUrl: `${origin}/`, secureCookies: origin.startsWith("https:"), loginAcr: secondFactor,
   signIn: createPgSignInPorts(identity), sessions: createPgSessionReader(identity), fetchFn: fetch, keys: jwks.keys, refreshKeys: jwks.refresh,
+  // Service credentials are accepted only when switched on, and only at POST /auth/service-token.
+  ...(env("MR_SERVICE_CREDENTIALS", "0") === "1" ? { services: createPgServiceCredentials(identity) } : {}),
   tenants: {
     // The token minted for the membership read is refused by the database for a suspended or unknown tenant, so that read
     // settles the tenant's state too.
@@ -46,7 +54,22 @@ const auth = createAuthHandler({
   },
 });
 
-const server = createServer(createConsoleHandler({ appPool, auth, log }));
+const server = createServer(withIdentityRoutes(createConsoleHandler({ appPool, contentPool, auth, log }),
+  { appPool, directory: createPgDirectory(identity), provider: client.provider, log }));
+
+// Emergency access and token replay, for the alert rules. Counted here because this process holds the identity role.
+async function watchIdentity() {
+  const { rows } = await identityPool.query(
+    `SELECT (SELECT count(*) FROM identity.privileged_grant WHERE kind = 'break_glass' AND reviewed_at IS NULL)::int AS unreviewed,
+       (SELECT count(*) FROM identity.privileged_grant WHERE kind = 'break_glass' AND revoked_at IS NULL AND expires_at > now())::int AS active,
+       (SELECT count(*) FROM identity.security_log WHERE event_type = 'session.replay' AND occurred_at > now() - interval '1 hour')::int AS replays`);
+  metrics.gauge("mr_break_glass_unreviewed", {}, rows[0].unreviewed);
+  metrics.gauge("mr_break_glass_active", {}, rows[0].active);
+  metrics.gauge("mr_session_replays_last_hour", {}, rows[0].replays);
+}
+const watch = () => void watchIdentity().catch(() => log("console.identity_watch_failed"));
+watch();
+setInterval(watch, 60_000).unref();
 server.requestTimeout = 15_000;
 server.headersTimeout = 5_000;
 const admin = adminServer(metrics.render, () => appPool.query("SELECT 1"));
@@ -55,7 +78,7 @@ server.listen(Number(env("MR_PORT", "8081")), env("MR_HOST", "127.0.0.1"), () =>
 });
 const stop = () => {
   admin.close();
-  server.close(async () => { await Promise.all([appPool.end(), identityPool.end()]); process.exit(0); });
+  server.close(async () => { await Promise.all([appPool.end(), identityPool.end(), contentPool.end()]); process.exit(0); });
   setTimeout(() => process.exit(1), 15_000).unref();
 };
 process.on("SIGTERM", stop);

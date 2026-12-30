@@ -46,8 +46,10 @@ export interface VersionRow {
 }
 export interface DocumentRow { id: string; title: string; category: Category; sourceId: string; sourceLabel: string; versions: VersionRow[] }
 
-/** Sources and documents with their versions, newest documents first. A reader sees only what may be served. */
-export async function library(tx: Tx): Promise<{ sources: SourceRow[]; documents: DocumentRow[] }> {
+export const LIBRARY_PAGE = 200;
+
+/** Sources and one page of documents with their versions, newest documents first. A reader sees only what may be served. */
+export async function library(tx: Tx, page = 0): Promise<{ sources: SourceRow[]; documents: DocumentRow[]; more: boolean }> {
   await tx.query("SELECT app.require('knowledge.read')");
   const sources = rows<SourceRow>(await tx.query("SELECT id, label, state FROM app.knowledge_source ORDER BY label"));
   const documents = rows<DocumentRow>(await tx.query(
@@ -59,8 +61,9 @@ export async function library(tx: Tx): Promise<{ sources: SourceRow[]; documents
      FROM app.knowledge_document d
      JOIN app.knowledge_source s ON s.tenant_id = d.tenant_id AND s.id = d.source_id
      LEFT JOIN app.knowledge_version v ON v.tenant_id = d.tenant_id AND v.document_id = d.id
-     GROUP BY d.tenant_id, d.id, s.tenant_id, s.id ORDER BY d.created_at DESC, d.id LIMIT 200`));
-  return { sources, documents };
+     GROUP BY d.tenant_id, d.id, s.tenant_id, s.id ORDER BY d.created_at DESC, d.id LIMIT $1 OFFSET $2`,
+    [LIBRARY_PAGE + 1, page * LIBRARY_PAGE])); // one extra row says whether there is another page
+  return { sources, documents: documents.slice(0, LIBRARY_PAGE), more: documents.length > LIBRARY_PAGE };
 }
 
 export async function versionText(tx: Tx, versionId: string): Promise<{ title: string; number: number; content: string | null }> {

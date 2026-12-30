@@ -34,8 +34,11 @@ export async function record(tx: Tx, input: Incoming): Promise<string | null> {
 export async function interpretationsFor(tx: Tx, receiptId: string) {
   await tx.query("SELECT app.require('ai.read')");
   return rows<{ id: string; generation: number; current: boolean; status: string; result: unknown }>(await tx.query(
-    `SELECT id, generation, generation = max(generation) OVER () AS current, status, result, text_sha256 AS "textSha256",
-       schema_version AS "schemaVersion", taxonomy_version AS "taxonomyVersion", prompt_version AS "promptVersion",
-       route_version AS "routeVersion", model, created_at AS "createdAt"
-     FROM app.interpretation WHERE receipt_id = $1 ORDER BY generation DESC`, [receiptId]));
+    `SELECT i.id, i.generation, i.generation = max(i.generation) OVER () AS current, i.status, i.result, i.text_sha256 AS "textSha256",
+       i.schema_version AS "schemaVersion", i.taxonomy_version AS "taxonomyVersion", i.prompt_version AS "promptVersion",
+       i.route_version AS "routeVersion", i.model, i.created_at AS "createdAt",
+       (SELECT json_build_object('result', c.result, 'createdAt', c.created_at, 'correctedBy', c.corrected_by)
+        FROM app.interpretation_correction c WHERE c.tenant_id = i.tenant_id AND c.interpretation_id = i.id
+        ORDER BY c.seq DESC LIMIT 1) AS correction
+     FROM app.interpretation i WHERE i.receipt_id = $1 ORDER BY i.generation DESC`, [receiptId]));
 }

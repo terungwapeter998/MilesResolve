@@ -84,7 +84,8 @@ export async function taskTrace(tx: Tx, taskId: string) {
        finished_at AS "finishedAt" FROM app.ai_task WHERE id = $1`, [taskId]))[0];
   if (!task) throw new Error("no such task");
   const attempts = rows(await tx.query(
-    `SELECT model, outcome, input_tokens AS "inputTokens", output_tokens AS "outputTokens", estimated,
+    `SELECT id, call_kind AS "callKind", route_version AS "routeVersion", prompt_version AS "promptVersion",
+       model, outcome, input_tokens AS "inputTokens", output_tokens AS "outputTokens", estimated,
        coalesce(cost_micros, reserved_micros)::float8 AS "costMicros", latency_ms AS "latencyMs", started_at AS "startedAt"
      FROM app.ai_attempt WHERE task_id = $1 ORDER BY started_at`, [taskId]));
   const draft = rows(await tx.query("SELECT state, risk, reviewed_at AS \"reviewedAt\" FROM app.ai_proposal WHERE task_id = $1", [taskId]))[0] ?? null;
