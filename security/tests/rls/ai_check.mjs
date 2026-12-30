@@ -541,10 +541,13 @@ await check("models and tasks move only between allowed states, and a disabled m
   await setState("openai:cite-one", "DISABLED");
   await assert.rejects(setState("openai:cite-one", "ACTIVE"), /cannot become|only an approved/);
   await assert.rejects(setState("openai:cite-one", "APPROVED"), /passed after it was disabled/);
+  await assert.rejects(setState("openai:cite-one", "EVALUATING"), /cannot become/); // no way round through another state
   await asOperator(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version, samples, metrics, passed, operator)
     VALUES ('openai:cite-one', 'cited_reply', 1, 'test', 'test', 1, '{}', true, $1)`, [operator]);
   await setState("openai:cite-one", "APPROVED");
   await setState("openai:cite-one", "ACTIVE");
+  await setState("openai:cite-one", "REVOKED");
+  for (const state of ["ACTIVE", "APPROVED", "DISABLED", "CONFIGURED"]) await assert.rejects(setState("openai:cite-one", state), /final|cannot become/);
 });
 
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));

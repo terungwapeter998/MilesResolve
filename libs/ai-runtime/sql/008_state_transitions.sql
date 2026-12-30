@@ -19,8 +19,10 @@ BEGIN
        WHEN 'APPROVED'   THEN ARRAY['ACTIVE', 'EVALUATING', 'DISABLED', 'DEPRECATED', 'REVOKED']
        WHEN 'ACTIVE'     THEN ARRAY['DEGRADED', 'DISABLED', 'DEPRECATED', 'REVOKED']
        WHEN 'DEGRADED'   THEN ARRAY['ACTIVE', 'DISABLED', 'DEPRECATED', 'REVOKED']
-       WHEN 'DISABLED'   THEN ARRAY['EVALUATING', 'APPROVED', 'REVOKED']
+       -- not EVALUATING: from there APPROVED would skip the fresh-evidence check below
+       WHEN 'DISABLED'   THEN ARRAY['APPROVED', 'REVOKED']
        WHEN 'DEPRECATED' THEN ARRAY['DISABLED', 'REVOKED']
+       ELSE ARRAY[]::text[] -- REVOKED, and any state added without a line here, goes nowhere
      END) THEN
     RAISE EXCEPTION 'model: % cannot become %', OLD.state, NEW.state USING ERRCODE = '55000';
   END IF;
