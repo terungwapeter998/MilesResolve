@@ -54,3 +54,18 @@ export async function decide(tx: Tx, proposalId: string, approve: boolean, reaso
     [proposalId, approve ? "approved" : "rejected", reason]));
   if (done.length === 0) throw new Error("no such pending proposal");
 }
+
+/** The model side of one task: the correlation id that ties it to events, and every request made for it. */
+export async function taskTrace(tx: Tx, taskId: string) {
+  await read(tx);
+  const task = rows(await tx.query(
+    `SELECT task, status, outcome, correlation_id AS "correlationId", routing, created_at AS "createdAt", started_at AS "startedAt",
+       finished_at AS "finishedAt" FROM app.ai_task WHERE id = $1`, [taskId]))[0];
+  if (!task) throw new Error("no such task");
+  const attempts = rows(await tx.query(
+    `SELECT model, outcome, input_tokens AS "inputTokens", output_tokens AS "outputTokens", estimated,
+       coalesce(cost_micros, reserved_micros)::float8 AS "costMicros", latency_ms AS "latencyMs", started_at AS "startedAt"
+     FROM app.ai_attempt WHERE task_id = $1 ORDER BY started_at`, [taskId]));
+  const draft = rows(await tx.query("SELECT state, risk, reviewed_at AS \"reviewedAt\" FROM app.ai_proposal WHERE task_id = $1", [taskId]))[0] ?? null;
+  return { task, attempts, draft };
+}

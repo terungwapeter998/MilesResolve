@@ -110,3 +110,46 @@ export async function setAgentPolicy(tx: Tx, p: AgentPolicy): Promise<void> {
      ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, disabled_tools = $2, max_concurrent = $3, max_runs_per_hour = $4`,
     [p.enabled, p.disabledTools, p.maxConcurrent, p.maxRunsPerHour]);
 }
+
+/** What an operator of one workspace needs to see. Read from the records themselves, never kept separately. */
+export async function operations(tx: Tx) {
+  await tx.query("SELECT app.require('ai.read')");
+  const all = async (text: string) => rows(await tx.query(text));
+  return {
+    byState: await all(`SELECT state, count(*)::int AS runs, round(avg(extract(epoch FROM updated_at - created_at)) * 1000)::int AS "averageMs"
+      FROM app.agent_run WHERE created_at > now() - interval '24 hours' GROUP BY state ORDER BY state`),
+    reasons: await all(`SELECT state, reason, count(*)::int AS runs FROM app.agent_run
+      WHERE created_at > now() - interval '7 days' AND state <> 'completed' GROUP BY state, reason ORDER BY count(*) DESC LIMIT 20`),
+    tools: await all(`SELECT tool, coalesce(outcome, 'running') AS outcome, count(*)::int AS calls,
+        round(avg(extract(epoch FROM finished_at - started_at)) * 1000)::int AS "averageMs"
+      FROM app.agent_step WHERE started_at > now() - interval '7 days' GROUP BY tool, coalesce(outcome, 'running') ORDER BY tool, outcome`),
+    stuck: await all(`SELECT task_id AS id, state, created_at AS "createdAt" FROM app.agent_run
+      WHERE state IN ('received', 'planning', 'executing', 'composing') AND updated_at < now() - interval '10 minutes' ORDER BY created_at LIMIT 20`),
+    handoffs: await all(`SELECT state, count(*)::int AS n, min(created_at) AS oldest FROM app.agent_handoff
+      WHERE state <> 'resolved' GROUP BY state ORDER BY state`),
+    // Definitions and the platform's switches are shown, not edited here: they belong to the platform operator.
+    agents: await all(`SELECT a.agent, a.version, a.state, v.tools, v.max_steps AS "maxSteps", v.max_duration_ms AS "durationMs", a.reason
+      FROM ai.agent a JOIN ai.agent_version v USING (agent, version) ORDER BY a.agent`),
+    versions: await all(`SELECT agent, version, tools, max_steps AS "maxSteps", max_duration_ms AS "durationMs", reason, created_at AS "createdAt"
+      FROM ai.agent_version ORDER BY agent, version DESC LIMIT 50`),
+    blocked: await all(`SELECT tool, retired, reason FROM ai.tool_block WHERE blocked ORDER BY tool`),
+  };
+}
+
+/** One run's own records, in order. */
+export async function runTrace(tx: Tx, taskId: string) {
+  await tx.query("SELECT app.require('ai.read')");
+  const run = rows(await tx.query(
+    `SELECT task_id AS id, receipt_id AS "receiptId", requested_by AS "requestedBy", agent, agent_version AS "agentVersion", state, reason,
+       cancel_requested AS "cancelRequested", created_at AS "createdAt", updated_at AS "updatedAt" FROM app.agent_run WHERE task_id = $1`,
+    [taskId]))[0];
+  if (!run) throw new Error("no such agent run");
+  const steps = rows(await tx.query(
+    `SELECT step, tool, tool_version AS "toolVersion", outcome, reason, started_at AS "startedAt", finished_at AS "finishedAt"
+     FROM app.agent_step WHERE task_id = $1 ORDER BY step`, [taskId]));
+  const sources = rows(await tx.query("SELECT version_id AS \"versionId\" FROM app.agent_run_source WHERE task_id = $1", [taskId]));
+  const handoff = rows(await tx.query(
+    `SELECT state, resolution, created_at AS "createdAt", claimed_at AS "claimedAt", resolved_at AS "resolvedAt"
+     FROM app.agent_handoff WHERE task_id = $1`, [taskId]))[0] ?? null;
+  return { run, steps, sources, handoff };
+}

@@ -351,6 +351,58 @@ async function openAi() {
   );
 }
 
+// ---- agents: what is running, what went wrong, and one run's records -------------------------------------------------------
+const seconds = (ms) => (ms == null ? "" : `${(ms / 1000).toFixed(1)} s`);
+async function openTrace(id) {
+  const t = await api(`/api/agent/runs/${id}/trace`);
+  show(
+    h("h2", null, `Agent run ${short(id)}`),
+    h("p", { class: "tag" }, `${t.run.agent} version ${t.run.agentVersion} · message ${short(t.run.receiptId)} · correlation ${t.task.correlationId}`),
+    h("p", null, `${t.run.state}${t.run.reason ? `: ${t.run.reason}` : ""}. Task ${t.task.status}${t.task.outcome ? `: ${t.task.outcome}` : ""}.`),
+    h("h3", null, "Model requests"),
+    table(["When", "Model", "Result", "Tokens in and out", "Cost", "Took"], t.attempts.map((a) => [when(a.startedAt), a.model,
+      a.outcome ?? "waiting", `${a.inputTokens ?? "?"} / ${a.outputTokens ?? "?"}${a.estimated ? " (estimated)" : ""}`,
+      dollars(a.costMicros), seconds(a.latencyMs)]), "No model was asked."),
+    h("h3", null, "Tools"),
+    table(["Step", "Tool", "Result", "Why", "Started", "Took"], t.steps.map((s) => [s.step + 1, `${s.tool} v${s.toolVersion}`,
+      s.outcome ?? "running", s.reason ?? "", when(s.startedAt),
+      s.finishedAt ? seconds(new Date(s.finishedAt) - new Date(s.startedAt)) : ""]), "No tool ran."),
+    h("h3", null, "Result"),
+    h("p", null, t.draft ? `A draft is ${t.draft.state}. Nothing has been sent.` : "No draft was made."),
+    t.sources.length ? h("p", null, `It read ${t.sources.length} published document version(s).`) : null,
+    t.handoff ? h("p", null, `Handoff ${t.handoff.state}${t.handoff.resolution ? `: ${t.handoff.resolution}` : ""}.`) : null,
+    h("p", null, h("button", { type: "button", onclick: run(openAgents) }, "Back to agents")),
+  );
+}
+
+async function openAgents() {
+  const [o, runs] = [await api("/api/agent/operations"), await api("/api/agent/runs")];
+  const look = (id) => h("button", { type: "button", onclick: run(() => openTrace(id)) }, "Look");
+  show(
+    h("h2", null, "Agents"),
+    o.stuck.length ? h("p", { class: "verdict clash" }, `${o.stuck.length} run(s) have not moved for ten minutes.`) : null,
+    h("h3", null, "Last 24 hours"),
+    table(["State", "Runs", "Average time"], o.byState.map((x) => [x.state, x.runs, seconds(x.averageMs)]), "No runs."),
+    h("h3", null, "Why runs did not finish, last 7 days"),
+    table(["Ended as", "Why", "Runs"], o.reasons.map((x) => [x.state, x.reason, x.runs]), "Nothing."),
+    h("h3", null, "Tools, last 7 days"),
+    table(["Tool", "Result", "Calls", "Average time"], o.tools.map((x) => [x.tool, x.outcome, x.calls, seconds(x.averageMs)]), "No tool ran."),
+    h("h3", null, "Waiting for a person"),
+    table(["State", "Count", "Oldest"], o.handoffs.map((x) => [x.state, x.n, when(x.oldest)]), "Nothing."),
+    h("h3", null, "Recent runs"),
+    table(["Message", "State", "Why", "When", ""], runs.map((r) => [short(r.receiptId), r.state, r.reason, when(r.createdAt), look(r.id)]), "No runs."),
+    h("h3", null, "Agent definitions"),
+    h("p", { class: "empty" }, "Definitions apply to every workspace. The platform operator changes them with the admin tool."),
+    table(["Agent", "Version", "State", "Tools", "Steps", "Time limit", "Why"], o.agents.map((a) =>
+      [a.agent, a.version, a.state, a.tools.join(", "), a.maxSteps, seconds(a.durationMs), a.reason]), "None."),
+    h("h3", null, "Earlier versions"),
+    table(["Agent", "Version", "Tools", "Steps", "Time limit", "Why", "When"], o.versions.map((v) =>
+      [v.agent, v.version, v.tools.join(", "), v.maxSteps, seconds(v.durationMs), v.reason, when(v.createdAt)]), "None."),
+    h("h3", null, "Tools blocked on the platform"),
+    table(["Tool", "State", "Why"], o.blocked.map((b) => [b.tool, b.retired ? "retired" : "blocked", b.reason]), "None."),
+  );
+}
+
 // ---- identity sources ---------------------------------------------------------------------------------------------------------
 async function openSources() {
   const found = await api("/api/sources");
@@ -561,6 +613,7 @@ $("show-records").addEventListener("click", run(listRecords));
 $("show-duplicates").addEventListener("click", run(listDuplicates));
 $("show-retention").addEventListener("click", run(openRetention));
 $("show-ai").addEventListener("click", run(openAi));
+$("show-agents").addEventListener("click", run(openAgents));
 $("show-sources").addEventListener("click", run(openSources));
 $("show-knowledge").addEventListener("click", run(openKnowledge));
 if ($("tenant").value) run(listRecords)();

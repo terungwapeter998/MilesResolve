@@ -8,9 +8,9 @@ import {
   arrivals, assembleContext, compare, eraseCustomer, findCustomers, merge, mergesOf, openCandidates, reassign, rejectCandidate,
   retentionDays, reverseMerge, setRetention, identitySources, registerSource, unlinkIdentifier, verifyIdentifier, type Selected,
 } from "../../modules/customer/api/index.ts";
-import { decide, overview, pendingProposals, request, requestAgain, setPolicy } from "../../modules/ai-runtime/api/index.ts";
+import { decide, overview, pendingProposals, request, requestAgain, setPolicy, taskTrace } from "../../modules/ai-runtime/api/index.ts";
 
-import { agentPolicy, cancelRun, claimHandoff, listHandoffs, listRuns, resolveHandoff, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
+import { agentPolicy, cancelRun, claimHandoff, listHandoffs, listRuns, operations, resolveHandoff, runTrace, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
 import {
   CATEGORIES, createDocument, extractText, pdfText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
@@ -135,6 +135,9 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["GET", /^\/api\/receipts\/([^/]+)\/interpretations$/, (tx, i) => interpretationsFor(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],
   ["GET", /^\/api\/agent\/runs$/, (tx) => listRuns(tx)],
+  ["GET", /^\/api\/agent\/operations$/, (tx) => operations(tx)],
+  ["GET", /^\/api\/agent\/runs\/([^/]+)\/trace$/, async (tx, i) => ({
+    ...(await runTrace(tx, uuid(i.ids[0]))), ...(await taskTrace(tx, uuid(i.ids[0]))) })],
   ["GET", /^\/api\/agent\/handoffs$/, (tx) => listHandoffs(tx)],
   ["POST", /^\/api\/agent\/handoffs\/([^/]+)\/claim$/, (tx, i) => claimHandoff(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/agent\/handoffs\/([^/]+)\/resolve$/, (tx, i) => resolveHandoff(tx, uuid(i.ids[0]), reason(i.body.reason))],
