@@ -144,3 +144,18 @@ Only passages from documents that are published, in force and marked for custome
 A provider receives nothing until it is `ACTIVE`, which needs one of its models to have passed an evaluation. To stop all
 traffic to one at once, `node apps/ai-admin/cli.ts set-provider openai DISABLED "why"`; requests already sent are not recalled.
 `ACTIVE` turns it back on.
+
+## Agent replies
+
+"Prepare with agent" on a customer's record runs a bounded plan: read verified customer facts, search published knowledge,
+then draft a reply for a person to decide. It has no tool that sends or changes anything.
+
+Before it works, do for both `agent_plan` and `agent_compose` what the sections above do for other tasks: add the prompt
+(`modules/ai-runtime/config/<task>.prompt.txt`), evaluate with `<task>.dataset.json` (real, billed requests), and set a route.
+The person asking needs `ai.use`, and `customer.read` or `knowledge.read` for the tools the plan chooses.
+
+To switch a tool off at once, for every workspace (`on` restores it):
+
+    node apps/ai-admin/cli.ts set-tool knowledge.search off "why"
+
+The tools are `customer.context.read`, `knowledge.search` and `reply.propose`.

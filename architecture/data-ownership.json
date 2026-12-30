@@ -59,5 +59,8 @@
   "app.knowledge_document": "BC-06 knowledge",
   "app.knowledge_version": "BC-06 knowledge",
   "app.knowledge_passage": "BC-06 knowledge",
-  "app.knowledge_retrieval": "BC-06 knowledge"
+  "app.knowledge_retrieval": "BC-06 knowledge",
+  "ai.tool_block": "agent-runtime",
+  "app.agent_run": "agent-runtime",
+  "app.agent_step": "agent-runtime"
 }

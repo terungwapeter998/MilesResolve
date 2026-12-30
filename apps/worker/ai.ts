@@ -6,6 +6,7 @@ import { createBreaker, createProvider, runNext, type Provider, type ProviderNam
 import { record } from "../../modules/interpretation/api/index.ts";
 import { citable } from "../../modules/knowledge/api/index.ts";
 import { textFor } from "../../modules/interaction/api/index.ts";
+import { runAgent } from "./agent.ts";
 
 export function configuredProviders(): Map<ProviderName, Provider> {
   const providers = new Map<ProviderName, Provider>();
@@ -16,7 +17,7 @@ export function configuredProviders(): Map<ProviderName, Provider> {
   return providers;
 }
 
-export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; maintenance: pg.Pool; mintToken: (tenant: string) => string;
+export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; maintenance: pg.Pool; mintToken: (tenant: string, principal?: string) => string;
   providers: Map<ProviderName, Provider>; log: (name: string, fields?: Record<string, string | number>) => void }) {
   const breaker = createBreaker();
   /** At most one task per tenant in a pass, so one tenant's backlog cannot hold back the others. */
@@ -31,6 +32,8 @@ export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; mainten
           inTenant: (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),
           content: (receiptId) => withTenant(deps.contentPool, deps.mintToken(tenant), (tx) => textFor(tx, receiptId)),
           providers: deps.providers, breaker, log: deps.log, sinks: { interpret: record }, references: { cited_reply: citable },
+          agent: (run) => runAgent(run, (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),
+            (work) => withTenant(deps.appPool, deps.mintToken(tenant, run.requestedBy), work)),
         })) done++;
       } catch (error) {
         deps.log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });

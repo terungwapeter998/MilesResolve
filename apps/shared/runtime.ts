@@ -28,10 +28,11 @@ export function pool(user: string): pg.Pool {
   return p;
 }
 
-export function tokenMinter(): (tenantId: string) => string {
+export function tokenMinter(): (tenantId: string, principalId?: string) => string {
   const key = Buffer.from(readFileSync(env("MR_TOKEN_KEY_FILE"), "utf8").trim(), "hex");
   const kid = env("MR_TOKEN_KID");
-  return (tenantId) => mintTenantToken({ tenantId, kid, key, now: Math.floor(Date.now() / 1000) });
+  // With a principal, the database applies that person's permissions. The worker uses it only for who asked for the work.
+  return (tenantId, principalId) => mintTenantToken({ tenantId, principalId, kid, key, now: Math.floor(Date.now() / 1000) });
 }
 
 export function observability(service: string) {

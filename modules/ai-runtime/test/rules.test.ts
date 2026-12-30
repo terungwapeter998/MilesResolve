@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { authorizeTool, backoffMs, costMicros, createBreaker, frame, ineligible, redact, riskReasons, validate, classify,
+import { backoffMs, costMicros, createBreaker, frame, ineligible, redact, riskReasons, validate, classify,
   TASKS, reservedTokens, type ModelRecord, type TenantPolicy } from "../api/index.ts";
 
 test("addresses, cards and phone numbers are removed before anything is sent", () => {
@@ -57,16 +57,6 @@ test("a model is used only when every condition holds, and unknown never counts 
 test("cost is counted in millionths of a dollar and rounded up", () => {
   assert.equal(costMicros(1000, 500, { inputPrice: 2_000_000, outputPrice: 10_000_000 }), 7000);
   assert.equal(costMicros(1, 0, { inputPrice: 1, outputPrice: 1 }), 1);
-});
-
-test("tools: registered, permitted, well-formed, and never execution", () => {
-  const held = new Set(["customer.read", "ai.use"]);
-  assert.deepEqual(authorizeTool({ name: "customer.context.read", input: { customerId: "x" } }, held), { allowed: true, level: "READ" });
-  for (const [name, input, reason] of [["db.query", {}, "unregistered"], ["toString", {}, "unregistered"], ["refund.issue", {}, "forbidden"],
-    ["reply.send", {}, "forbidden"], ["customer.context.read", { customerId: "x", all: true }, "arguments"]] as const) {
-    assert.deepEqual(authorizeTool({ name, input }, held), { allowed: false, reason });
-  }
-  assert.deepEqual(authorizeTool({ name: "reply.propose", input: { reply: "a" } }, new Set()), { allowed: false, reason: "permission" });
 });
 
 test("retries are bounded and a failing provider is left alone for a while", () => {

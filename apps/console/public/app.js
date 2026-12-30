@@ -111,7 +111,7 @@ async function openRecord(id, sensitive = false) {
       short(r.personId), short(r.organisationId), r.verification]), "No relationships."),
     h("h3", null, "Recent messages"),
     table(["Message", "Linked", "Ask AI"], c.interactions.map((x) => [x.receiptId, when(x.linkedAt),
-      [["triage", "Triage"], ["reply_draft", "Draft reply"], ["cited_reply", "Draft from knowledge"]].map(([task, label]) => h("button", { type: "button", onclick: run(async () => {
+      [["triage", "Triage"], ["reply_draft", "Draft reply"], ["cited_reply", "Draft from knowledge"], ["agent_reply", "Prepare with agent"]].map(([task, label]) => h("button", { type: "button", onclick: run(async () => {
         const { id } = await api("/api/ai/tasks", { task, receiptId: x.receiptId });
         say(id ? "Queued. The result appears under AI." : "Already asked for this message.");
       }) }, label))]), "No messages are linked."),
@@ -248,6 +248,9 @@ const dollars = (micros) => `$${(micros / 1e6).toFixed(4)}`;
 const PROVIDERS = [["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Google Gemini"]];
 async function openAi() {
   const a = await api("/api/ai");
+  const runs = await api("/api/agent/runs");
+  const cancel = (id) => run(async () => { await api(`/api/agent/runs/${id}/cancel`, {}); say("Asked to stop"); await openAi(); });
+  const going = ["received", "planning", "executing", "composing"];
   const p = a.policy || { enabled: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
     monthlyBudgetMicros: 0, maxRequestMicros: 100000, automaticTriage: false };
   const box = (label, checked) => {
@@ -277,12 +280,17 @@ async function openAi() {
     h("p", null, a.policy?.enabled ? "On. Models propose; people decide." : "Off. No message leaves the platform."),
     h("h3", null, "Waiting for a decision"),
     a.proposals.length ? a.proposals.map((x) => h("section", null,
-      h("h4", null, x.kind === "triage" ? "Triage" : x.kind === "cited_reply" ? "Reply drafted from knowledge" : "Draft reply", h("span", { class: "tag" }, `message ${short(x.receiptId)}`)),
+      h("h4", null, x.kind === "triage" ? "Triage" : x.kind === "cited_reply" ? "Reply drafted from knowledge" : x.kind === "agent_reply" ? "Reply prepared by the agent" : "Draft reply", h("span", { class: "tag" }, `message ${short(x.receiptId)}`)),
       x.risk === "high" ? h("p", { class: "verdict clash" }, `Needs an administrator: ${x.riskReasons.join(", ")}`) : null,
       table(["Field", "Proposed"], Object.entries(x.payload).map(([k, v]) => [k, k === "citations"
         ? v.map((c) => h("div", null, `${c.title}, version ${c.number} (${c.label})`)) : String(v)]), ""),
       h("button", { type: "button", onclick: run(decide(x, true)) }, "Approve"), " ",
       h("button", { type: "button", onclick: run(decide(x, false)) }, "Reject"))) : h("p", { class: "empty" }, "Nothing is waiting."),
+    h("h3", null, "Agent runs"),
+    table(["Message", "State", "Why", "Tools used", "When", ""], runs.map((r) => [short(r.receiptId), r.state, r.reason,
+      r.steps.map((s) => `${s.tool}: ${s.outcome ?? "running"}`).join(", "), when(r.createdAt),
+      going.includes(r.state) && !r.cancelRequested ? h("button", { type: "button", onclick: cancel(r.id) }, "Stop") : ""]),
+      "No agent runs yet."),
     h("h3", null, "Spend this month"),
     table(["Model", "Requests", "Failed", "Calculated cost", "Estimated", "Average ms"],
       a.usage.map((u) => [u.model, u.requests, u.failed, dollars(u.costMicros), u.estimated, u.averageMs ?? ""]), "No requests this month."),

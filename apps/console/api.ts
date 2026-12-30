@@ -10,6 +10,7 @@ import {
 } from "../../modules/customer/api/index.ts";
 import { decide, overview, pendingProposals, request, requestAgain, setPolicy } from "../../modules/ai-runtime/api/index.ts";
 
+import { cancelRun, listRuns } from "../../modules/agent-runtime/api/index.ts";
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
 import {
   CATEGORIES, createDocument, extractText, pdfText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
@@ -127,12 +128,14 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["GET", /^\/api\/ai$/, async (tx) => ({ ...(await overview(tx)), proposals: await pendingProposals(tx) })],
   ["POST", /^\/api\/ai\/policy$/, (tx, i) => setPolicy(tx, aiPolicy(i.body))],
   ["POST", /^\/api\/ai\/tasks$/, async (tx, i) => {
-    const task = oneOf(i.body.task, ["triage", "reply_draft", "interpret", "cited_reply"] as const), receiptId = uuid(i.body.receiptId);
+    const task = oneOf(i.body.task, ["triage", "reply_draft", "interpret", "cited_reply", "agent_reply"] as const), receiptId = uuid(i.body.receiptId);
     // An interpretation or a cited reply may be asked for again (knowledge changes); each asking is a new generation.
-    return { id: await (task === "interpret" || task === "cited_reply" ? requestAgain : request)(tx, task, receiptId, randomUUID()) };
+    return { id: await (task === "triage" || task === "reply_draft" ? request : requestAgain)(tx, task, receiptId, randomUUID()) };
   }],
   ["GET", /^\/api\/receipts\/([^/]+)\/interpretations$/, (tx, i) => interpretationsFor(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],
+  ["GET", /^\/api\/agent\/runs$/, (tx) => listRuns(tx)],
+  ["POST", /^\/api\/agent\/runs\/([^/]+)\/cancel$/, (tx, i) => cancelRun(tx, uuid(i.ids[0]))],
   ["GET", /^\/api\/retention$/, async (tx) => ({ days: await retentionDays(tx) })],
   ["POST", /^\/api\/merge$/, async (tx, i) => ({ id: await merge(tx, uuid(i.body.sourceId), uuid(i.body.survivorId), reason(i.body.reason)) })],
   ["POST", /^\/api\/duplicates\/reject$/, (tx, i) => rejectCandidate(tx, uuid(i.body.a), uuid(i.body.b), reason(i.body.reason))],

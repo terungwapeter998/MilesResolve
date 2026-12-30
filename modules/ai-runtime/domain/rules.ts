@@ -5,7 +5,9 @@ import { TRANSIENT, type Capability, type ErrorCategory, type ProviderName, type
 
 export type Classification = "public" | "personal" | "sensitive";
 const RANK: Record<Classification, number> = { public: 0, personal: 1, sensitive: 2 };
-export type TaskName = "triage" | "reply_draft" | "interpret" | "cited_reply";
+export type TaskName = "triage" | "reply_draft" | "interpret" | "cited_reply" | "agent_plan" | "agent_compose";
+/** What can be queued. An agent_reply task is run by the agent runtime, which asks for agent_plan and agent_compose. */
+export type QueueTask = Exclude<TaskName, "agent_plan" | "agent_compose"> | "agent_reply";
 
 // ---- what leaves the platform ---------------------------------------------------------------------------------------------
 /** Replaces addresses, card numbers and phone numbers, and says where each one was. */
@@ -63,6 +65,14 @@ export const TASKS: Record<TaskName, { schema: Schema; maxLength: Record<string,
     maxLength: { reply: 4000, note: 500 }, maxOutputTokens: 4000,
   },
   interpret: { schema: OUTPUT_SCHEMA, maxLength: {}, maxOutputTokens: 4000 },
+  // Which tools exist and may be used is decided by the agent runtime; this only fixes the shape of the answer.
+  agent_plan: {
+    schema: object({ steps: { type: "array", items: object({ tool: { type: "string", enum: ["customer.context.read", "knowledge.search"] },
+      query: { type: "string" } }) } }),
+    maxLength: {}, maxOutputTokens: 2000,
+  },
+  agent_compose: { schema: object({ reply: { type: "string" }, needsHuman: { type: "boolean" } }), maxLength: { reply: 4000 },
+    maxOutputTokens: 4000 },
 };
 
 /** Syntax and shape. Returns what is wrong, or null. */
@@ -103,7 +113,7 @@ export function validate(task: TaskName, text: string, sent: string): { ok: true
     if (cited.some((c) => !/^P\d{1,2}$/.test(c) || !sent.includes(`<passage id="${c}">`)) || new Set(cited).size !== cited.length
         || (cited.length === 0 && value.needsHuman !== true)) return { ok: false, problem: "bad_citation" };
   }
-  if (task === "reply_draft" || task === "cited_reply") {
+  if (task === "reply_draft" || task === "cited_reply" || task === "agent_compose") {
     const reply = value.reply as string;
     if (reply.trim() === "") return { ok: false, problem: "empty" };
     // A link the customer did not send is how injected text gets data out, or a customer phished.
@@ -153,25 +163,6 @@ export const costMicros = (inputTokens: number, outputTokens: number, m: { input
  */
 export const reservedTokens = (sent: string) => Buffer.byteLength(sent, "utf8") + 1000;
 
-// ---- tools -------------------------------------------------------------------------------------------------------------------
-export type ToolLevel = "READ" | "PROPOSE" | "EXECUTE" | "APPROVAL_REQUIRED" | "FORBIDDEN";
-// ADR-022: intelligence has no path to execution. Nothing here is EXECUTE, and no workload offers a model any tool yet.
-export const TOOLS: Record<string, { level: ToolLevel; permission: string; input: Schema }> = {
-  "customer.context.read": { level: "READ", permission: "customer.read", input: object({ customerId: { type: "string" } }) },
-  "reply.propose": { level: "PROPOSE", permission: "ai.use", input: object({ reply: { type: "string" } }) },
-  "reply.send": { level: "FORBIDDEN", permission: "", input: object({}) },
-  "refund.issue": { level: "FORBIDDEN", permission: "", input: object({}) },
-};
-/** Whether a proposed call may go on. Permission comes from the acting person, never from the model. */
-export function authorizeTool(call: { name: string; input: unknown }, held: ReadonlySet<string>):
-  { allowed: true; level: "READ" | "PROPOSE" } | { allowed: false; reason: string } {
-  const tool = Object.hasOwn(TOOLS, call.name) ? TOOLS[call.name]! : undefined;
-  if (!tool) return { allowed: false, reason: "unregistered" };
-  if (tool.level !== "READ" && tool.level !== "PROPOSE") return { allowed: false, reason: "forbidden" };
-  if (mismatch(tool.input, call.input)) return { allowed: false, reason: "arguments" };
-  if (!held.has(tool.permission)) return { allowed: false, reason: "permission" };
-  return { allowed: true, level: tool.level };
-}
 
 // ---- resilience --------------------------------------------------------------------------------------------------------------
 export const MAX_TRIES = 2; // per model

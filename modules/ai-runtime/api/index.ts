@@ -2,8 +2,8 @@
 export type { Provider, ProviderName, ModelRequest, ModelResponse } from "../domain/contract.ts";
 export { ProviderError } from "../domain/contract.ts";
 export { createProvider } from "../adapters/providers.ts";
-export { createBreaker, validate, redact, riskReasons, classify, frame, withPassages, ineligible, authorizeTool, costMicros, reservedTokens, backoffMs, TASKS,
+export { createBreaker, validate, redact, riskReasons, classify, frame, withPassages, ineligible, costMicros, reservedTokens, backoffMs, TASKS,
   type TaskName, type ModelRecord, type TenantPolicy } from "../domain/rules.ts";
-export { enqueue, request, requestAgain, runNext, type Deps, type Reference, type Sink, type SinkInput } from "../application/run.ts";
+export { enqueue, request, requestAgain, runNext, storeAgentDraft, type AgentRun, type Deps, type Reference, type Sink, type SinkInput } from "../application/run.ts";
 export { overview, setPolicy, pendingProposals, decide, type PolicyInput } from "../application/govern.ts";
 export { evaluate, type Dataset, type Report } from "../application/evaluate.ts";

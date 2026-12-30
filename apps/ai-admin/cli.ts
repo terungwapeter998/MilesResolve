@@ -48,6 +48,11 @@ const commands: Record<string, () => Promise<unknown>> = {
     [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such model"); }))),
   "set-provider": () => (need(3), write((q) => q("UPDATE ai.provider SET state = $2, reason = $3, operator = $4 WHERE id = $1 RETURNING id",
     [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such provider"); }))),
+  "set-tool": () => (need(3), write(async (q) => {
+    if (args[1] !== "on" && args[1] !== "off") throw new Error("say on or off");
+    await q(`INSERT INTO ai.tool_block (tool, blocked, reason, operator) VALUES ($1, $2, $3, $4)
+      ON CONFLICT (tool) DO UPDATE SET blocked = $2, reason = $3, operator = $4`, [args[0], args[1] === "off", args[2], operator]);
+  })),
   "add-prompt": () => (need(3), write((q) => q("INSERT INTO ai.prompt (task, version, system, operator) VALUES ($1, $2, $3, $4)",
     [args[0], Number(args[1]), readFileSync(args[2]!, "utf8").trim(), operator]))),
   "set-route": () => (need(4), write((q) => q(
