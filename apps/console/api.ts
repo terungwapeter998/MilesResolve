@@ -10,7 +10,7 @@ import {
 } from "../../modules/customer/api/index.ts";
 import { decide, overview, pendingProposals, request, requestAgain, setPolicy } from "../../modules/ai-runtime/api/index.ts";
 
-import { cancelRun, listRuns } from "../../modules/agent-runtime/api/index.ts";
+import { agentPolicy, cancelRun, claimHandoff, listHandoffs, listRuns, resolveHandoff, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
 import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
 import {
   CATEGORIES, createDocument, extractText, pdfText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
@@ -135,6 +135,16 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ["GET", /^\/api\/receipts\/([^/]+)\/interpretations$/, (tx, i) => interpretationsFor(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],
   ["GET", /^\/api\/agent\/runs$/, (tx) => listRuns(tx)],
+  ["GET", /^\/api\/agent\/handoffs$/, (tx) => listHandoffs(tx)],
+  ["POST", /^\/api\/agent\/handoffs\/([^/]+)\/claim$/, (tx, i) => claimHandoff(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/agent\/handoffs\/([^/]+)\/resolve$/, (tx, i) => resolveHandoff(tx, uuid(i.ids[0]), reason(i.body.reason))],
+  ["GET", /^\/api\/agent\/policy$/, (tx) => agentPolicy(tx)],
+  ["POST", /^\/api\/agent\/policy$/, (tx, i) => {
+    if (!Array.isArray(i.body.disabledTools) || i.body.disabledTools.length > 20) throw new BadRequest("choose tools");
+    return setAgentPolicy(tx, { enabled: i.body.enabled === true,
+      disabledTools: i.body.disabledTools.map((t) => oneOf(t, ["customer.context.read", "knowledge.search", "reply.propose"] as const)),
+      maxConcurrent: Math.max(1, whole(i.body.maxConcurrent, 10)), maxRunsPerHour: whole(i.body.maxRunsPerHour, 500) });
+  }],
   ["POST", /^\/api\/agent\/runs\/([^/]+)\/cancel$/, (tx, i) => cancelRun(tx, uuid(i.ids[0]))],
   ["GET", /^\/api\/retention$/, async (tx) => ({ days: await retentionDays(tx) })],
   ["POST", /^\/api\/merge$/, async (tx, i) => ({ id: await merge(tx, uuid(i.body.sourceId), uuid(i.body.survivorId), reason(i.body.reason)) })],

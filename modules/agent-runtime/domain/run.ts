@@ -18,12 +18,19 @@ export const canMove = (from: RunState, to: RunState): boolean => NEXT[from].inc
 // System safety ceilings, not a commercial quota. With one plan and no replanning there are exactly two model calls.
 export const LIMITS = { steps: 5, durationMs: 120_000, planBytes: 4_000 } as const;
 
+/** A published definition. It can only narrow what the code and the ceilings above allow. */
+export interface Definition { tools: readonly string[]; maxSteps: number; durationMs: number }
+export const DEFAULT_DEFINITION: Definition = {
+  tools: ["customer.context.read", "knowledge.search", "reply.propose"], maxSteps: LIMITS.steps, durationMs: LIMITS.durationMs,
+};
+
 export interface Step { tool: Tool; args: Record<string, string> }
 export type PlanProblem =
   | "not_a_plan" | "too_many_steps" | "too_large" | "unknown_tool" | "not_eligible" | "bad_arguments" | "repeated_step";
 
 /** The whole plan is checked before any of it runs. One bad step refuses the plan. */
-export function validatePlan(text: string, tools: Registry, purpose: string, disabled: ReadonlySet<string>):
+export function validatePlan(text: string, tools: Registry, purpose: string, disabled: ReadonlySet<string>,
+  definition: Definition = DEFAULT_DEFINITION):
   { ok: true; steps: Step[] } | { ok: false; problem: PlanProblem } {
   const no = (problem: PlanProblem) => ({ ok: false as const, problem });
   if (Buffer.byteLength(text) > LIMITS.planBytes) return no("too_large");
@@ -31,8 +38,8 @@ export function validatePlan(text: string, tools: Registry, purpose: string, dis
   try { plan = JSON.parse(text); } catch { return no("not_a_plan"); }
   const given = (plan as { steps?: unknown } | null)?.steps;
   if (!Array.isArray(given) || Object.keys(plan as object).length !== 1) return no("not_a_plan");
-  if (given.length > LIMITS.steps) return no("too_many_steps");
-  const offered = new Set(eligible(tools, purpose, disabled).map((t) => t.id));
+  if (given.length > Math.min(LIMITS.steps, definition.maxSteps)) return no("too_many_steps");
+  const offered = new Set(eligible(tools, purpose, disabled).filter((t) => definition.tools.includes(t.id)).map((t) => t.id));
   const seen = new Set<string>();
   const steps: Step[] = [];
   for (const step of given as { tool?: unknown; args?: unknown }[]) {

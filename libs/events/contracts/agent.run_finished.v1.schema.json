@@ -1,0 +1,11 @@
+{
+  "$comment": "An agent run ended. No message, customer or draft content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["runId", "state", "reason"],
+  "properties": {
+    "runId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "state": { "type": "string", "enum": ["completed", "handed_off", "failed", "cancelled", "timed_out", "requires_review"] },
+    "reason": { "type": "string", "maxLength": 40 }
+  }
+}

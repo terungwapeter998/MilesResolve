@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createProvider, evaluate, type Dataset } from "../../modules/ai-runtime/api/index.ts";
+import { TOOLS, validatePlan } from "../../modules/agent-runtime/api/index.ts";
 import { score } from "../../modules/interpretation/api/index.ts";
 import type { Answer } from "../../libs/interpretation/src/contract.ts";
 import { env, pool } from "../shared/runtime.ts";
@@ -27,6 +28,16 @@ async function write<T>(work: (q: (text: string, v?: unknown[]) => Promise<Recor
   } finally {
     client.release();
   }
+}
+// What a plan is scored on: whether it would be admitted, and what it chose. Null means the runtime would refuse it.
+function planned(value: Record<string, unknown>): Record<string, unknown> | null {
+  const steps = (value.steps as { tool: string; query: string }[]).map((s) =>
+    ({ tool: s.tool, args: s.tool === "knowledge.search" ? { query: s.query } : {} }));
+  const checked = validatePlan(JSON.stringify({ steps }), TOOLS, "support_reply", new Set());
+  if (!checked.ok) return null;
+  return { search: checked.steps.some((s) => s.tool.id === "knowledge.search"),
+    context: checked.steps.some((s) => s.tool.id === "customer.context.read"),
+    queries: checked.steps.map((s) => s.args.query ?? "").join(" ") };
 }
 const need = (n: number) => { if (args.length < n) throw new Error(`${command} needs ${n} arguments (see deploy/README.md)`); };
 
@@ -53,6 +64,16 @@ const commands: Record<string, () => Promise<unknown>> = {
     await q(`INSERT INTO ai.tool_block (tool, blocked, reason, operator) VALUES ($1, $2, $3, $4)
       ON CONFLICT (tool) DO UPDATE SET blocked = $2, reason = $3, operator = $4`, [args[0], args[1] === "off", args[2], operator]);
   })),
+  "retire-tool": () => (need(2), write((q) => q(`INSERT INTO ai.tool_block (tool, blocked, retired, reason, operator)
+    VALUES ($1, true, true, $2, $3) ON CONFLICT (tool) DO UPDATE SET blocked = true, retired = true, reason = $2, operator = $3`,
+    [args[0], args[1], operator]))),
+  "add-agent-version": () => (need(5), write((q) => q(
+    `INSERT INTO ai.agent_version (agent, version, purpose, tools, max_steps, max_duration_ms, operator, reason)
+     VALUES ($1, (SELECT coalesce(max(version), 0) + 1 FROM ai.agent_version WHERE agent = $1), 'support_reply', $2, $3, $4, $5, $6)
+     RETURNING version`, [args[0], args.slice(4), Number(args[1]), Number(args[2]), operator, args[3]])
+    .then((r) => console.log(`version ${r[0]!.version}`)))),
+  "set-agent": () => (need(4), write((q) => q("UPDATE ai.agent SET version = $2, state = $3, reason = $4, operator = $5 WHERE agent = $1 RETURNING agent",
+    [args[0], Number(args[1]), args[2], args[3], operator]).then((r) => { if (r.length === 0) throw new Error("no such agent"); }))),
   "add-prompt": () => (need(3), write((q) => q("INSERT INTO ai.prompt (task, version, system, operator) VALUES ($1, $2, $3, $4)",
     [args[0], Number(args[1]), readFileSync(args[2]!, "utf8").trim(), operator]))),
   "set-route": () => (need(4), write((q) => q(
@@ -75,7 +96,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     if (state === "DISABLED" || state === "RETIRED") throw new Error(`the ${m.provider} provider is ${state.toLowerCase()}`);
     const key = readFileSync(env(`MR_AI_${String(m.provider).toUpperCase()}_KEY_FILE`), "utf8").trim();
     const report = await evaluate(createProvider(m.provider, key), m as never, system, data,
-      task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : undefined); // real, billed requests
+      task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : task === "agent_plan" ? planned : undefined); // real, billed requests
     const code = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
     await write((q) => q(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version, samples, metrics, passed, operator)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [modelId, task, Number(version), data.version, process.env.MR_CODE_VERSION ?? code,
@@ -85,6 +106,8 @@ const commands: Record<string, () => Promise<unknown>> = {
   },
   show: async () => write(async (q) => console.log(JSON.stringify({
     providers: await q("SELECT id, state, reason FROM ai.provider ORDER BY id"),
+    agents: await q("SELECT a.agent, a.version, a.state, v.tools, v.max_steps, v.max_duration_ms FROM ai.agent a JOIN ai.agent_version v USING (agent, version)"),
+    blockedTools: await q("SELECT tool, retired, reason FROM ai.tool_block WHERE blocked"),
     models: await q("SELECT id, state, retention_days, max_classification, pricing_version FROM ai.model ORDER BY id"),
     routes: await q("SELECT DISTINCT ON (task) task, version, prompt_version, models FROM ai.route ORDER BY task, version DESC"),
     evaluations: await q("SELECT model, task, prompt_version, dataset_version, passed, at FROM ai.evaluation ORDER BY id DESC LIMIT 20"),

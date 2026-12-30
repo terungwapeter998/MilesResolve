@@ -35,4 +35,5 @@ LATER = [
     LIBS / "ai-runtime" / "sql" / "007_context_limit.sql",
     LIBS / "ai-runtime" / "sql" / "008_state_transitions.sql",
     LIBS / "agent-runtime" / "sql" / "001_agent_runtime.sql",
+    LIBS / "agent-runtime" / "sql" / "002_agent_governance.sql",
 ]

@@ -1,7 +1,7 @@
 // Plan, check the whole plan, run it, then draft. The model chooses tools before it has read any tool result,
 // so nothing retrieved can add a call. Every tool goes through `invoke`; there is no other way to reach an adapter.
 import { badArguments, eligible, TOOLS, type Registry, type Tool } from "../domain/tools.ts";
-import { canMove, LIMITS, validatePlan, type RunState, type Step } from "../domain/run.ts";
+import { canMove, DEFAULT_DEFINITION, LIMITS, validatePlan, type Definition, type RunState, type Step } from "../domain/run.ts";
 
 export interface Result { tool: string; output: string }
 
@@ -25,10 +25,16 @@ export interface Ports {
 
 export interface Outcome { state: RunState; reason: string; completed: string[] }
 
-export async function execute(purpose: string, ports: Ports, deps: { tools?: Registry; now?: () => number } = {}): Promise<Outcome> {
+function shaped(tool: Tool, output: string): boolean {
+  try { return tool.output(JSON.parse(output)); } catch { return false; }
+}
+
+export async function execute(purpose: string, ports: Ports,
+  deps: { tools?: Registry; now?: () => number; definition?: Definition } = {}): Promise<Outcome> {
+  const definition = deps.definition ?? DEFAULT_DEFINITION;
   const registry = deps.tools ?? TOOLS;
   const now = deps.now ?? Date.now;
-  const deadline = now() + LIMITS.durationMs;
+  const deadline = now() + Math.min(LIMITS.durationMs, definition.durationMs);
   const completed: string[] = [];
   let state: RunState = "received";
   let wrote = false; // a tool that changes something has been started
@@ -48,11 +54,15 @@ export async function execute(purpose: string, ports: Ports, deps: { tools?: Reg
   /** The broker. Returns the output, or why the run must stop. */
   const invoke = async (index: number, { tool, args }: Step): Promise<{ output: string } | { stop: RunState; reason: string }> => {
     if (badArguments(tool.input, args)) return { stop: "failed", reason: "bad_arguments" };
+    if (!definition.tools.includes(tool.id)) return { stop: "handed_off", reason: "tool_disabled" };
     if ((await ports.disabled()).has(tool.id)) return { stop: "handed_off", reason: "tool_disabled" };
     if (!Object.hasOwn(ports.tools, tool.id)) return { stop: "failed", reason: "no_adapter" };
     let allowed = false;
     try { allowed = (await ports.permitted(tool.permission)) === true; } catch { /* unavailable is not allowed */ }
-    if (!(await ports.begin(index, tool, args))) return { stop: "requires_review", reason: "already_started" };
+    if (!(await ports.begin(index, tool, args))) {
+      // Refused because a person asked to stop is not the same as the step having run before.
+      return (await ports.cancelled()) ? { stop: "cancelled", reason: "cancelled" } : { stop: "requires_review", reason: "already_started" };
+    }
     if (!allowed) {
       await ports.end(index, "denied", "permission");
       return { stop: "handed_off", reason: "permission" };
@@ -71,7 +81,7 @@ export async function execute(purpose: string, ports: Ports, deps: { tools?: Reg
       await ports.end(index, uncertain ? "unknown" : "failed");
       return uncertain ? { stop: "requires_review", reason: "outcome_unknown" } : { stop: "handed_off", reason: "tool_failed" };
     }
-    if (typeof output !== "string" || Buffer.byteLength(output) > tool.maxOutputBytes) {
+    if (typeof output !== "string" || Buffer.byteLength(output) > tool.maxOutputBytes || !shaped(tool, output)) {
       await ports.end(index, tool.category === "A" ? "failed" : "unknown", "bad_output");
       return { stop: tool.category === "A" ? "handed_off" : "requires_review", reason: "bad_output" };
     }
@@ -84,11 +94,11 @@ export async function execute(purpose: string, ports: Ports, deps: { tools?: Reg
     if (!(await move("planning"))) return { state, reason: "state_conflict", completed };
     const early = await halted();
     if (early) return early;
-    const offered = eligible(registry, purpose, await ports.disabled())
+    const offered = eligible(registry, purpose, await ports.disabled()).filter((t) => definition.tools.includes(t.id))
       .map(({ id, description, input }) => ({ id, description, input }));
     if (offered.length === 0) return await finish("handed_off", "no_eligible_tool");
     const proposed = await ports.model("plan", { offered, results: [] }, AbortSignal.timeout(Math.max(1, deadline - now())));
-    const plan = validatePlan(proposed, registry, purpose, await ports.disabled());
+    const plan = validatePlan(proposed, registry, purpose, await ports.disabled(), definition);
     if (!plan.ok) return await finish("handed_off", `plan_${plan.problem}`);
 
     if (!(await move("executing"))) return { state, reason: "state_conflict", completed };

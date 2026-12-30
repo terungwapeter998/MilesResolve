@@ -16,11 +16,18 @@ export interface Tool {
   plannable: boolean;         // false: only the runtime may use it, never a model's plan
   description: string;        // shown to the model; ours, never tenant text
   input: Shape;               // no tenant, principal or customer id: the runtime supplies those from the run
+  /** The shape an answer must have. A tool returning anything else has not succeeded. */
+  output(value: unknown): boolean;
   timeoutMs: number;
   maxOutputBytes: number;
 }
 
 export type Registry = ReadonlyMap<string, Tool>;
+
+const record = (v: unknown, ...keys: string[]): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === keys.length
+  && keys.every((k) => Object.hasOwn(v, k));
+const texts = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 export function registry(tools: readonly Tool[]): Registry {
   const made = new Map<string, Tool>();
@@ -36,13 +43,16 @@ export function registry(tools: readonly Tool[]): Registry {
 export const TOOLS: Registry = registry([
   { id: "customer.context.read", version: 1, owner: "customer", category: "A", permission: "customer.read",
     purposes: ["support_reply"], plannable: true, description: "The verified facts held about the customer this task is about.",
-    input: {}, timeoutMs: 5_000, maxOutputBytes: 8_000 },
+    input: {}, timeoutMs: 5_000, maxOutputBytes: 8_000,
+    output: (v) => record(v, "linked", "facts", "conflicts") && typeof v.linked === "boolean" && texts(v.facts) && texts(v.conflicts) },
   { id: "knowledge.search", version: 1, owner: "knowledge", category: "A", permission: "knowledge.read",
     purposes: ["support_reply"], plannable: true, description: "Published passages approved for customers that match a query.",
-    input: { query: { type: "string", min: 1, max: 200 } }, timeoutMs: 5_000, maxOutputBytes: 16_000 },
+    input: { query: { type: "string", min: 1, max: 200 } }, timeoutMs: 5_000, maxOutputBytes: 16_000,
+    output: (v) => record(v, "passages", "conflicting") && texts(v.passages) && typeof v.conflicting === "boolean" },
   { id: "reply.propose", version: 1, owner: "ai-runtime", category: "B", permission: "ai.use",
     purposes: ["support_reply"], plannable: false, description: "A draft reply for a person to approve or reject.",
-    input: { reply: { type: "string", min: 1, max: 4_000 } }, timeoutMs: 5_000, maxOutputBytes: 1_000 },
+    input: { reply: { type: "string", min: 1, max: 4_000 } }, timeoutMs: 5_000, maxOutputBytes: 1_000,
+    output: (v) => record(v, "drafted") && v.drafted === true },
 ]);
 
 /** What a run may be offered. The model never sees the rest. */

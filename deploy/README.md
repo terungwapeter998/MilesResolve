@@ -159,3 +159,12 @@ To switch a tool off at once, for every workspace (`on` restores it):
     node apps/ai-admin/cli.ts set-tool knowledge.search off "why"
 
 The tools are `customer.context.read`, `knowledge.search` and `reply.propose`.
+
+### Agent definitions and limits
+
+    node apps/ai-admin/cli.ts add-agent-version support_reply 3 60000 "why" knowledge.search reply.propose
+    node apps/ai-admin/cli.ts set-agent support_reply 2 ACTIVE "why"      # DISABLED stops every new run
+    node apps/ai-admin/cli.ts retire-tool customer.context.read "why"     # cannot be undone
+
+A run keeps the version it started under. Each workspace can switch agents or single tools off and set how many runs may go
+at once and per hour, under AI in the console. Runs that end without a draft are listed there under "Handed to a person".

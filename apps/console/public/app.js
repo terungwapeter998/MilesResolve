@@ -249,6 +249,24 @@ const PROVIDERS = [["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", 
 async function openAi() {
   const a = await api("/api/ai");
   const runs = await api("/api/agent/runs");
+  const handoffs = await api("/api/agent/handoffs");
+  const limits = await api("/api/agent/policy");
+  const agentOn = h("input", { type: "checkbox" });
+  agentOn.checked = limits.enabled;
+  const toolBoxes = ["customer.context.read", "knowledge.search", "reply.propose"].map((id) => {
+    const input = h("input", { type: "checkbox" });
+    input.checked = limits.disabledTools.includes(id);
+    return [id, input];
+  });
+  const atOnce = h("input", { id: "at-once", type: "number", min: "1", max: "10", value: limits.maxConcurrent });
+  const perHour = h("input", { id: "per-hour", type: "number", min: "0", max: "500", value: limits.maxRunsPerHour });
+  const claim = (id) => run(async () => { await api(`/api/agent/handoffs/${id}/claim`, {}); await openAi(); });
+  const resolve = (id) => run(async () => {
+    const reason = await ask("Close this handoff", "Say what you did about this message.", "Close");
+    if (reason === null) return;
+    await api(`/api/agent/handoffs/${id}/resolve`, { reason });
+    await openAi();
+  });
   const cancel = (id) => run(async () => { await api(`/api/agent/runs/${id}/cancel`, {}); say("Asked to stop"); await openAi(); });
   const going = ["received", "planning", "executing", "composing"];
   const p = a.policy || { enabled: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
@@ -291,6 +309,23 @@ async function openAi() {
       r.steps.map((s) => `${s.tool}: ${s.outcome ?? "running"}`).join(", "), when(r.createdAt),
       going.includes(r.state) && !r.cancelRequested ? h("button", { type: "button", onclick: cancel(r.id) }, "Stop") : ""]),
       "No agent runs yet."),
+    h("h3", null, "Handed to a person"),
+    table(["Message", "Why", "Run ended as", "Since", ""], handoffs.map((x) => [short(x.receiptId), x.reason, x.runState, when(x.createdAt),
+      x.state === "open" ? h("button", { type: "button", onclick: claim(x.id) }, "Take it")
+        : h("button", { type: "button", onclick: resolve(x.id) }, x.mine ? "Close" : "Close (someone else has it)")]), "Nothing is waiting."),
+    h("h3", null, "Agent limits"),
+    h("form", { onsubmit: run(async () => {
+      await api("/api/agent/policy", { enabled: agentOn.checked,
+        disabledTools: toolBoxes.filter(([, input]) => input.checked).map(([id]) => id),
+        maxConcurrent: Number(atOnce.value), maxRunsPerHour: Number(perHour.value) });
+      say("Agent limits saved");
+      await openAi();
+    }) },
+      h("label", { class: "choice" }, agentOn, " Allow agent runs"),
+      toolBoxes.map(([id, input]) => h("label", { class: "choice" }, input, ` Switch off ${id}`)),
+      h("label", { for: "at-once" }, "Runs at the same time"), atOnce,
+      h("label", { for: "per-hour" }, "Runs started per hour"), perHour,
+      h("p", null, h("button", null, "Save agent limits"))),
     h("h3", null, "Spend this month"),
     table(["Model", "Requests", "Failed", "Calculated cost", "Estimated", "Average ms"],
       a.usage.map((u) => [u.model, u.requests, u.failed, dollars(u.costMicros), u.estimated, u.averageMs ?? ""]), "No requests this month."),

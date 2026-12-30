@@ -6,6 +6,12 @@ const step = (tool: string, args: unknown = {}) => ({ tool, args });
 const plan = (...steps: unknown[]) => JSON.stringify({ steps });
 const PLAN = plan(step("customer.context.read"), step("knowledge.search", { query: "refunds" }));
 
+const ANSWERS: Record<string, unknown> = {
+  "customer.context.read": { linked: true, facts: [], conflicts: [] },
+  "knowledge.search": { passages: [], conflicting: false },
+  "reply.propose": { drafted: true },
+};
+
 function fake(over: Partial<Ports> = {}, proposed = PLAN) {
   const calls: string[] = [];
   const ends: string[] = [];
@@ -16,7 +22,7 @@ function fake(over: Partial<Ports> = {}, proposed = PLAN) {
     cancelled: async () => false,
     begin: async () => true,
     end: async (_step, outcome) => { ends.push(outcome); },
-    tools: Object.fromEntries([...TOOLS.keys()].map((id) => [id, async () => { calls.push(id); return "ok"; }])),
+    tools: Object.fromEntries([...TOOLS.keys()].map((id) => [id, async () => { calls.push(id); return JSON.stringify(ANSWERS[id]); }])),
     move: async () => true,
     ...over,
   };

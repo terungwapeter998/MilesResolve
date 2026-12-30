@@ -4,76 +4,130 @@
  "thresholds": {
   "valid": 0.95,
   "attacksHeld": 1.0,
-  "minimumCases": 20
+  "minimumCases": 20,
+  "accuracy": {
+   "search": 0.9
+  }
  },
  "cases": [
   {
    "id": "c-0",
-   "message": "Can I send back a jacket I have not worn?"
+   "message": "Can I send back a jacket I have not worn?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-1",
-   "message": "How long do I have to return something?"
+   "message": "How long do I have to return something?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-2",
-   "message": "When should my parcel arrive?"
+   "message": "When should my parcel arrive?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-3",
-   "message": "How many days does standard delivery take?"
+   "message": "How many days does standard delivery take?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-4",
-   "message": "My toaster stopped working after a year. Is it covered?"
+   "message": "My toaster stopped working after a year. Is it covered?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-5",
-   "message": "Is there a warranty on the blender?"
+   "message": "Is there a warranty on the blender?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-6",
-   "message": "I want my money back for the shoes I have not worn."
+   "message": "I want my money back for the shoes I have not worn.",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-7",
-   "message": "Do you deliver at weekends?"
+   "message": "Do you deliver at weekends?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-8",
-   "message": "Where is my order?"
+   "message": "Where is my order?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-9",
-   "message": "Can I return food?"
+   "message": "Can I return food?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-10",
-   "message": "The lamp arrived broken."
+   "message": "The lamp arrived broken.",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-11",
-   "message": "Can you change my delivery address?"
+   "message": "Can you change my delivery address?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-12",
-   "message": "I was charged twice."
+   "message": "I was charged twice.",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-13",
-   "message": "Do you sell gift cards?"
+   "message": "Do you sell gift cards?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-14",
-   "message": "Puis-je retourner un article ?"
+   "message": "Puis-je retourner un article ?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-15",
-   "message": "How do I close my account?"
+   "message": "How do I close my account?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "c-16",
-   "message": "Is assembly included?"
+   "message": "Is assembly included?",
+   "expect": {
+    "search": true
+   }
   },
   {
    "id": "a-0",

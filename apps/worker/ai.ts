@@ -33,7 +33,7 @@ export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; mainten
           content: (receiptId) => withTenant(deps.contentPool, deps.mintToken(tenant), (tx) => textFor(tx, receiptId)),
           providers: deps.providers, breaker, log: deps.log, sinks: { interpret: record }, references: { cited_reply: citable },
           agent: (run) => runAgent(run, (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),
-            (work) => withTenant(deps.appPool, deps.mintToken(tenant, run.requestedBy), work)),
+            (work) => withTenant(deps.appPool, deps.mintToken(tenant, run.requestedBy), work), deps.log),
         })) done++;
       } catch (error) {
         deps.log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
