@@ -6,7 +6,8 @@
     "customer": { "allow": [] },
     "ai-runtime": { "allow": [] },
     "interpretation": { "allow": [] },
-    "knowledge": { "allow": [] }
+    "knowledge": { "allow": [] },
+    "agent-runtime": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],

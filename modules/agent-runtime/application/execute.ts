@@ -1,0 +1,121 @@
+// Plan, check the whole plan, run it, then draft. The model chooses tools before it has read any tool result,
+// so nothing retrieved can add a call. Every tool goes through `invoke`; there is no other way to reach an adapter.
+import { badArguments, eligible, TOOLS, type Registry, type Tool } from "../domain/tools.ts";
+import { canMove, LIMITS, validatePlan, type RunState, type Step } from "../domain/run.ts";
+
+export interface Result { tool: string; output: string }
+
+export interface Ports {
+  /** Through the Phase 12 gateway. Throws if it cannot answer; never retried here. */
+  model(kind: "plan" | "compose", input: { offered: Pick<Tool, "id" | "description" | "input">[]; results: Result[] },
+    signal: AbortSignal): Promise<string>;
+  /** Asks the authoritative boundary about the person who asked, now. Anything but true refuses. */
+  permitted(permission: string): Promise<boolean>;
+  /** Tools switched off. Read before every use, so switching one off stops a plan already made. */
+  disabled(): Promise<ReadonlySet<string>>;
+  cancelled(): Promise<boolean>;
+  /** Records the intent before the tool runs. False: this step was already started, so it is not run again. */
+  begin(step: number, tool: Tool, args: Record<string, string>): Promise<boolean>;
+  end(step: number, outcome: "succeeded" | "denied" | "failed" | "unknown", reason?: string): Promise<void>;
+  /** The adapters. Identity and subject come from the run, held by whoever builds these. */
+  tools: Record<string, (args: Record<string, string>, signal: AbortSignal) => Promise<string>>;
+  /** Persists the state. Returns false if another worker or a person moved the run first. */
+  move(from: RunState, to: RunState, reason?: string): Promise<boolean>;
+}
+
+export interface Outcome { state: RunState; reason: string; completed: string[] }
+
+export async function execute(purpose: string, ports: Ports, deps: { tools?: Registry; now?: () => number } = {}): Promise<Outcome> {
+  const registry = deps.tools ?? TOOLS;
+  const now = deps.now ?? Date.now;
+  const deadline = now() + LIMITS.durationMs;
+  const completed: string[] = [];
+  let state: RunState = "received";
+  let wrote = false; // a tool that changes something has been started
+  const stop = new AbortController();
+
+  const move = async (to: RunState, reason = ""): Promise<boolean> => {
+    if (!canMove(state, to) || !(await ports.move(state, to, reason))) return false;
+    state = to;
+    return true;
+  };
+  const finish = async (to: RunState, reason: string): Promise<Outcome> =>
+    (await move(to, reason)) ? { state: to, reason, completed } : { state, reason: "state_conflict", completed };
+  const halted = async (): Promise<Outcome | null> =>
+    now() >= deadline ? finish("timed_out", "deadline")
+      : (await ports.cancelled()) ? finish("cancelled", "cancelled") : null;
+
+  /** The broker. Returns the output, or why the run must stop. */
+  const invoke = async (index: number, { tool, args }: Step): Promise<{ output: string } | { stop: RunState; reason: string }> => {
+    if (badArguments(tool.input, args)) return { stop: "failed", reason: "bad_arguments" };
+    if ((await ports.disabled()).has(tool.id)) return { stop: "handed_off", reason: "tool_disabled" };
+    if (!Object.hasOwn(ports.tools, tool.id)) return { stop: "failed", reason: "no_adapter" };
+    let allowed = false;
+    try { allowed = (await ports.permitted(tool.permission)) === true; } catch { /* unavailable is not allowed */ }
+    if (!(await ports.begin(index, tool, args))) return { stop: "requires_review", reason: "already_started" };
+    if (!allowed) {
+      await ports.end(index, "denied", "permission");
+      return { stop: "handed_off", reason: "permission" };
+    }
+    if (tool.category !== "A") wrote = true;
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(Math.max(1, Math.min(tool.timeoutMs, deadline - now())))]);
+    let output: unknown;
+    try {
+      output = await Promise.race([ports.tools[tool.id]!(args, signal), new Promise<never>((_, reject) => {
+        const fail = () => reject(new Error("timeout"));
+        if (signal.aborted) fail(); else signal.addEventListener("abort", fail, { once: true });
+      })]);
+    } catch {
+      // A read that failed changed nothing. A write that did not answer may have happened.
+      const uncertain = tool.category !== "A";
+      await ports.end(index, uncertain ? "unknown" : "failed");
+      return uncertain ? { stop: "requires_review", reason: "outcome_unknown" } : { stop: "handed_off", reason: "tool_failed" };
+    }
+    if (typeof output !== "string" || Buffer.byteLength(output) > tool.maxOutputBytes) {
+      await ports.end(index, tool.category === "A" ? "failed" : "unknown", "bad_output");
+      return { stop: tool.category === "A" ? "handed_off" : "requires_review", reason: "bad_output" };
+    }
+    await ports.end(index, "succeeded");
+    completed.push(tool.id);
+    return { output };
+  };
+
+  try {
+    if (!(await move("planning"))) return { state, reason: "state_conflict", completed };
+    const early = await halted();
+    if (early) return early;
+    const offered = eligible(registry, purpose, await ports.disabled())
+      .map(({ id, description, input }) => ({ id, description, input }));
+    if (offered.length === 0) return await finish("handed_off", "no_eligible_tool");
+    const proposed = await ports.model("plan", { offered, results: [] }, AbortSignal.timeout(Math.max(1, deadline - now())));
+    const plan = validatePlan(proposed, registry, purpose, await ports.disabled());
+    if (!plan.ok) return await finish("handed_off", `plan_${plan.problem}`);
+
+    if (!(await move("executing"))) return { state, reason: "state_conflict", completed };
+    const results: Result[] = [];
+    for (const [index, step] of plan.steps.entries()) {
+      const halt = await halted();
+      if (halt) return halt;
+      const done = await invoke(index, step);
+      if ("stop" in done) return await finish(done.stop, done.reason);
+      results.push({ tool: step.tool.id, output: done.output });
+    }
+
+    if (!(await move("composing"))) return { state, reason: "state_conflict", completed };
+    const halt = await halted();
+    if (halt) return halt;
+    const reply = await ports.model("compose", { offered: [], results }, AbortSignal.timeout(Math.max(1, deadline - now())));
+    if (reply.trim() === "") return await finish("handed_off", "no_reply");
+    const late = await halted();
+    if (late) return late;
+    const draft = registry.get("reply.propose");
+    if (!draft) return await finish("handed_off", "tool_disabled");
+    const saved = await invoke(plan.steps.length, { tool: draft, args: { reply } });
+    if ("stop" in saved) return await finish(saved.stop, saved.reason);
+    return await finish("completed", "draft_awaiting_review"); // drafted, not sent and not resolved
+  } catch {
+    stop.abort();
+    // Never the error text: it can quote what was read. After a write began, "failed" would claim nothing was written.
+    return await finish(wrote ? "requires_review" : "failed", wrote ? "outcome_unknown" : "runtime_error");
+  }
+}
