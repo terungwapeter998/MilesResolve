@@ -43,3 +43,15 @@ test("metrics count by bounded labels only", () => {
   assert.match(text, /mr_backlog\{consumer="x.y",state="pending"\} 4/);
   assert.doesNotMatch(text, /c-1|tenantId|eventId/);
 });
+test("cost, tokens and time add up, with what was estimated kept apart from what was reported", () => {
+  const m = createMetrics();
+  const call = { provider: "openai", code: "ok", input_tokens: 100, output_tokens: 20, cost_micros: 140, latency_ms: 30 };
+  m.log("ai.request", { ...call, estimated: "no" });
+  m.log("ai.request", { ...call, estimated: "no" });
+  m.log("ai.request", { ...call, estimated: "yes", code: "timeout" });
+  const text = m.render();
+  assert.match(text, /mr_cost_micros_total\{name="ai.request",code="ok",provider="openai",estimated="no"\} 280/);
+  assert.match(text, /mr_cost_micros_total\{name="ai.request",code="timeout",provider="openai",estimated="yes"\} 140/);
+  assert.match(text, /mr_input_tokens_total\{name="ai.request",code="ok",provider="openai",estimated="no"\} 200/);
+  assert.match(text, /mr_latency_ms_total\{name="ai.request",code="ok",provider="openai",estimated="no"\} 60/);
+});

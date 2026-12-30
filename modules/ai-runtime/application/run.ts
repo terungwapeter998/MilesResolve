@@ -1,5 +1,5 @@
 // Takes one queued task to a proposal or a recorded failure. No database transaction is held while a provider is called.
-import { ProviderError, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
+import { ProviderError, TRANSIENT, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
 import { backoffMs, classify, costMicros, frame, ineligible, MAX_TRIES, passing, redact, reservedTokens, retryable, riskReasons, TASKS,
   validate, withPassages, type Breaker, type ModelRecord, type TaskName, type TenantPolicy } from "../domain/rules.ts";
 import type { Span } from "../../../libs/foundation/src/sensitive-text.ts";
@@ -96,7 +96,9 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
     await tx.query(
       `UPDATE app.ai_attempt SET outcome = 'submission_unknown', cost_micros = reserved_micros, estimated = true, finished_at = now()
        WHERE task_id = $1 AND outcome IS NULL`, [t.id]);
-    await finish(tx, t.id, "failed", sent.some((a) => a.unknown) ? "submission_unknown" : "answer_lost");
+    const outcome = sent.some((a) => a.unknown) ? "submission_unknown" : "answer_lost";
+    await finish(tx, t.id, "failed", outcome);
+    deps.log("ai.task_failed", { code: outcome });
     return "done";
   }
   const route = rows<{ version: number; promptVersion: number; models: string[]; system: string }>(await tx.query(
@@ -114,17 +116,19 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | "idle" | "done"> {
     `SELECT m.id, m.provider, m.model_id AS "modelId", m.state, m.capabilities, m.max_output_tokens AS "maxOutputTokens",
             m.timeout_ms AS "timeoutMs", m.input_micros_per_mtok::float8 AS "inputPrice", m.output_micros_per_mtok::float8 AS "outputPrice",
             m.retention_days AS "retentionDays", m.region, m.max_classification AS "maxClassification",
-            (SELECT v.state FROM ai.provider v WHERE v.id = m.provider) AS "providerState",
+            (SELECT v.state FROM ai.provider v WHERE v.id = m.provider) AS "providerState", m.max_input_tokens AS "maxInputTokens",
             coalesce((SELECT e.passed FROM ai.evaluation e WHERE e.model = m.id AND e.task = $2 AND e.prompt_version = $3
                       ORDER BY e.id DESC LIMIT 1), false) AS "evaluationPassed"
      FROM ai.model m WHERE m.id = ANY ($1) ORDER BY array_position($1, m.id)`, [route.models, t.task, route.promptVersion]));
   const configured = new Set(deps.providers.keys());
-  const why = records.map((m) => [m.id, ineligible(m, policy, { classification, configured })] as const);
+  const input = references.length ? withPassages(found.text, references) : frame(found.text);
+  const inputTokens = reservedTokens(route.system + input + JSON.stringify(TASKS[t.task].schema));
+  const why = records.map((m) => [m.id, ineligible(m, policy, { classification, configured, inputTokens })] as const);
   await tx.query("UPDATE app.ai_task SET route_version = $2, prompt_version = $3, routing = $4 WHERE id = $1",
     [t.id, route.version, route.promptVersion, JSON.stringify({ classification, redacted: found.found, excluded: Object.fromEntries(why) })]);
   const models = records.filter((_, i) => why[i]![1].length === 0);
   if (models.length === 0) return deny("no_eligible_model");
-  return { id: t.id, task: t.task, receiptId: t.receiptId, system: route.system, input: references.length ? withPassages(found.text, references) : frame(found.text), raw: content, models,
+  return { id: t.id, task: t.task, receiptId: t.receiptId, system: route.system, input, raw: content, models,
     sent: found.text, spans: found.spans, references, generation: t.generation, correlationId: t.correlationId,
     promptVersion: route.promptVersion, routeVersion: route.version };
 }
@@ -152,12 +156,14 @@ async function attempt(deps: Deps, plan: Plan, m: ModelRecord): Promise<Tried> {
   const started = Date.now();
   const settle = async (outcome: string, r: { usage: ModelResponse["usage"]; requestId: string | null }, charge: boolean) => {
     const usage = r.usage ?? (charge ? { inputTokens: worstInput, outputTokens: maxOutputTokens } : { inputTokens: 0, outputTokens: 0 });
+    const cost = costMicros(usage.inputTokens, usage.outputTokens, price), latency = Date.now() - started, estimated = r.usage === null && charge;
     await deps.inTenant((tx) => tx.query(
       `UPDATE app.ai_attempt SET outcome = $2, request_id = $3, input_tokens = $4, output_tokens = $5, cost_micros = $6, estimated = $7,
          latency_ms = $8, finished_at = now() WHERE id = $1 AND outcome IS NULL`, // already marked unknown: that stands
       [id, outcome, r.requestId?.slice(0, 200) ?? null, usage.inputTokens, usage.outputTokens,
-        costMicros(usage.inputTokens, usage.outputTokens, price), r.usage === null && charge, Date.now() - started]));
-    deps.log("ai.request", { provider: m.provider, code: outcome });
+        cost, estimated, latency]));
+    deps.log("ai.request", { provider: m.provider, code: outcome, estimated: estimated ? "yes" : "no", input_tokens: usage.inputTokens,
+      output_tokens: usage.outputTokens, cost_micros: cost, latency_ms: latency });
   };
 
   try {
@@ -170,8 +176,8 @@ async function attempt(deps: Deps, plan: Plan, m: ModelRecord): Promise<Tried> {
     if (!(error instanceof ProviderError)) throw error;
     // After a timeout or a lost answer the provider may still bill: keep the worst case against the budget.
     await settle(error.category, { usage: null, requestId: error.requestId }, ["timeout", "unavailable", "malformed_response"].includes(error.category));
+    if (TRANSIENT.has(error.category)) deps.breaker.failed(m.provider);
     if (!retryable(error.category)) return { failed: error.category, next: false };
-    deps.breaker.failed(m.provider);
     const waitMs = backoffMs(1, error.retryAfterMs);
     return { failed: error.category, next: true, ...(waitMs === null ? {} : { waitMs }) };
   }

@@ -37,10 +37,10 @@ const commands: Record<string, () => Promise<unknown>> = {
     await write(async (q) => {
       for (const m of models) {
         await q(`INSERT INTO ai.model (id, provider, model_id, capabilities, max_output_tokens, timeout_ms, input_micros_per_mtok,
-            output_micros_per_mtok, pricing_version, retention_days, region, max_classification, operator, reason)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT (id) DO NOTHING`,
+            output_micros_per_mtok, pricing_version, retention_days, region, max_classification, operator, reason, max_input_tokens)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT (id) DO NOTHING`,
         [`${m.provider}:${m.modelId}`, m.provider, m.modelId, m.capabilities, m.maxOutputTokens, m.timeoutMs, m.inputMicrosPerMtok,
-          m.outputMicrosPerMtok, m.pricingVersion, m.retentionDays, m.region, m.maxClassification, operator, m.reason]);
+          m.outputMicrosPerMtok, m.pricingVersion, m.retentionDays, m.region, m.maxClassification, operator, m.reason, m.maxInputTokens ?? null]);
       }
     });
   },

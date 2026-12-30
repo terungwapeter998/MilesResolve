@@ -45,6 +45,8 @@ test("a model is used only when every condition holds, and unknown never counts 
   assert.deepEqual(why({ state: "DISABLED" }), ["not_active"]);
   assert.deepEqual(why({ evaluationPassed: false }), ["not_evaluated"]);
   assert.deepEqual(why({ providerState: "DISABLED" }), ["provider_disabled"]);
+  assert.deepEqual(ineligible({ ...model, maxInputTokens: 500 }, policy, { ...needs, inputTokens: 501 }), ["too_large"]);
+  assert.deepEqual(ineligible({ ...model, maxInputTokens: 500 }, policy, { ...needs, inputTokens: 500 }), []);
   assert.deepEqual(why({}, { providers: [] }), ["provider_not_allowed"]);
   assert.deepEqual(why({ retentionDays: null }, { maxRetentionDays: 30 }), ["retention"]);
   assert.deepEqual(why({ region: null }, { regions: ["eu"] }), ["region"]);

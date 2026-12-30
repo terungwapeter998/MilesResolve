@@ -1,5 +1,6 @@
 // Counters and gauges in the Prometheus text format. Labels are a fixed allow-list: ids never become labels.
-const LABELS = ["reason", "consumer", "code", "state", "provider"];
+const LABELS = ["reason", "consumer", "code", "state", "provider", "estimated"];
+const SUMMED = ["cost_micros", "input_tokens", "output_tokens", "latency_ms"]; // added up, never used as labels
 
 export function createMetrics() {
   const counts = new Map<string, number>();
@@ -10,6 +11,12 @@ export function createMetrics() {
     log(name: string, fields: Record<string, string | number> = {}) {
       const key = series("mr_events_total", [["name", name], ...pick(fields)]);
       counts.set(key, (counts.get(key) ?? 0) + 1);
+      for (const field of SUMMED) {
+        const value = fields[field];
+        if (typeof value !== "number") continue;
+        const total = series(`mr_${field}_total`, [["name", name], ...pick(fields)]);
+        counts.set(total, (counts.get(total) ?? 0) + value);
+      }
     },
     gauge(name: string, labels: Record<string, string>, value: number) {
       gauges.set(series(name, Object.entries(labels)), value);

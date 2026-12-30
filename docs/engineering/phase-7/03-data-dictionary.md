@@ -79,6 +79,7 @@ Owner: BC-07 ai-runtime
 | operator | uuid | no |  |
 | reason | text | no |  |
 | updated_at | timestamp with time zone | no | now() |
+| max_input_tokens | integer | yes |  |
 
 Constraints:
 
@@ -93,6 +94,7 @@ Constraints:
 - `CHECK ((input_micros_per_mtok >= 0))`
 - `CHECK ((length(btrim(reason)) >= 10))`
 - `CHECK ((max_classification = ANY (ARRAY['public'::text, 'personal'::text, 'sensitive'::text])))`
+- `CHECK ((max_input_tokens > 0))`
 - `CHECK ((model_id ~ '^[A-Za-z0-9._-]{3,80}$'::text))`
 - `CHECK ((output_micros_per_mtok >= 0))`
 - `CHECK ((provider = ANY (ARRAY['openai'::text, 'anthropic'::text, 'gemini'::text])))`

@@ -32,4 +32,5 @@ LATER = [
     LIBS / "ai-runtime" / "sql" / "004_cited_reply.sql",
     LIBS / "ai-runtime" / "sql" / "005_attempt_price.sql",
     LIBS / "ai-runtime" / "sql" / "006_provider_registry.sql",
+    LIBS / "ai-runtime" / "sql" / "007_context_limit.sql",
 ]

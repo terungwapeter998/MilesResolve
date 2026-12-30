@@ -61,7 +61,11 @@ Stop condition 13 applied to F1.
 - F7: `tools/architecture/test/ai-gateway.test.mjs` fails the build if anything but the adapters names a provider address,
   or anything but the worker and operator tool builds a provider. An address assembled at run time would get past it.
 - F9: the database re-checks retention, region and data class, with provider and model state, before every request.
-- F6, in part: no request starts more than five minutes into a task. The duplicate-charge risk of retrying a timeout remains.
+- F6: only a rate limit or overload is sent again or elsewhere without a person asking; a timeout, lost connection or server
+  error is not. No request starts more than five minutes into a task. Availability is lower for it.
+- F11: a model may declare `max_input_tokens`; it is not sent more. The example models declare none.
+- F12, corrected: request counts by provider and outcome were already exported. Cost, tokens and time are now too, with
+  estimated kept apart from reported.
 
 ## Gate status at baseline
 

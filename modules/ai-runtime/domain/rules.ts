@@ -120,13 +120,14 @@ export interface ModelRecord {
   timeoutMs: number; inputPrice: number | null; outputPrice: number | null; retentionDays: number | null; region: string | null;
   maxClassification: Classification; evaluationPassed: boolean; // the latest result for this task and prompt version
   providerState: string;
+  maxInputTokens?: number | null; // the operator's declared context limit; absent is not checked
 }
 export interface TenantPolicy {
   enabled: boolean; providers: ProviderName[]; maxClassification: Classification; maxRetentionDays: number | null; regions: string[];
 }
 
 /** Why this model may not take this request; empty when it may. */
-export function ineligible(m: ModelRecord, p: TenantPolicy, needs: { classification: Classification; configured: ReadonlySet<ProviderName> }): string[] {
+export function ineligible(m: ModelRecord, p: TenantPolicy, needs: { classification: Classification; configured: ReadonlySet<ProviderName>; inputTokens?: number }): string[] {
   const why: string[] = [];
   if (!p.enabled) why.push("ai_disabled");
   if (m.state !== "ACTIVE") why.push("not_active");
@@ -134,6 +135,7 @@ export function ineligible(m: ModelRecord, p: TenantPolicy, needs: { classificat
   if (!m.evaluationPassed) why.push("not_evaluated");
   if (!m.capabilities.includes("structured_output")) why.push("unsupported");
   if (m.inputPrice === null || m.outputPrice === null) why.push("unpriced");
+  if (m.maxInputTokens != null && (needs.inputTokens ?? 0) > m.maxInputTokens) why.push("too_large");
   if (!needs.configured.has(m.provider)) why.push("provider_not_configured");
   if (!p.providers.includes(m.provider)) why.push("provider_not_allowed");
   if (RANK[needs.classification] > Math.min(RANK[p.maxClassification], RANK[m.maxClassification])) why.push("data_too_sensitive");
@@ -173,7 +175,9 @@ export function authorizeTool(call: { name: string; input: unknown }, held: Read
 
 // ---- resilience --------------------------------------------------------------------------------------------------------------
 export const MAX_TRIES = 2; // per model
-export const retryable = (category: ErrorCategory) => TRANSIENT.has(category);
+// Sent again, or elsewhere, without a person asking: only when the provider said it did not take the request. A timeout, a lost
+// connection or a server error may have run, and been billed, already.
+export const retryable = (category: ErrorCategory) => category === "rate_limited" || category === "overloaded";
 /** A failed task worth asking for again: nothing answered, and only because of how things were at the time. */
 export const passing = (outcome: string) =>
   ["providers_unavailable", "submission_unknown", "answer_lost"].includes(outcome) || TRANSIENT.has(outcome as ErrorCategory);

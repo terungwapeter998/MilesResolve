@@ -186,6 +186,16 @@ await check("an overloaded provider is retried once, then the next approved one 
     [["openai:test-one", "overloaded"], ["openai:test-one", "overloaded"], ["anthropic:test-two", "ok"]]);
 });
 
+await check("a request the provider may have run is not sent again, to it or to anyone else", async () => {
+  for (const category of ["timeout", "unavailable"]) {
+    const receipt = await receive(`where is my order (${category})`);
+    await deliver();
+    const openai = provider("openai", () => { throw new ProviderError(category); }), anthropic = provider("anthropic");
+    await run(A, [openai, anthropic]);
+    assert.deepEqual([openai.seen.length, anthropic.seen.length, (await task(receipt)).outcome], [1, 0, category]);
+  }
+});
+
 await check("a bad key or an unacceptable answer is not passed on to another provider", async () => {
   for (const [behave, outcome] of [[() => { throw new ProviderError("authentication"); }, "authentication"],
     [() => '{"intent":"approve_refund"}', "invalid_schema"]]) {
@@ -513,6 +523,17 @@ await check("a tenant rule tightened after the model was chosen still stops the 
     assert.equal((await citedTask(receipt)).outcome, "model_not_allowed");
     await inTenant(A, boss, (tx) => setPolicy(tx, settings));
   }
+});
+
+await check("a message too long for a model's declared limit is not sent to it", async () => {
+  const limit = (n) => asOperator("UPDATE ai.model SET max_input_tokens = $1, operator = $2 WHERE id = 'openai:cite-one'", [n, operator]);
+  await limit(100);
+  const receipt = await asked("How do I descale a kettle?");
+  const openai = drafting();
+  await runCited(openai);
+  assert.equal(openai.seen.length, 0);
+  assert.ok((await citedTask(receipt)).routing.excluded["openai:cite-one"].includes("too_large"));
+  await limit(null);
 });
 
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));
