@@ -52,6 +52,23 @@ export async function pendingProposals(tx: Tx) {
      FROM app.ai_proposal WHERE state = 'pending' AND payload IS NOT NULL ORDER BY (risk = 'high') DESC, created_at LIMIT 50`));
 }
 
+/** Takes back a task no worker has started. */
+export async function cancelTask(tx: Tx, taskId: string): Promise<void> {
+  const done = rows(await tx.query(
+    "UPDATE app.ai_task SET status = 'denied', outcome = 'cancelled', finished_at = now() WHERE id = $1 AND status = 'queued' RETURNING 1",
+    [taskId]));
+  if (done.length === 0) throw new Error("no such queued task");
+}
+
+/** Replies a person approved for any of these messages, newest first. */
+export async function approvedReplies(tx: Tx, receiptIds: readonly string[], limit = 3): Promise<string[]> {
+  if (receiptIds.length === 0) return [];
+  return rows<{ reply: string }>(await tx.query(
+    `SELECT payload ->> 'reply' AS reply FROM app.ai_proposal
+     WHERE receipt_id = ANY ($1::uuid[]) AND state = 'approved' AND payload ->> 'reply' IS NOT NULL
+     ORDER BY created_at DESC LIMIT $2`, [receiptIds, limit])).map((r) => r.reply);
+}
+
 /** Approval records a judgement. Nothing is sent or changed because of it: the platform has no operation that would. */
 export async function decide(tx: Tx, proposalId: string, approve: boolean, reason: string): Promise<void> {
   const done = rows(await tx.query("UPDATE app.ai_proposal SET state = $2, review_reason = $3 WHERE id = $1 AND state = 'pending' RETURNING 1",

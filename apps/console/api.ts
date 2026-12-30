@@ -8,7 +8,7 @@ import {
   arrivals, assembleContext, compare, eraseCustomer, findCustomers, merge, mergesOf, openCandidates, reassign, rejectCandidate,
   retentionDays, reverseMerge, setRetention, identitySources, registerSource, unlinkIdentifier, verifyIdentifier, type Selected,
 } from "../../modules/customer/api/index.ts";
-import { decide, overview, pendingProposals, request, requestAgain, setPolicy, taskTrace } from "../../modules/ai-runtime/api/index.ts";
+import { cancelTask, decide, overview, pendingProposals, request, requestAgain, setPolicy, taskTrace } from "../../modules/ai-runtime/api/index.ts";
 
 import { agentPolicy, cancelRun, claimHandoff, listHandoffs, listRuns, operations, resolveHandoff, runTrace, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
 import { sendPolicy, setSendPolicy, decisionsFor } from "../../modules/policy/api/index.ts";
@@ -137,6 +137,7 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
     return { id: await (task === "triage" || task === "reply_draft" ? request : requestAgain)(tx, task, receiptId, randomUUID()) };
   }],
   ["GET", /^\/api\/receipts\/([^/]+)\/interpretations$/, (tx, i) => interpretationsFor(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/ai\/tasks\/([^/]+)\/cancel$/, (tx, i) => cancelTask(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/ai\/proposals\/([^/]+)$/, (tx, i) => decide(tx, uuid(i.ids[0]), i.body.approve === true, reason(i.body.reason))],
   ["GET", /^\/api\/agent\/runs$/, (tx) => listRuns(tx)],
   ["GET", /^\/api\/actions$/, async (tx) => ({ actions: await listActions(tx), sendable: await sendable(tx) })],

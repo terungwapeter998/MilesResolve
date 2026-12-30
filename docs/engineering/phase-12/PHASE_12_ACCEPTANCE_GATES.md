@@ -1,3 +1,7 @@
+# Phase 12 — Acceptance gates
+
+> As assessed 2026-12-30 by the author, before migration 010. Not independently reviewed, and not re-tested since.
+
 | Gate | Status | Evidence |
 |---|---|---|
 | G01 baseline | PASS | forensic assessment |

@@ -15,13 +15,13 @@ const NEXT: Record<RunState, readonly RunState[]> = {
 
 export const canMove = (from: RunState, to: RunState): boolean => NEXT[from].includes(to);
 
-// System safety ceilings, not a commercial quota. With one plan and no replanning there are exactly two model calls.
+// System safety ceilings, not a commercial quota. One plan, at most one follow-up search plan, one draft: three model calls.
 export const LIMITS = { steps: 5, durationMs: 120_000, planBytes: 4_000 } as const;
 
 /** A published definition. It can only narrow what the code and the ceilings above allow. */
 export interface Definition { tools: readonly string[]; maxSteps: number; durationMs: number }
 export const DEFAULT_DEFINITION: Definition = {
-  tools: ["customer.context.read", "knowledge.search", "reply.propose"], maxSteps: LIMITS.steps, durationMs: LIMITS.durationMs,
+  tools: ["customer.context.read", "case.history.read", "knowledge.search", "reply.propose"], maxSteps: LIMITS.steps, durationMs: LIMITS.durationMs,
 };
 
 export interface Step { tool: Tool; args: Record<string, string> }

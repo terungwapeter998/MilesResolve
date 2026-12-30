@@ -1,4 +1,5 @@
-// Plan, check the whole plan, run it, then draft. The model chooses tools before it has read any tool result,
+// Plan, check the whole plan, run it, then draft. The model chooses tools before it has read any tool result. A search that
+// finds nothing allows one more plan, made from the message and the model's own earlier queries: still nothing retrieved,
 // so nothing retrieved can add a call. Every tool goes through `invoke`; there is no other way to reach an adapter.
 import { badArguments, eligible, TOOLS, type Registry, type Tool } from "../domain/tools.ts";
 import { canMove, DEFAULT_DEFINITION, LIMITS, validatePlan, type Definition, type RunState, type Step } from "../domain/run.ts";
@@ -7,7 +8,8 @@ export interface Result { tool: string; output: string }
 
 export interface Ports {
   /** Through the Phase 12 gateway. Throws if it cannot answer; never retried here. */
-  model(kind: "plan" | "compose", input: { offered: Pick<Tool, "id" | "description" | "input">[]; results: Result[] },
+  model(kind: "plan" | "replan" | "compose",
+    input: { offered: Pick<Tool, "id" | "description" | "input">[]; results: Result[]; emptyQueries?: string[] },
     signal: AbortSignal): Promise<string>;
   /** Asks the authoritative boundary about the person who asked, now. Anything but true refuses. */
   permitted(permission: string): Promise<boolean>;
@@ -24,6 +26,9 @@ export interface Ports {
 }
 
 export interface Outcome { state: RunState; reason: string; completed: string[] }
+
+const foundNothing = (output: string) => (JSON.parse(output) as { passages: string[] }).passages.length === 0;
+const sameCall = (s: Step) => JSON.stringify([s.tool.id, ...Object.keys(s.tool.input).map((k) => s.args[k]!.trim().toLowerCase())]);
 
 function shaped(tool: Tool, output: string): boolean {
   try { return tool.output(JSON.parse(output)); } catch { return false; }
@@ -103,12 +108,29 @@ export async function execute(purpose: string, ports: Ports,
 
     if (!(await move("executing"))) return { state, reason: "state_conflict", completed };
     const results: Result[] = [];
-    for (const [index, step] of plan.steps.entries()) {
+    const steps = [...plan.steps];
+    const emptyQueries: string[] = [];
+    let replanned = false;
+    for (let index = 0; index < steps.length; index++) {
+      const step = steps[index]!;
       const halt = await halted();
       if (halt) return halt;
       const done = await invoke(index, step);
       if ("stop" in done) return await finish(done.stop, done.reason);
       results.push({ tool: step.tool.id, output: done.output });
+      if (step.tool.id === "knowledge.search" && foundNothing(done.output)) emptyQueries.push(step.args.query!);
+
+      const room = Math.min(LIMITS.steps, definition.maxSteps) - steps.length;
+      if (index === steps.length - 1 && !replanned && emptyQueries.length > 0 && room > 0) {
+        replanned = true;
+        const search = offered.filter((t) => t.id === "knowledge.search");
+        if (search.length === 0) continue;
+        const again = validatePlan(await ports.model("replan", { offered: search, results: [], emptyQueries },
+          AbortSignal.timeout(Math.max(1, deadline - now()))), registry, purpose, await ports.disabled(), definition);
+        if (!again.ok) continue; // a bad follow-up plan adds nothing; the draft is made from what there is
+        const done_ = new Set(steps.map(sameCall));
+        steps.push(...again.steps.filter((s) => s.tool.id === "knowledge.search" && !done_.has(sameCall(s))).slice(0, room));
+      }
     }
 
     if (!(await move("composing"))) return { state, reason: "state_conflict", completed };
@@ -120,7 +142,7 @@ export async function execute(purpose: string, ports: Ports,
     if (late) return late;
     const draft = registry.get("reply.propose");
     if (!draft) return await finish("handed_off", "tool_disabled");
-    const saved = await invoke(plan.steps.length, { tool: draft, args: { reply } });
+    const saved = await invoke(steps.length, { tool: draft, args: { reply } });
     if ("stop" in saved) return await finish(saved.stop, saved.reason);
     return await finish("completed", "draft_awaiting_review"); // drafted, not sent and not resolved
   } catch {

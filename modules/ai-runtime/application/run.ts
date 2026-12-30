@@ -180,7 +180,7 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord): Promise<Tried> {
   } catch (error) { // the database's budget, concurrency and allow-list checks
     const reason = (error as { code?: string; message: string }).code === "55000" ? (error as Error).message : null;
     if (!reason) throw error;
-    return { failed: reason, next: reason === "model_not_allowed" };
+    return { failed: reason, next: reason === "model_not_allowed" || reason === "spend_limit" };
   }
 
   const started = Date.now();

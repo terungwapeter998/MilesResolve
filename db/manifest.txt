@@ -29,8 +29,10 @@ libs/ai-runtime/sql/006_provider_registry.sql
 libs/ai-runtime/sql/007_context_limit.sql
 libs/ai-runtime/sql/008_state_transitions.sql
 libs/ai-runtime/sql/009_quota_spend_capability.sql
+libs/ai-runtime/sql/010_spend_limits_cancel.sql
 libs/agent-runtime/sql/001_agent_runtime.sql
 libs/agent-runtime/sql/002_agent_governance.sql
+libs/agent-runtime/sql/003_case_history.sql
 libs/policy/sql/001_policy.sql
 libs/execution/sql/001_execution.sql
 libs/approval/sql/001_approval.sql

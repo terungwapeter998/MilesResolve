@@ -102,10 +102,45 @@ const commands: Record<string, () => Promise<unknown>> = {
     [args[0], Number(args[1]), args[2], args[3], operator]).then((r) => { if (r.length === 0) throw new Error("no such agent"); }))),
   "add-prompt": () => (need(3), write((q) => q("INSERT INTO ai.prompt (task, version, system, operator) VALUES ($1, $2, $3, $4)",
     [args[0], Number(args[1]), readFileSync(args[2]!, "utf8").trim(), operator]))),
-  "set-route": () => (need(4), write((q) => q(
-    `INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
-     VALUES ($1, (SELECT coalesce(max(version), 0) + 1 FROM ai.route WHERE task = $1), $2, $3, $4, $5)`,
-    [args[0], Number(args[1]), args.slice(3), operator, args[2]]))),
+  "set-route": () => (need(4), write(async (q) => {
+    for (const model of args.slice(3)) {
+      const proven = await q("SELECT 1 FROM ai.evaluation WHERE model = $1 AND task = $2 AND prompt_version = $3 AND passed",
+        [model, args[0], Number(args[1])]);
+      if (proven.length === 0) throw new Error(`${model} has no passed evaluation for ${args[0]} prompt ${args[1]}`);
+    }
+    await q(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
+      VALUES ($1, (SELECT coalesce(max(version), 0) + 1 FROM ai.route WHERE task = $1), $2, $3, $4, $5)`,
+    [args[0], Number(args[1]), args.slice(3), operator, args[2]]);
+  })),
+  // set-limit <platform|provider:name|model:id> <dollars|none> <reason>
+  "set-limit": () => (need(3), write((q) => {
+    const micros = args[1] === "none" ? null : Math.round(Number(args[1]) * 1e6);
+    if (micros !== null && !(Number.isSafeInteger(micros) && micros >= 0)) throw new Error("give dollars, or none");
+    return q(`INSERT INTO ai.spend_limit (scope, monthly_micros, reason, operator) VALUES ($1, $2, $3, $4)
+      ON CONFLICT (scope) DO UPDATE SET monthly_micros = $2, reason = $3, operator = $4, updated_at = now()`,
+    [args[0], micros, args[2], operator]);
+  })),
+  spend: () => write(async (q) => console.table(await q(
+    `SELECT s.scope, to_char(s.month, 'YYYY-MM') AS month, s.micros / 1e6 AS dollars, l.monthly_micros / 1e6 AS limit
+     FROM ai.spend s LEFT JOIN ai.spend_limit l ON l.scope = s.scope WHERE s.month >= date_trunc('month', now()) - interval '1 month'
+     ORDER BY s.month DESC, s.scope`))),
+  // What each provider did in the last day. It reports; disabling is the operator's decision (set-provider).
+  health: () => write(async (q) => console.table(await q(
+    `SELECT provider, sum(requests)::int AS requests, coalesce(sum(requests) FILTER (WHERE outcome <> 'ok'), 0)::int AS not_ok,
+       coalesce(sum(requests) FILTER (WHERE outcome IN ('rate_limited', 'overloaded', 'unavailable', 'timeout')), 0)::int AS transient
+     FROM ai.provider_hour WHERE hour >= now() - interval '1 day' GROUP BY provider ORDER BY provider`))),
+  // reconcile <provider> <YYYY-MM> <invoice dollars> <note>
+  reconcile: () => (need(4), write(async (q) => {
+    const month = `${args[1]}-01`, invoice = Math.round(Number(args[2]) * 1e6);
+    if (!Number.isSafeInteger(invoice) || invoice < 0) throw new Error("give the invoice total in dollars");
+    const [r] = await q(`INSERT INTO ai.reconciliation (provider, month, invoice_micros, recorded_micros, note, operator)
+      SELECT $1, $2::date, $3,
+        coalesce((SELECT micros FROM ai.spend WHERE scope = 'provider:' || $1 AND month = $2::date), 0)
+        + coalesce((SELECT sum(e.cost_micros) FROM ai.evaluation_spend e JOIN ai.model m ON m.id = e.model
+                    WHERE m.provider = $1 AND date_trunc('month', e.at) = $2::date), 0), $4, $5
+      RETURNING recorded_micros::float8 AS recorded`, [args[0], month, invoice, args[3], operator]);
+    console.log(`recorded $${r!.recorded / 1e6}, invoiced $${invoice / 1e6}, difference $${(invoice - r!.recorded) / 1e6}`);
+  })),
   evaluate: async () => {
     need(4);
     const [modelId, task, version, file] = args as [string, string, string, string];

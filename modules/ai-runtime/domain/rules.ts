@@ -67,11 +67,12 @@ export const TASKS: Record<TaskName, { schema: Schema; maxLength: Record<string,
   interpret: { schema: OUTPUT_SCHEMA, maxLength: {}, maxOutputTokens: 4000 },
   // Which tools exist and may be used is decided by the agent runtime; this only fixes the shape of the answer.
   agent_plan: {
-    schema: object({ steps: { type: "array", items: object({ tool: { type: "string", enum: ["customer.context.read", "knowledge.search"] },
+    schema: object({ steps: { type: "array", items: object({ tool: { type: "string", enum: ["customer.context.read", "case.history.read", "knowledge.search"] },
       query: { type: "string" } }) } }),
     maxLength: {}, maxOutputTokens: 2000,
   },
-  agent_compose: { schema: object({ reply: { type: "string" }, needsHuman: { type: "boolean" } }), maxLength: { reply: 4000 },
+  agent_compose: { schema: object({ reply: { type: "string" }, needsHuman: { type: "boolean" },
+    asksCustomer: { type: "boolean" } }), maxLength: { reply: 4000 },
     maxOutputTokens: 4000 },
 };
 
@@ -171,7 +172,7 @@ export const MAX_TRIES = 2; // per model
 export const retryable = (category: ErrorCategory) => category === "rate_limited" || category === "overloaded";
 /** A failed task worth asking for again: nothing answered, and only because of how things were at the time. */
 export const passing = (outcome: string) =>
-  ["providers_unavailable", "submission_unknown", "answer_lost"].includes(outcome) || TRANSIENT.has(outcome as ErrorCategory);
+  ["providers_unavailable", "submission_unknown", "answer_lost", "spend_limit"].includes(outcome) || TRANSIENT.has(outcome as ErrorCategory);
 export function backoffMs(attempt: number, retryAfterMs: number | null, random = Math.random()): number | null {
   if (retryAfterMs !== null && retryAfterMs > 10_000) return null; // too long to hold a worker: try another model
   return Math.max(retryAfterMs ?? 0, Math.round(500 * 2 ** (attempt - 1) * (0.5 + random)));

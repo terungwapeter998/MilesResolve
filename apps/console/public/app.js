@@ -300,6 +300,7 @@ async function openAi() {
     h("h3", null, "Waiting for a decision"),
     a.proposals.length ? a.proposals.map((x) => h("section", null,
       h("h4", null, x.kind === "triage" ? "Triage" : x.kind === "cited_reply" ? "Reply drafted from knowledge" : x.kind === "agent_reply" ? "Reply prepared by the agent" : "Draft reply", h("span", { class: "tag" }, `message ${short(x.receiptId)}`)),
+      x.payload.asksCustomer ? h("p", null, "This asks the customer a question. It does not answer yet.") : null,
       x.risk === "high" ? h("p", { class: "verdict clash" }, `Needs an administrator: ${x.riskReasons.join(", ")}`) : null,
       table(["Field", "Proposed"], Object.entries(x.payload).map(([k, v]) => [k, k === "citations"
         ? v.map((c) => h("div", null, `${c.title}, version ${c.number} (${c.label})`)) : String(v)]), ""),
@@ -331,7 +332,9 @@ async function openAi() {
     table(["Model", "Requests", "Failed", "Calculated cost", "Estimated", "Average ms"],
       a.usage.map((u) => [u.model, u.requests, u.failed, dollars(u.costMicros), u.estimated, u.averageMs ?? ""]), "No requests this month."),
     h("h3", null, "Recent work"),
-    table(["Task", "Status", "Result", "When"], a.tasks.map((t) => [t.task, t.status, t.outcome ?? "", when(t.createdAt)]), "No AI work yet."),
+    table(["Task", "Status", "Result", "When", ""], a.tasks.map((t) => [t.task, t.status, t.outcome ?? "", when(t.createdAt),
+      t.status === "queued" ? h("button", { type: "button", onclick: run(async () => {
+        await api(`/api/ai/tasks/${t.id}/cancel`, {}); say("Cancelled"); await openAi(); }) }, "Cancel") : ""]), "No AI work yet."),
     h("p", { class: a.ledger.intact ? "empty" : "verdict clash" },
       a.ledger.intact ? "The AI record is intact." : `The AI record was altered at entry ${a.ledger.brokenAt}.`),
     h("h3", null, "Settings"),

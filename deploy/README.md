@@ -145,6 +145,29 @@ A provider receives nothing until it is `ACTIVE`, which needs one of its models 
 traffic to one at once, `node apps/ai-admin/cli.ts set-provider openai DISABLED "why"`; requests already sent are not recalled.
 `ACTIVE` turns it back on.
 
+### Publishing, rolling back and checking
+
+    node apps/ai-admin/cli.ts publish bundle.json "why"          # prompts and routes together, or neither
+    node apps/ai-admin/cli.ts rollback-route triage 3 "why"      # publishes version 3 again as the newest
+    node apps/ai-admin/cli.ts probe openai:gpt-6-luna            # one small real request: does the adapter still fit?
+
+`bundle.json` is `{"prompts":[{"task","version","system"}],"routes":[{"task","promptVersion","models":[...]}]}`. Both `publish`
+and `set-route` refuse a model without a passed evaluation for that task and prompt.
+
+### Spend limits and records
+
+A workspace sets its own budget and daily request quota on the console. Across all workspaces the operator may set:
+
+    node apps/ai-admin/cli.ts set-limit platform 500 "why"                  # dollars a month; `none` removes it
+    node apps/ai-admin/cli.ts set-limit provider:openai 300 "why"
+    node apps/ai-admin/cli.ts set-limit model:openai:gpt-6-luna 100 "why"
+    node apps/ai-admin/cli.ts spend                                          # this month and last
+    node apps/ai-admin/cli.ts health                                         # each provider over the last day
+    node apps/ai-admin/cli.ts reconcile openai 2026-12 281.40 "December invoice"
+
+Totals count from when migration `010` is applied. Limits cover workspace requests; evaluation and probe spend is recorded and
+included by `reconcile`, but not limited.
+
 ## Agent replies
 
 "Prepare with agent" on a customer's record runs a bounded plan: read verified customer facts, search published knowledge,
@@ -163,7 +186,7 @@ The tools are `customer.context.read`, `knowledge.search` and `reply.propose`.
 ### Agent definitions and limits
 
     node apps/ai-admin/cli.ts add-agent-version support_reply 3 60000 "why" knowledge.search reply.propose
-    node apps/ai-admin/cli.ts set-agent support_reply 2 ACTIVE "why"      # DISABLED stops every new run
+    node apps/ai-admin/cli.ts set-agent support_reply 3 ACTIVE "why"      # DISABLED stops every new run
     node apps/ai-admin/cli.ts retire-tool customer.context.read "why"     # cannot be undone
 
 A run keeps the version it started under. Each workspace can switch agents or single tools off and set how many runs may go
