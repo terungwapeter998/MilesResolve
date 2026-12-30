@@ -21,8 +21,9 @@ export interface Deps {
 /** What the agent runtime is given: the message, who asked, and a way to ask a model under this task's budget and policy. */
 export interface AgentRun {
   taskId: string; receiptId: string; requestedBy: string; correlationId: string; content: string;
-  /** `input` must already be redacted and framed. Throws an Error whose message is a short code. */
-  ask(name: "agent_plan" | "agent_compose", input: string): Promise<string>;
+  /** `input` must already be redacted and framed. `retrieved` is every other text that went into it, before redaction:
+   *  it counts towards the data classification. Throws an Error whose message is a short code. */
+  ask(name: "agent_plan" | "agent_compose", input: string, retrieved?: string[]): Promise<string>;
 /** A published passage a task may draw on. Everything but the text is what a proposal keeps about a citation. */
 export interface Reference { passageId: string; versionId: string; documentId: string; title: string; number: number; text: string; digest: string }
 // These answer only from published passages: with none, no model is asked.
@@ -230,10 +231,12 @@ async function call(deps: Deps, plan: Call): Promise<{ response: ModelResponse; 
 }
 
 /** One model call for an agent: same eligibility, budget, attempt records and checks as any other task. */
-async function ask(deps: Deps, run: Omit<AgentRun, "ask">, name: "agent_plan" | "agent_compose", input: string): Promise<string> {
+async function ask(deps: Deps, run: Omit<AgentRun, "ask">, name: "agent_plan" | "agent_compose", input: string,
+  retrieved: string[] = []): Promise<string> {
+  const raw = [run.content, ...retrieved].join("\n"); // everything being disclosed, not only the message
   const chosen = await deps.inTenant(async (tx) => {
     const policy = rows<TenantPolicy>(await tx.query(POLICY))[0];
-    return policy?.enabled ? choose(deps, tx, run.taskId, name, policy, run.content, redact(run.content).found, input) : "ai_disabled";
+    return policy?.enabled ? choose(deps, tx, run.taskId, name, policy, raw, redact(raw).found, input) : "ai_disabled";
   });
   if (typeof chosen === "string") throw new Error(chosen);
   const got = await call(deps, { id: run.taskId, task: name, input, ...chosen });
@@ -261,7 +264,7 @@ export async function runNext(deps: Deps): Promise<boolean> {
   if (plan === "done") return true;
   if ("agent" in plan) {
     const run = plan.agent;
-    const result = await deps.agent!({ ...run, ask: (name, input) => ask(deps, run, name, input) });
+    const result = await deps.agent!({ ...run, ask: (name, input, retrieved) => ask(deps, run, name, input, retrieved) });
     await deps.inTenant((tx) => finish(tx, run.taskId, result.ok ? "succeeded" : "failed", result.outcome));
     if (!result.ok) deps.log("ai.task_failed", { code: result.outcome });
     return true;

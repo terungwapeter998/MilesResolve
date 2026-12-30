@@ -29,7 +29,7 @@ export async function runAgent(run: AgentRun, system: Run, asRequester: Run): Pr
             ({ tool: s.tool, args: s.tool === "knowledge.search" ? { query: s.query } : {} })) });
         }
         const found = input.results.map((r) => ({ text: redact(r.output).text }));
-        const answer = JSON.parse(await run.ask("agent_compose", withPassages(message, found))) as { reply: string; needsHuman: boolean };
+        const answer = JSON.parse(await run.ask("agent_compose", withPassages(message, found), input.results.map((r) => r.output))) as { reply: string; needsHuman: boolean };
         needsHuman = answer.needsHuman;
         return answer.reply;
       } catch (error) {
