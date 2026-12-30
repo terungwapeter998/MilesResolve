@@ -140,9 +140,10 @@ BEGIN
                  WHERE i.tenant_id = p_tenant AND i.id = pr.receipt_id AND e.state = 'ACTIVE') THEN
     r := r || 'no_destination'::text;
   END IF;
-  IF (SELECT count(*) FROM app.action a WHERE a.tenant_id = p_tenant AND a.id IS DISTINCT FROM p_action
+  -- With no policy there is no limit to be over: 'workspace_policy_off' already says why.
+  IF policy.version IS NOT NULL AND (SELECT count(*) FROM app.action a WHERE a.tenant_id = p_tenant AND a.id IS DISTINCT FROM p_action
         AND a.state IN ('executing', 'succeeded', 'unknown') AND a.started_at > now() - interval '1 day')
-       >= coalesce(policy.max_per_day, 0) THEN
+       >= policy.max_per_day THEN
     r := r || 'daily_limit'::text;
   END IF;
   RETURN r;

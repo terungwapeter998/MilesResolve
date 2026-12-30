@@ -11,6 +11,7 @@ import { createBreaker, decide, request, requestAgain, runNext, setPolicy } from
 import { agentPolicy, cancelRun, claimHandoff, listHandoffs, listRuns, resolveHandoff, setAgentPolicy }
   from "../../../modules/agent-runtime/api/index.ts";
 import { createDocument, publishVersion, registerSource, submitVersion, withdrawVersion } from "../../../modules/knowledge/api/index.ts";
+import { registerSource as registerIdentitySource } from "../../../modules/customer/api/index.ts";
 import { consumers } from "../../../apps/worker/consumers.ts";
 import { runAgent } from "../../../apps/worker/agent.ts";
 
@@ -81,6 +82,7 @@ const limits = (over = {}) => inTenant(A, boss, (tx) => setAgentPolicy(tx,
 await limits();
 
 const source = await inTenant(A, boss, (tx) => registerSource(tx, "policies"));
+// The sender is matched to a customer only because this source is registered for the connection below.
 const document = await inTenant(A, boss, (tx) => createDocument(tx, source, "Returns", "policy"));
 const version = await inTenant(A, boss, (tx) => submitVersion(tx, document,
   { content: "Unused items can be returned within thirty days of delivery.", audience: "customer", effectiveFrom: new Date(Date.now() - 1000), effectiveUntil: null }));
@@ -89,8 +91,9 @@ await inTenant(A, second, (tx) => publishVersion(tx, version));
 const connection = (await sql(admin, `INSERT INTO app.inbound_connection (tenant_id, channel, label, secret_ref, max_per_minute, retention_days)
   VALUES ($1, 'webhook', 'agent', 'conn-agent', 600, 30) RETURNING id`, [A]))[0].id;
 const whsec = "w".repeat(48);
+await inTenant(A, boss, (tx) => registerIdentitySource(tx, { system: "connection", account: connection, label: "agent channel", authoritative: true }));
 async function receive(text = "Can I return this within thirty days?") {
-  const body = Buffer.from(JSON.stringify({ text, sender: { email: "ada@example.test" } }));
+  const body = Buffer.from(JSON.stringify({ text, sender: { id: "ada-1", email: "ada@example.test" } }));
   const headers = signWebhook({ secret: whsec, messageId: `m-${randomUUID()}`, timestamp: Math.floor(Date.now() / 1000), body });
   const r = await ingest({ ingressPool, mintToken: token, secrets: async () => [whsec] },
     { connectionId: connection, headers, body, contentType: "application/json" });
@@ -263,13 +266,19 @@ await check("a finished run accepts no new step and no new draft", async () => {
   await assert.rejects(system((tx) => tx.query(`INSERT INTO app.ai_proposal (tenant_id, task_id, receipt_id, kind, payload, risk)
     VALUES (app.current_tenant(), $1, $2, 'agent_reply', '{}', 'normal')`, [r.id, r.run.receipt_id])), /not running|duplicate/);
 });
-await check("a person cannot move a run or write a step", async () => {
-  const r = await go();
-  await assert.rejects(inTenant(A, boss, (tx) => tx.query("INSERT INTO app.agent_step (tenant_id, task_id, step, tool, tool_version, args_sha256) VALUES (app.current_tenant(), $1, 8, 'x.y', 1, $2)", [r.id, "0".repeat(64)])), denied);
+await check("a person cannot write a step, even while the run is going", async () => {
+  let refused;
+  await go({ during: async (name) => {
+    if (name !== "agent_compose") return;
+    const running = (await sql(admin, "SELECT task_id FROM app.agent_run WHERE state = 'composing'"))[0].task_id;
+    refused = await inTenant(A, boss, (tx) => tx.query(`INSERT INTO app.agent_step (tenant_id, task_id, step, tool, tool_version, args_sha256)
+      VALUES (app.current_tenant(), $1, 8, 'x.y', 1, $2)`, [running, "0".repeat(64)])).catch((e) => e.message);
+  } });
+  assert.match(String(refused), denied);
 });
 await check("run history is never removed", async () => {
   await assert.rejects(sql(admin, "DELETE FROM app.agent_step"), /never removed/);
-  await assert.rejects(sql(app, "DELETE FROM app.agent_run"), /permission denied/);
+  await assert.rejects(inTenant(A, boss, (tx) => tx.query("DELETE FROM app.agent_run")), /permission denied/);
 });
 await check("a run taken over after a paid request is not sent again", async () => {
   const receipt = await receive(), id = await ask(receipt);
@@ -278,7 +287,9 @@ await check("a run taken over after a paid request is not sent again", async () 
     providers: new Map([["openai", model()]]), breaker: createBreaker(), log() {},
     agent: async (run) => { await run.ask("agent_plan", "framed message"); throw new Error("the worker stopped"); },
   }), /stopped/);
+  await sql(admin, "ALTER TABLE app.ai_task DISABLE TRIGGER USER"); // ageing the row, as if the worker stopped
   await sql(admin, "UPDATE app.ai_task SET started_at = now() - interval '11 minutes' WHERE id = $1", [id]);
+  await sql(admin, "ALTER TABLE app.ai_task ENABLE TRIGGER USER");
   const provider = model();
   await work(provider);
   assert.deepEqual([(await taskOf(id)).status, provider.seen.length], ["failed", 0]);
@@ -295,7 +306,7 @@ await check("a refused plan is handed to a person, who takes and closes it once"
   await inTenant(A, staff, (tx) => resolveHandoff(tx, r.id, "replied to the customer by hand"));
 });
 await check("nobody opens a handoff by hand, and a member cannot work one", async () => {
-  await assert.rejects(system((tx) => tx.query("INSERT INTO app.agent_handoff (tenant_id, task_id, receipt_id, reason, run_state) VALUES (app.current_tenant(), $1, $1, 'x', 'failed')", [randomUUID()])), denied);
+  await assert.rejects(system((tx) => tx.query("INSERT INTO app.agent_handoff (tenant_id, task_id, receipt_id, reason, run_state) VALUES (app.current_tenant(), $1, $1, 'x', 'failed')", [randomUUID()])), /opened only by a run ending/);
   const r = await go({ plan: { steps: [{ tool: "refund.issue", query: "" }] } });
   await assert.rejects(inTenant(A, plain, (tx) => claimHandoff(tx, r.id)), /denied|no such/);
 });

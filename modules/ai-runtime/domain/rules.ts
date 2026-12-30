@@ -192,11 +192,14 @@ export function createBreaker(now: () => number = Date.now, threshold = 5, openM
       return true;
     },
     succeeded: (key: string) => void state.delete(key),
-    failed(key: string) {
+    /** True when this failure opened it, or kept it open after a probe. */
+    failed(key: string): boolean {
       const s = state.get(key) ?? { failures: 0, until: 0 };
       s.failures++;
-      if (s.failures >= threshold) { s.until = now() + openMs; s.failures = threshold - 1; }
+      const opened = s.failures >= threshold;
+      if (opened) { s.until = now() + openMs; s.failures = threshold - 1; }
       state.set(key, s);
+      return opened;
     },
   };
 }

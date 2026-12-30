@@ -2,7 +2,7 @@
 // which the database checks; there is no other way to change what models are used.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createProvider, evaluate, type Dataset } from "../../modules/ai-runtime/api/index.ts";
+import { costMicros, createProvider, evaluate, type Dataset, type Provider } from "../../modules/ai-runtime/api/index.ts";
 import { TOOLS, validatePlan } from "../../modules/agent-runtime/api/index.ts";
 import { score } from "../../modules/interpretation/api/index.ts";
 import type { Answer } from "../../libs/interpretation/src/contract.ts";
@@ -38,6 +38,27 @@ function planned(value: Record<string, unknown>): Record<string, unknown> | null
   return { search: checked.steps.some((s) => s.tool.id === "knowledge.search"),
     context: checked.steps.some((s) => s.tool.id === "customer.context.read"),
     queries: checked.steps.map((s) => s.args.query ?? "").join(" ") };
+}
+/** Counts what the requests made through a provider spend, so it can be recorded whether or not the run finishes. */
+function metered(inner: Provider) {
+  let requests = 0, input = 0, output = 0, unreported = 0;
+  const provider: Provider = { name: inner.name, capabilities: inner.capabilities, async generate(request, signal) {
+    requests++;
+    try {
+      const r = await inner.generate(request, signal);
+      if (r.usage) { input += r.usage.inputTokens; output += r.usage.outputTokens; } else unreported++;
+      return r;
+    } catch (error) {
+      unreported++;
+      throw error;
+    }
+  } };
+  return { provider, record: async (model: string, task: string, purpose: "evaluation" | "probe",
+    price: { inputPrice: number | null; outputPrice: number | null }) => {
+    if (requests === 0) return;
+    await write((q) => q(`INSERT INTO ai.evaluation_spend (model, task, purpose, requests, input_tokens, output_tokens, cost_micros, unreported, operator)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [model, task, purpose, requests, input, output, costMicros(input, output, price), unreported, operator]));
+  } };
 }
 const need = (n: number) => { if (args.length < n) throw new Error(`${command} needs ${n} arguments (see deploy/README.md)`); };
 
@@ -100,8 +121,14 @@ const commands: Record<string, () => Promise<unknown>> = {
     const state = await write(async (q) => (await q("SELECT state FROM ai.provider WHERE id = $1", [m.provider]))[0]?.state);
     if (state === "DISABLED" || state === "RETIRED") throw new Error(`the ${m.provider} provider is ${state.toLowerCase()}`);
     const key = readFileSync(env(`MR_AI_${String(m.provider).toUpperCase()}_KEY_FILE`), "utf8").trim();
-    const report = await evaluate(createProvider(m.provider, key), m as never, system, data,
-      task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : task === "agent_plan" ? planned : undefined); // real, billed requests
+    const meter = metered(createProvider(m.provider, key));
+    let report;
+    try {
+      report = await evaluate(meter.provider, m as never, system, data,
+        task === "interpret" ? (value, sent) => score(value as unknown as Answer, sent) : task === "agent_plan" ? planned : undefined); // real, billed requests
+    } finally {
+      await meter.record(modelId, task, "evaluation", m as never); // also when the run stops part way
+    }
     const code = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
     await write((q) => q(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version, samples, metrics, passed, operator)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [modelId, task, Number(version), data.version, process.env.MR_CODE_VERSION ?? code,
@@ -109,12 +136,63 @@ const commands: Record<string, () => Promise<unknown>> = {
     console.log(JSON.stringify(report, null, 2));
     if (!report.passed) process.exitCode = 2;
   },
+  // Everything a change needs, applied together or not at all. Prompts are immutable and a route is the only pointer, so a
+  // task sees either the old configuration or the new one.
+  publish: async () => {
+    need(2);
+    const bundle = JSON.parse(readFileSync(args[0]!, "utf8")) as { prompts?: { task: string; version: number; system: string }[];
+      routes: { task: string; promptVersion: number; models: string[] }[] };
+    await write(async (q) => {
+      for (const p of bundle.prompts ?? []) {
+        await q("INSERT INTO ai.prompt (task, version, system, operator) VALUES ($1, $2, $3, $4)", [p.task, p.version, p.system, operator]);
+      }
+      for (const r of bundle.routes) {
+        for (const model of r.models) {
+          const proven = await q(`SELECT 1 FROM ai.evaluation WHERE model = $1 AND task = $2 AND prompt_version = $3 AND passed`,
+            [model, r.task, r.promptVersion]);
+          if (proven.length === 0) throw new Error(`${model} has no passed evaluation for ${r.task} prompt ${r.promptVersion}: nothing was published`);
+        }
+        await q(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
+          VALUES ($1, (SELECT coalesce(max(version), 0) + 1 FROM ai.route WHERE task = $1), $2, $3, $4, $5)`,
+        [r.task, r.promptVersion, r.models, operator, args[1]]);
+      }
+    });
+  },
+  "rollback-route": () => (need(3), write(async (q) => {
+    const made = await q(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
+      SELECT task, (SELECT max(version) + 1 FROM ai.route WHERE task = $1), prompt_version, models, $3, $4
+      FROM ai.route WHERE task = $1 AND version = $2 RETURNING version`, [args[0], Number(args[1]), operator, args[2]]);
+    if (made.length === 0) throw new Error("no such route version");
+  })),
+  // One small synthetic request: does this provider, with this key, still answer in the shape the adapter expects?
+  probe: async () => {
+    need(1);
+    const m = await write(async (q) => (await q(`SELECT provider, model_id AS "modelId", timeout_ms AS "timeoutMs",
+      input_micros_per_mtok::float8 AS "inputPrice", output_micros_per_mtok::float8 AS "outputPrice" FROM ai.model WHERE id = $1`, [args[0]]))[0]);
+    if (!m) throw new Error("no such model");
+    const state = await write(async (q) => (await q("SELECT state FROM ai.provider WHERE id = $1", [m.provider]))[0]?.state);
+    if (state === "DISABLED" || state === "RETIRED") throw new Error(`the ${m.provider} provider is ${state.toLowerCase()}`);
+    const meter = metered(createProvider(m.provider, readFileSync(env(`MR_AI_${String(m.provider).toUpperCase()}_KEY_FILE`), "utf8").trim()));
+    try {
+      const r = await meter.provider.generate({ model: m.modelId, system: "Answer with the requested JSON only.", input: "Set ok to true.",
+        maxOutputTokens: 200, schema: { name: "probe", schema: { type: "object", properties: { ok: { type: "boolean" } },
+          required: ["ok"], additionalProperties: false } } }, AbortSignal.timeout(m.timeoutMs));
+      let shaped = false;
+      try { shaped = (JSON.parse(r.text) as { ok?: unknown }).ok === true; } catch { /* reported below */ }
+      console.log(JSON.stringify({ finish: r.finish, shaped, usageReported: r.usage !== null, model: r.model, requestId: r.requestId !== null }, null, 2));
+      if (r.finish !== "complete" || !shaped || r.usage === null) process.exitCode = 2;
+    } finally {
+      await meter.record(args[0]!, "probe", "probe", m as never);
+    }
+  },
   show: async () => write(async (q) => console.log(JSON.stringify({
     providers: await q("SELECT id, state, reason FROM ai.provider ORDER BY id"),
     agents: await q("SELECT a.agent, a.version, a.state, v.tools, v.max_steps, v.max_duration_ms FROM ai.agent a JOIN ai.agent_version v USING (agent, version)"),
     blockedTools: await q("SELECT tool, retired, reason FROM ai.tool_block WHERE blocked"),
     models: await q("SELECT id, state, retention_days, max_classification, pricing_version FROM ai.model ORDER BY id"),
     routes: await q("SELECT DISTINCT ON (task) task, version, prompt_version, models FROM ai.route ORDER BY task, version DESC"),
+    capabilities: await q("SELECT model, capability, verified FROM ai.model_capability ORDER BY model, capability"),
+    evaluationSpend: await q("SELECT model, purpose, sum(requests)::int AS requests, sum(cost_micros)::float8 AS cost_micros, sum(unreported)::int AS unreported FROM ai.evaluation_spend GROUP BY model, purpose"),
     evaluations: await q("SELECT model, task, prompt_version, dataset_version, passed, at FROM ai.evaluation ORDER BY id DESC LIMIT 20"),
   }, null, 2))),
 };

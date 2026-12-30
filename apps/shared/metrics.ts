@@ -1,6 +1,7 @@
 // Counters and gauges in the Prometheus text format. Labels are a fixed allow-list: ids never become labels.
 const LABELS = ["reason", "consumer", "code", "state", "provider", "estimated", "tool"];
 const SUMMED = ["cost_micros", "input_tokens", "output_tokens", "latency_ms"]; // added up, never used as labels
+const LATENCY_BUCKETS = [100, 250, 500, 1000, 2500, 5000, 10_000, 30_000, 60_000];
 
 export function createMetrics() {
   const counts = new Map<string, number>();
@@ -16,6 +17,16 @@ export function createMetrics() {
         if (typeof value !== "number") continue;
         const total = series(`mr_${field}_total`, [["name", name], ...pick(fields)]);
         counts.set(total, (counts.get(total) ?? 0) + value);
+      }
+      const ms = fields.latency_ms;
+      if (typeof ms === "number") {
+        const add = (metric: string, extra: [string, string | number][]) => {
+          const bucket = series(metric, [["name", name], ...pick(fields), ...extra]);
+          counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
+        };
+        for (const le of LATENCY_BUCKETS) if (ms <= le) add("mr_latency_ms_bucket", [["le", le]]);
+        add("mr_latency_ms_bucket", [["le", "+Inf"]]);
+        add("mr_latency_ms_count", []);
       }
     },
     gauge(name: string, labels: Record<string, string>, value: number) {

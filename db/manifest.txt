@@ -28,6 +28,7 @@ libs/ai-runtime/sql/005_attempt_price.sql
 libs/ai-runtime/sql/006_provider_registry.sql
 libs/ai-runtime/sql/007_context_limit.sql
 libs/ai-runtime/sql/008_state_transitions.sql
+libs/ai-runtime/sql/009_quota_spend_capability.sql
 libs/agent-runtime/sql/001_agent_runtime.sql
 libs/agent-runtime/sql/002_agent_governance.sql
 libs/policy/sql/001_policy.sql

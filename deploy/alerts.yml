@@ -53,3 +53,28 @@ groups:
         for: 5m
       - alert: AiBudgetExhausted
         expr: sum(increase(mr_events_total{name="ai.task_failed",code="budget_exceeded"}[1h])) > 0
+  - name: milesresolve-ai
+    rules:
+      - alert: ModelRequestsFailing
+        expr: sum(rate(mr_events_total{name="ai.request",code!="ok"}[10m])) > 0.5 * sum(rate(mr_events_total{name="ai.request"}[10m]))
+        for: 10m
+        annotations: { summary: "More than half of model requests are failing: check the provider and its key." }
+      - alert: ModelCircuitOpen
+        expr: increase(mr_events_total{name="ai.breaker_opened"}[10m]) > 0
+        annotations: { summary: "A model is being left alone after repeated failures." }
+      - alert: ModelKeyRefused
+        expr: increase(mr_events_total{name="ai.request",code="authentication"}[5m]) > 0
+        annotations: { summary: "A provider refused our key: rotate it." }
+      - alert: ModelOutcomeUnknown
+        expr: increase(mr_events_total{name="ai.task_failed",code="submission_unknown"}[1h]) > 0
+        annotations: { summary: "A request may have run and been billed without an answer." }
+      - alert: ModelBudgetRefusals
+        expr: increase(mr_events_total{name="ai.task_failed",code=~"budget_exceeded|quota_exceeded"}[1h]) > 5
+        annotations: { summary: "A workspace is hitting its budget or quota." }
+      - alert: ModelInvalidAnswers
+        expr: increase(mr_events_total{name="ai.task_failed",code=~"invalid_.*"}[1h]) > 10
+        annotations: { summary: "Many answers are failing validation: check the model and prompt versions." }
+      - alert: ModelQueueDelayed
+        expr: mr_ai_oldest_seconds{state="queued"} > 300
+        for: 5m
+        annotations: { summary: "Model tasks have waited over five minutes." }

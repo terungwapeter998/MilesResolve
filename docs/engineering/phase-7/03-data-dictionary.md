@@ -141,6 +141,42 @@ Indexes:
 
 Triggers: never_removed, never_rewritten, operator_write, record_change
 
+## ai.evaluation_spend
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | bigint | no | identity |
+| model | text | no |  |
+| task | text | no |  |
+| purpose | text | no |  |
+| requests | integer | no |  |
+| input_tokens | bigint | no |  |
+| output_tokens | bigint | no |  |
+| cost_micros | bigint | no |  |
+| unreported | integer | no |  |
+| operator | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `FOREIGN KEY (model) REFERENCES ai.model(id)`
+- `CHECK ((cost_micros >= 0))`
+- `CHECK ((input_tokens >= 0))`
+- `CHECK ((length(task) <= 40))`
+- `CHECK ((output_tokens >= 0))`
+- `CHECK ((purpose = ANY (ARRAY['evaluation'::text, 'probe'::text])))`
+- `CHECK ((requests >= 1))`
+- `CHECK ((unreported >= 0))`
+
+Indexes:
+
+- `btree (id) (evaluation_spend_pkey)`
+
+Triggers: never_rewritten, operator_write
+
 ## ai.model
 
 Owner: BC-07 ai-runtime
@@ -268,7 +304,7 @@ Indexes:
 
 - `btree (task, version) (route_pkey)`
 
-Triggers: never_removed, never_rewritten, operator_write, record_change
+Triggers: never_removed, never_rewritten, operator_write, record_change, registered
 
 ## ai.tool_block
 
@@ -580,12 +616,14 @@ Owner: BC-07 ai-runtime
 | updated_at | timestamp with time zone | no | now() |
 | automatic_interpretation | boolean | no | false |
 | automatic_cited_reply | boolean | no | false |
+| max_requests_per_day | integer | yes |  |
 
 Constraints:
 
 - `PRIMARY KEY (tenant_id)`
 - `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
 - `CHECK (((max_concurrent >= 1) AND (max_concurrent <= 50)))`
+- `CHECK (((max_requests_per_day >= 0) AND (max_requests_per_day <= 100000)))`
 - `CHECK ((max_classification = ANY (ARRAY['public'::text, 'personal'::text, 'sensitive'::text])))`
 - `CHECK ((max_request_micros >= 0))`
 - `CHECK ((max_retention_days >= 0))`

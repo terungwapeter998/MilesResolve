@@ -9,7 +9,8 @@ import pg from "pg";
 import { mintTenantToken } from "../../../libs/tenant-context/src/token.ts";
 import { withTenant } from "../../../libs/tenant-context/src/with-tenant.ts";
 import { createConsoleHandler } from "../../../apps/console/api.ts";
-import { enqueue } from "../../../modules/ai-runtime/api/index.ts";
+import { enqueue, request } from "../../../modules/ai-runtime/api/index.ts";
+import { createRun, moveRun } from "../../../modules/agent-runtime/api/index.ts";
 import { merge, resolve, reverseMerge } from "../../../modules/customer/api/index.ts";
 import { createDocument, publishVersion, registerSource as knowledgeSource, submitVersion, withdrawVersion } from "../../../modules/knowledge/api/index.ts";
 import { ingest, signWebhook } from "../../../modules/interaction/api/index.ts";
@@ -94,6 +95,45 @@ await inTenant(publisher, (tx) => publishVersion(tx, toWithdraw));
 await inTenant(publisher, (tx) => publishVersion(tx, toPurge));
 await inTenant(publisher, (tx) => withdrawVersion(tx, toPurge, why));
 
+// Agent runs: one handed off (to claim), one claimed (to close), one still going (to cancel).
+async function run(endIn) {
+  const about = await receive();
+  const id = await inTenant(boss, (tx) => request(tx, "agent_reply", about, randomUUID()));
+  await inTenant(undefined, async (tx) => {
+    await createRun(tx, id, about, boss);
+    await moveRun(tx, id, "received", "planning", "");
+    if (endIn) await moveRun(tx, id, "planning", endIn, "set_by_the_test");
+  });
+  return id;
+}
+const [handed, taken, going] = [await run("handed_off"), await run("handed_off"), await run("")];
+await inTenant(agent, (tx) => tx.query("UPDATE app.agent_handoff SET state = 'claimed' WHERE task_id = $1", [taken]));
+
+// Sends in each state a person can act on. Written directly, past the triggers, because reaching them for real needs an
+// operator and a delivery address: action_check.mjs does that. These rows only give each route something to act on.
+async function approvedDraft() {
+  const about = await receive();
+  const task = await inTenant(undefined, (tx) => enqueue(tx, "triage", about, randomUUID()));
+  const [{ id }] = await sql(`INSERT INTO app.ai_proposal (tenant_id, task_id, receipt_id, kind, payload, risk, state)
+    VALUES ($1, $2, $3, 'reply_draft', '{"reply":"Thank you."}', 'normal', 'approved') RETURNING id`, [A, task, about]);
+  return { id, about };
+}
+const digest = "a".repeat(64);
+async function send(state) {
+  const d = await approvedDraft();
+  const [{ id }] = await sql(`INSERT INTO app.action (tenant_id, proposal_id, receipt_id, connection_id, content_sha256, endpoint_sha256,
+    state, requested_by, request_reason, started_at) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, 'set up by the console test', now()) RETURNING id`,
+    [A, d.id, d.about, connection, digest, state, agent]);
+  return id;
+}
+await sql("ALTER TABLE app.ai_proposal DISABLE TRIGGER USER"); // a draft already decided, written directly
+const fresh = await approvedDraft();
+await sql("ALTER TABLE app.action DISABLE TRIGGER USER");
+const [toApprove, toRefuse, toRevoke, toCancel, toSettle] = [await send("awaiting_approval"), await send("awaiting_approval"),
+  await send("approved"), await send("awaiting_approval"), await send("unknown")];
+await sql("ALTER TABLE app.action ENABLE TRIGGER USER");
+await sql("ALTER TABLE app.ai_proposal ENABLE TRIGGER USER");
+
 // ---- the routes, each with a request that succeeds for the person named ---------------------------------------------------------
 const policy = { enabled: false, automaticTriage: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
   monthlyBudgetMicros: 0, maxRequestMicros: 0 };
@@ -123,6 +163,25 @@ const routes = [
   ["POST", `/api/merges/${reversed}/reassign`, steward, { identifiers: [arrived], reason: why }],
   ["POST", `/api/customers/${erasable}/erase`, boss, { reason: why }],
   ["POST", "/api/retention", boss, { days: 365 }],
+  ["GET", "/api/agent/runs", agent],
+  ["GET", `/api/agent/runs/${handed}/trace`, agent],
+  ["GET", "/api/agent/operations", agent],
+  ["GET", "/api/agent/handoffs", agent],
+  ["POST", `/api/agent/handoffs/${handed}/claim`, agent, {}],
+  ["POST", `/api/agent/handoffs/${taken}/resolve`, agent, { reason: why }],
+  ["POST", `/api/agent/runs/${going}/cancel`, agent, {}],
+  ["GET", "/api/agent/policy", agent],
+  ["POST", "/api/agent/policy", boss, { enabled: true, disabledTools: [], maxConcurrent: 2, maxRunsPerHour: 30 }],
+  ["GET", "/api/actions", agent],
+  ["POST", "/api/actions", agent, { proposalId: fresh.id, reason: why }],
+  ["GET", "/api/actions/policy", agent],
+  ["POST", "/api/actions/policy", boss, { enabled: false, allowHighRisk: false, maxPerDay: 0, reason: why }],
+  ["GET", `/api/actions/${toApprove}`, agent],
+  ["POST", `/api/actions/${toApprove}/approve`, boss, { contentSha256: digest, reason: why }],
+  ["POST", `/api/actions/${toRefuse}/reject`, boss, { reason: why }],
+  ["POST", `/api/actions/${toRevoke}/revoke`, boss, { reason: why }],
+  ["POST", `/api/actions/${toCancel}/cancel`, agent, {}],
+  ["POST", `/api/actions/${toSettle}/reconcile`, boss, { wasSent: true, reason: why }],
   ["GET", "/api/knowledge", agent],
   ["GET", `/api/knowledge/versions/${toPublish}`, boss],
   ["POST", "/api/knowledge/search", agent, { query: "parcels", purpose: "support" }],

@@ -67,6 +67,7 @@ const aiPolicy = (b: Record<string, unknown>) => {
     maxClassification: oneOf(b.maxClassification, ["public", "personal", "sensitive"] as const),
     maxRetentionDays: b.maxRetentionDays === null ? null : whole(b.maxRetentionDays, 3650),
     monthlyBudgetMicros: whole(b.monthlyBudgetMicros, 1e12), maxRequestMicros: whole(b.maxRequestMicros, 1e9),
+    ...(b.maxRequestsPerDay === undefined ? {} : { maxRequestsPerDay: b.maxRequestsPerDay === null ? null : whole(b.maxRequestsPerDay, 100_000) }),
   };
 };
 const instant = (v: unknown) => {

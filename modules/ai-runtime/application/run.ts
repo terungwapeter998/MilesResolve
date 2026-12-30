@@ -88,7 +88,11 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | { agent: Omit<AgentRu
        ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
      RETURNING id, task, receipt_id AS "receiptId", generation, correlation_id AS "correlationId", requested_by AS "requestedBy"`))[0];
   if (!t) return "idle";
-  const deny = async (outcome: string) => { await finish(tx, t.id, "denied", outcome); return "done" as const; };
+  const deny = async (outcome: string) => {
+    await finish(tx, t.id, "denied", outcome);
+    deps.log("ai.task_denied", { code: outcome });
+    return "done" as const;
+  };
 
   const policy = rows<TenantPolicy>(await tx.query(
     `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays", regions
@@ -203,7 +207,7 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord): Promise<Tried> {
     // After a timeout or a lost answer the provider may still bill: keep the worst case against the budget.
     await settle(error.category, { usage: null, requestId: error.requestId }, ["timeout", "unavailable", "malformed_response"].includes(error.category));
     // A probe that fails for any reason leaves it open; only lasting trouble counts towards opening it.
-    if (TRANSIENT.has(error.category)) deps.breaker.failed(m.id);
+    if (TRANSIENT.has(error.category) && deps.breaker.failed(m.id)) deps.log("ai.breaker_opened", { provider: m.provider });
     if (!retryable(error.category)) return { failed: error.category, next: false };
     const waitMs = backoffMs(1, error.retryAfterMs);
     return { failed: error.category, next: true, ...(waitMs === null ? {} : { waitMs }) };

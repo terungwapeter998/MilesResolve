@@ -73,5 +73,7 @@
   "app.send_policy": "policy",
   "app.policy_decision": "policy",
   "app.action": "execution",
+  "ai.evaluation_spend": "BC-07 ai-runtime",
+  "ai.model_capability": "BC-07 ai-runtime",
   "app.approval": "approval"
 }

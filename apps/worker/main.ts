@@ -57,6 +57,13 @@ async function report() {
     metrics.gauge("mr_backlog", { consumer: r.consumer, state: r.state }, r.n);
     metrics.gauge("mr_backlog_oldest_seconds", { consumer: r.consumer, state: r.state }, r.oldest);
   }
+  // Queue depth and age for model work, from the task records themselves.
+  const ai = await maintenance.query(`SELECT status, count(*)::int AS n, extract(epoch FROM now() - min(created_at))::int AS oldest
+    FROM app.ai_task WHERE status IN ('queued', 'running') GROUP BY status`);
+  for (const r of ai.rows) {
+    metrics.gauge("mr_ai_tasks", { state: r.status }, r.n);
+    metrics.gauge("mr_ai_oldest_seconds", { state: r.status }, r.oldest);
+  }
   for (const s of await identityStats(maintenance)) metrics.gauge(`mr_identity_${s.metric}`, { kind: s.label }, s.value);
 }
 

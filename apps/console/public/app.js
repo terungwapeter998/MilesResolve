@@ -280,6 +280,7 @@ async function openAi() {
   const providers = PROVIDERS.map(([id, label]) => [id, ...box(label, p.providers.includes(id))]);
   const budget = h("input", { id: "budget", type: "number", min: "0", step: "0.01", value: p.monthlyBudgetMicros / 1e6 });
   const perRequest = h("input", { id: "per-request", type: "number", min: "0", step: "0.01", value: p.maxRequestMicros / 1e6 });
+  const perDayInput = h("input", { id: "per-day", type: "number", min: "0", value: p.maxRequestsPerDay ?? "" });
   const citedInput = h("input", { type: "checkbox" });
   citedInput.checked = !!p.automaticCitedReply;
   const retention = h("input", { id: "keep", type: "number", min: "0", value: p.maxRetentionDays ?? "" });
@@ -338,10 +339,12 @@ async function openAi() {
       await api("/api/ai/policy", { enabled: on.checked, automaticTriage: auto.checked, automaticCitedReply: citedInput.checked,
         providers: providers.filter(([, , input]) => input.checked).map(([id]) => id), maxClassification: data.value,
         maxRetentionDays: retention.value === "" ? null : Number(retention.value),
-        monthlyBudgetMicros: Math.round(Number(budget.value) * 1e6), maxRequestMicros: Math.round(Number(perRequest.value) * 1e6) });
+        monthlyBudgetMicros: Math.round(Number(budget.value) * 1e6), maxRequestMicros: Math.round(Number(perRequest.value) * 1e6),
+        maxRequestsPerDay: perDayInput.value === "" ? null : Number(perDayInput.value) });
       say("AI settings saved");
       await openAi();
     }) },
+      h("label", { for: "per-day" }, "Most model requests in a day (blank for no limit)"), perDayInput,
       onRow, autoRow, h("label", { class: "choice" }, citedInput, " Draft a reply from published knowledge for each new message"), providers.map(([, row]) => row),
       h("label", { for: "budget" }, "Monthly budget (US dollars)"), budget,
       h("label", { for: "per-request" }, "Most one request may cost (US dollars)"), perRequest,

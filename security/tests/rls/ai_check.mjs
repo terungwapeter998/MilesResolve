@@ -550,5 +550,103 @@ await check("models and tasks move only between allowed states, and a disabled m
   for (const state of ["ACTIVE", "APPROVED", "DISABLED", "CONFIGURED"]) await assert.rejects(setState("openai:cite-one", state), /final|cannot become/);
 });
 
+await check("a daily quota refuses the next request before it is sent, and removing it restores service", async () => {
+  await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, maxRequestsPerDay: 0 }));
+  const sent = (await sql(admin, "SELECT count(*)::int AS n FROM app.ai_attempt"))[0].n;
+  await assert.rejects(sql(app, "INSERT INTO app.ai_attempt (tenant_id) VALUES ($1)", [A]));
+  assert.equal((await sql(admin, "SELECT count(*)::int AS n FROM app.ai_attempt"))[0].n, sent);
+  await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, maxRequestsPerDay: null }));
+  assert.equal((await sql(admin, "SELECT max_requests_per_day AS q FROM app.ai_policy WHERE tenant_id = $1", [A]))[0].q, null);
+});
+await check("a route cannot name a model nobody registered", async () => {
+  await assert.rejects(asOperator(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
+    VALUES ('triage', 99, 1, '{openai:not-registered}', $1, 'a model that does not exist')`, [operator]), /not registered/);
+});
+await check("evaluation spend is written only by an operator and never changed", async () => {
+  const insert = `INSERT INTO ai.evaluation_spend (model, task, purpose, requests, input_tokens, output_tokens, cost_micros, unreported, operator)
+    VALUES ('openai:cite-one', 'triage', 'probe', 1, 10, 10, 1, 0, $1)`;
+  await assert.rejects(sql(app, insert, [operator]), /permission denied/);
+  await assert.rejects(asOperator(insert, [operator], false), /second-factor session/);
+  await asOperator(insert, [operator]);
+  await assert.rejects(sql(admin, "UPDATE ai.evaluation_spend SET cost_micros = 0"), /./);
+});
+await check("a capability is verified only where an evaluation exercised it", async () => {
+  await addModel("openai", "never-evaluated");
+  const of = await sql(admin, "SELECT capability, verified FROM ai.model_capability WHERE model = 'openai:never-evaluated'");
+  assert.ok(of.length > 0 && of.every((c) => c.verified === false));
+  assert.ok((await sql(admin, "SELECT 1 FROM ai.model_capability WHERE verified")).length > 0);
+});
+
+// Truly parallel: separate connections, all inside their transactions at once. The per-tenant lock is what is being tested.
+const race = async (n, micros) => {
+  const id = (await sql(admin, "SELECT id FROM app.ai_task WHERE tenant_id = $1 LIMIT 1", [A]))[0].id;
+  const got = await Promise.all(Array.from({ length: n }, () => inTenant(A, undefined, (tx) => tx.query(
+    "INSERT INTO app.ai_attempt (tenant_id, task_id, model, reserved_micros) VALUES (app.current_tenant(), $1, $2, $3)",
+    [id, "openai:race", micros])).then(() => "admitted", (e) => e.message)));
+  return got;
+};
+await check("parallel requests cannot pass the budget, the concurrency limit or the quota", async () => {
+  await addModel("openai", "race");
+  await evaluation("openai:race", true);
+  for (const state of ["APPROVED", "ACTIVE"]) await setState("openai:race", state);
+  const spent = async () => Number((await sql(admin, `SELECT coalesce(sum(coalesce(cost_micros, reserved_micros)), 0) AS s FROM app.ai_attempt
+    WHERE tenant_id = $1 AND started_at >= date_trunc('month', now())`, [A]))[0].s);
+  const open = () => sql(admin, "SELECT count(*)::int AS n FROM app.ai_attempt WHERE tenant_id = $1 AND outcome IS NULL", [A]);
+  const close = async () => { // settle what the race left open, so that the next part starts clean
+    await sql(admin, "ALTER TABLE app.ai_attempt DISABLE TRIGGER USER");
+    await sql(admin, "UPDATE app.ai_attempt SET outcome = 'ok', cost_micros = reserved_micros WHERE outcome IS NULL");
+    await sql(admin, "ALTER TABLE app.ai_attempt ENABLE TRIGGER USER");
+  };
+  await close();
+
+  const already = await spent();
+  await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, monthlyBudgetMicros: already + 3000, maxRequestMicros: 100_000 }));
+  let got = await race(10, 1000);
+  assert.equal(got.filter((x) => x === "admitted").length, 2, got.join(" | ")); // two at once is the workspace default
+  await close();
+  got = await race(10, 1000);
+  assert.equal(got.filter((x) => x === "admitted").length, 1, got.join(" | ")); // one more fits the budget
+  assert.ok(got.some((x) => x === "budget_exceeded"));
+  await close();
+
+  const made = (await sql(admin, "SELECT count(*)::int AS n FROM app.ai_attempt WHERE tenant_id = $1 AND started_at > now() - interval '1 day'", [A]))[0].n;
+  await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, monthlyBudgetMicros: 1_000_000_000, maxRequestsPerDay: made + 1 }));
+  got = await race(10, 1);
+  assert.equal(got.filter((x) => x === "admitted").length, 1, got.join(" | "));
+  assert.ok(got.some((x) => x === "quota_exceeded"));
+  assert.ok((await open())[0].n <= 1);
+  await close();
+  await inTenant(A, boss, (tx) => setPolicy(tx, { ...policy, maxRequestsPerDay: null }));
+});
+
+// The operator's own tool, run as a program.
+const { spawnSync } = await import("node:child_process");
+const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+const { tmpdir } = await import("node:os");
+const { join } = await import("node:path");
+const work = mkdtempSync(join(tmpdir(), "mr-admin-"));
+writeFileSync(join(work, "secret"), secret);
+const admin_ = (...args) => spawnSync(process.execPath, ["apps/ai-admin/cli.ts", ...args], { encoding: "utf8", timeout: 60_000,
+  cwd: new URL("../../../", import.meta.url),
+  env: { ...process.env, PGHOST: "127.0.0.1", PGPORT: String(port), PGDATABASE: "mr", MR_OPERATOR_ID: operator,
+    MR_OPERATOR_SESSION_ID: session, MR_OPERATOR_SESSION_SECRET_FILE: join(work, "secret") } });
+await check("publish applies everything or nothing, and a route can be rolled back", async () => {
+  const bundle = (routes) => { writeFileSync(join(work, "bundle.json"), JSON.stringify({ prompts: [
+    { task: "triage", version: 50, system: "A newer triage prompt for the publish test." }], routes })); return join(work, "bundle.json"); };
+  const before = (await sql(admin, "SELECT max(version) AS v FROM ai.route WHERE task = 'triage'"))[0].v;
+  const refused = admin_("publish", bundle([{ task: "triage", promptVersion: 50, models: ["openai:race"] }]), "not yet evaluated");
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /nothing was published/);
+  assert.equal((await sql(admin, "SELECT count(*)::int AS n FROM ai.prompt WHERE task = 'triage' AND version = 50"))[0].n, 0);
+  const published = admin_("publish", bundle([{ task: "triage", promptVersion: 1, models: ["openai:race"] }]), "evaluated for prompt one");
+  assert.equal(published.status, 0, published.stderr);
+  const back = admin_("rollback-route", "triage", String(before), "putting the earlier route back");
+  assert.equal(back.status, 0, back.stderr);
+  const rows_ = await sql(admin, "SELECT models, prompt_version FROM ai.route WHERE task = 'triage' AND version IN ($1, $2) ORDER BY version", [before, before + 2]);
+  assert.deepEqual(rows_[1], rows_[0]);
+  assert.equal(admin_("rollback-route", "triage", "9999", "there is no such version").status, 1);
+});
+rmSync(work, { recursive: true, force: true });
+
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));
 process.exit(failed ? 1 : 0);

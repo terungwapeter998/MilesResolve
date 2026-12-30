@@ -6,6 +6,7 @@ export interface PolicyInput {
   monthlyBudgetMicros: number; maxRequestMicros: number; automaticTriage: boolean;
   automaticInterpretation?: boolean; // left as it was when not given
   automaticCitedReply?: boolean;     // likewise
+  maxRequestsPerDay?: number | null; // likewise; null removes the quota
 }
 const read = (tx: Tx) => tx.query("SELECT app.require('ai.read')");
 
@@ -15,7 +16,8 @@ export async function overview(tx: Tx) {
     `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays",
        monthly_budget_micros::float8 AS "monthlyBudgetMicros", max_request_micros::float8 AS "maxRequestMicros",
        automatic_triage AS "automaticTriage", automatic_interpretation AS "automaticInterpretation",
-       automatic_cited_reply AS "automaticCitedReply", version FROM app.ai_policy`))[0] ?? null;
+       automatic_cited_reply AS "automaticCitedReply",
+       max_requests_per_day AS "maxRequestsPerDay", version FROM app.ai_policy`))[0] ?? null;
   const usage = rows(await tx.query(
     `SELECT model, count(*)::int AS requests, count(*) FILTER (WHERE outcome <> 'ok')::int AS failed,
        sum(coalesce(cost_micros, reserved_micros))::float8 AS "costMicros", sum(input_tokens)::float8 AS "inputTokens",
@@ -39,6 +41,8 @@ export async function setPolicy(tx: Tx, p: PolicyInput): Promise<void> {
        automatic_cited_reply = coalesce($9::boolean, app.ai_policy.automatic_cited_reply)`,
     [p.enabled, p.providers, p.maxClassification, p.maxRetentionDays, p.monthlyBudgetMicros, p.maxRequestMicros, p.automaticTriage, p.automaticInterpretation ?? null,
       p.automaticCitedReply ?? null]);
+  // Left alone unless the caller says; null removes the quota.
+  if (p.maxRequestsPerDay !== undefined) await tx.query("UPDATE app.ai_policy SET max_requests_per_day = $1", [p.maxRequestsPerDay]);
 }
 
 export async function pendingProposals(tx: Tx) {
