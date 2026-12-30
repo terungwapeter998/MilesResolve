@@ -78,8 +78,14 @@ test("retries are bounded and a failing provider is left alone for a while", () 
   assert.equal(b.allows("p"), false);
   now = 1001;
   assert.equal(b.allows("p"), true);
+  assert.equal(b.allows("p"), false, "only one probe at a time");
   b.failed("p"); // the probe fails: open again at once
   assert.equal(b.allows("p"), false);
+  now = 2002;
+  assert.equal(b.allows("p"), true);
+  b.succeeded("p");
+  assert.deepEqual([b.allows("p"), b.allows("p")], [true, true]);
+  assert.equal(b.allows("another model"), true);
 });
 
 test("the datasets are well-formed and large enough for their own minimum", () => {

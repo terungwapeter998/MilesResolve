@@ -169,14 +169,15 @@ async function attempt(deps: Deps, plan: Plan, m: ModelRecord): Promise<Tried> {
   try {
     const response = await deps.providers.get(m.provider)!.generate({ model: m.modelId, system: plan.system, input: plan.input,
       maxOutputTokens, schema: { name: plan.task, schema: spec.schema } }, AbortSignal.timeout(m.timeoutMs));
-    deps.breaker.succeeded(m.provider);
+    deps.breaker.succeeded(m.id);
     await settle(response.finish === "complete" ? "ok" : response.finish, response, true);
     return { response };
   } catch (error) {
     if (!(error instanceof ProviderError)) throw error;
     // After a timeout or a lost answer the provider may still bill: keep the worst case against the budget.
     await settle(error.category, { usage: null, requestId: error.requestId }, ["timeout", "unavailable", "malformed_response"].includes(error.category));
-    if (TRANSIENT.has(error.category)) deps.breaker.failed(m.provider);
+    // A probe that fails for any reason leaves it open; only lasting trouble counts towards opening it.
+    if (TRANSIENT.has(error.category)) deps.breaker.failed(m.id);
     if (!retryable(error.category)) return { failed: error.category, next: false };
     const waitMs = backoffMs(1, error.retryAfterMs);
     return { failed: error.category, next: true, ...(waitMs === null ? {} : { waitMs }) };
@@ -195,7 +196,7 @@ export async function runNext(deps: Deps): Promise<boolean> {
   models: for (const m of plan.models) {
     for (let tries = 1; tries <= MAX_TRIES; tries++) {
       if (now() - started > DEADLINE_MS) break models;
-      if (!deps.breaker.allows(m.provider)) continue models;
+      if (!deps.breaker.allows(m.id)) continue models;
       const got = await attempt(deps, plan, m);
       if ("response" in got) {
         // A refusal or a bad answer is an answer. It is not sent elsewhere to find a model that will comply.

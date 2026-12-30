@@ -536,5 +536,16 @@ await check("a message too long for a model's declared limit is not sent to it",
   await limit(null);
 });
 
+await check("models and tasks move only between allowed states, and a disabled model needs fresh evidence", async () => {
+  await assert.rejects(sql(admin, "UPDATE app.ai_task SET status = 'queued' WHERE status = 'succeeded'"), /cannot become|not reopened|tenant token/);
+  await setState("openai:cite-one", "DISABLED");
+  await assert.rejects(setState("openai:cite-one", "ACTIVE"), /cannot become|only an approved/);
+  await assert.rejects(setState("openai:cite-one", "APPROVED"), /passed after it was disabled/);
+  await asOperator(`INSERT INTO ai.evaluation (model, task, prompt_version, dataset_version, code_version, samples, metrics, passed, operator)
+    VALUES ('openai:cite-one', 'cited_reply', 1, 'test', 'test', 1, '{}', true, $1)`, [operator]);
+  await setState("openai:cite-one", "APPROVED");
+  await setState("openai:cite-one", "ACTIVE");
+});
+
 await Promise.all([admin, app, ingressPool, relayPool, contentPool, platform, maintenance].map((p) => p.end()));
 process.exit(failed ? 1 : 0);

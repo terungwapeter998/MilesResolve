@@ -64,6 +64,12 @@ Stop condition 13 applied to F1.
 - F6: only a rate limit or overload is sent again or elsewhere without a person asking; a timeout, lost connection or server
   error is not. No request starts more than five minutes into a task. Availability is lower for it.
 - F11: a model may declare `max_input_tokens`; it is not sent more. The example models declare none.
+- F8, corrected: each evaluation row already stores its token counts and calculated cost. It is platform spend, outside any
+  tenant budget. A run that stops part way records nothing.
+- F10: the breaker is per model and lets one probe through. It is still held in memory, per process.
+- F13: the database enforces which states a model and a task may move between; re-enabling a disabled model needs an
+  evaluation passed since. Written, not yet run.
+- F14: unchanged. All prices and budgets are millionths of a US dollar; there is no second currency.
 - F12, corrected: request counts by provider and outcome were already exported. Cost, tokens and time are now too, with
   estimated kept apart from reported.
 

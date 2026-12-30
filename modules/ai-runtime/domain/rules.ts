@@ -186,11 +186,20 @@ export function backoffMs(attempt: number, retryAfterMs: number | null, random =
   return Math.max(retryAfterMs ?? 0, Math.round(500 * 2 ** (attempt - 1) * (0.5 + random)));
 }
 
-/** One per process. Five transient failures in a row open it for 30 seconds; then one request probes. */
+/**
+ * One per process, keyed by model. Five transient failures in a row open it for 30 seconds. After that a single request is let
+ * through to probe: asking claims the probe, and everyone else waits for its result or for another period.
+ */
 export function createBreaker(now: () => number = Date.now, threshold = 5, openMs = 30_000) {
   const state = new Map<string, { failures: number; until: number }>();
   return {
-    allows: (key: string) => (state.get(key)?.until ?? 0) <= now(),
+    allows(key: string) {
+      const s = state.get(key);
+      if (!s || s.until === 0) return true;
+      if (s.until > now()) return false;
+      s.until = now() + openMs; // this caller is the probe
+      return true;
+    },
     succeeded: (key: string) => void state.delete(key),
     failed(key: string) {
       const s = state.get(key) ?? { failures: 0, until: 0 };
