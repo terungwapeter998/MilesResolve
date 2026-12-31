@@ -324,6 +324,7 @@ const STATIC: Record<string, readonly [string, Buffer]> = {
   "/knowledge-views.js": file("knowledge-views.js", "text/javascript; charset=utf-8"),
   "/operation-views.js": file("operation-views.js", "text/javascript; charset=utf-8"),
   "/evaluation-views.js": file("evaluation-views.js", "text/javascript; charset=utf-8"),
+  "/policy-views.js": file("policy-views.js", "text/javascript; charset=utf-8"),
   "/app.css": file("app.css", "text/css; charset=utf-8"),
 };
 const HEADERS = {

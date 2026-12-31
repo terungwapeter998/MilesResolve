@@ -10,8 +10,8 @@
 | Lift suspension | a different publisher | yes |
 | Retire | publisher | reason |
 
-Approver and publisher may be the same person. Platform policies: one operator writes, another publishes; there is no
-separate approval state.
+Approver and publisher may be the same person. Platform policies go `draft → approved → published`; the author can do
+neither step. Their cases are run by the operator command at approval and publication, not by the database.
 
 **Emergency.** Suspend. Decisions needing that policy return `POLICY_UNAVAILABLE`, never a looser answer. History keeps
 actor, reason, time and previous state.
@@ -22,4 +22,4 @@ suspension is the immediate measure.
 **Before publishing.** Review the `accept` lists; run impact; read its stated limits. Impact covers this workspace's recent
 decisions only and does not detect conflicts with other policies beyond what evaluating them together shows.
 
-**Alerts.** Suspension raises an alert only once decisions are asked for. A change of policy raises none.
+**Alerts.** `PolicyChanged` fires on publication, suspension or retirement, at information level.

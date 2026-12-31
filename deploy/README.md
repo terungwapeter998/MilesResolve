@@ -377,7 +377,9 @@ a policy is published.
   `publish` (now or from `effectiveFrom`). `suspend` stops one at once; decisions then read POLICY_UNAVAILABLE. Someone else
   lifts a suspension. To roll back, create a new draft from the older document.
 - Platform policies: `operator platform-policy-draft <file> <reason>` by one operator, then
-  `operator platform-policy <key> <version> publish <reason>` by another.
+  `operator platform-policy <key> <version> approve <reason>` and `... publish <reason>` by someone else.
+- The console has Policies and Decisions screens.
+- `set-retention decisions <days|off> <reason>` removes old decisions; off until set.
 - Ask with `POST /api/decisions`. `/api/decisions/<id>/replay` compares it with today's policies.
 - The files in `modules/policy/config/` are synthetic examples. Replace every threshold before any use.
 - Each policy document fits in 32,000 characters.

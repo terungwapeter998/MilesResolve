@@ -19,6 +19,9 @@
 
 Changes of state need a reason of at least 20 characters (except validate, test and submit).
 
+The console's Policies and Decisions screens use these routes. Operator commands for platform policies:
+`platform-policies`, `platform-policy-draft`, `platform-policy <key> <version> approve|publish|suspend|resume|retire`.
+
 ## Decision request
 
 `{ idempotencyKey, decisionType, subject: {type, id}, context, facts, receiptId?, correlationId?, causationId? }`

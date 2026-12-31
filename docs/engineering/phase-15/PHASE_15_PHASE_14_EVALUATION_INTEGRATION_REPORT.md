@@ -9,6 +9,7 @@ Added, **never run**:
 
 Expected fields are written from requirements; no model judges them.
 
-**Limits:** each case embeds one policy, so published versions and combinations of policies are not evaluated. The seed set
-is small, visible and by the implementer: not enough for a gate. No quality gate or threshold was defined for decisions,
+A case may embed several policies; `seed-policy-combined.dataset.json` holds three such cases.
+
+**Limits:** cases embed their policies, so published versions are not evaluated. The seed sets are small, visible and by the implementer: not enough for a gate. No quality gate or threshold was defined for decisions,
 and production quality monitoring does not watch them.

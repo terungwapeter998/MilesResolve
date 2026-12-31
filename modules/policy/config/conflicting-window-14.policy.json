@@ -1,0 +1,22 @@
+{
+  "key": "example-window-14",
+  "name": "Fourteen day return window (conflict example)",
+  "description": "Synthetic. Publish with example-window-30 to see two policies of one exclusive group conflict.",
+  "category": "returns",
+  "decisionType": "return.window",
+  "layer": "tenant",
+  "timeZone": "UTC",
+  "exclusiveGroup": "return-window",
+  "inputs": { "order.delivered_at": { "type": "timestamp", "required": true, "accept": ["external_system", "human_verified"] } },
+  "rules": [
+    { "id": "inside", "priority": 20, "when": { "fact": "order.delivered_at", "op": "within_days", "value": 14 }, "outcome": "APPROVED_BY_POLICY", "reason": "within_14_days" },
+    { "id": "outside", "priority": 10, "when": { "fact": "order.delivered_at", "op": "older_than_days", "value": 14 }, "outcome": "REJECTED_BY_POLICY", "reason": "after_14_days" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "no_rule_matched" },
+  "tests": [
+    { "id": "day-10", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "order.delivered_at", "value": "2027-01-01T12:00:00Z", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["within_14_days"] } },
+    { "id": "day-20", "at": "2027-01-21T12:00:00Z", "facts": [ { "name": "order.delivered_at", "value": "2027-01-01T12:00:00Z", "authority": "external_system", "observedAt": "2027-01-21T12:00:00Z" } ],
+      "expect": { "outcome": "REJECTED_BY_POLICY", "reasons": ["after_14_days"] } }
+  ]
+}

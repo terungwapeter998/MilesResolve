@@ -9,11 +9,12 @@
 
 ## Gaps
 
-- **No retention period for decision records.** They are never deleted.
-- **Customer erasure does not reach decisions** made without a `receiptId`, or about a customer as subject. Only message
-  erasure empties facts.
+- Decisions are removed by age only once an operator sets the `decisions` retention period; it is off by default.
+- Customer erasure empties the facts of decisions whose subject is `customer` with that id, or whose message is linked to
+  them. It misses decisions about them under another subject type without a `receiptId`.
+- A message under legal hold keeps the facts of its decisions.
 - Customer data export does not include decisions.
-- A caller can put personal data in a subject id or context value.
+- A caller can put personal data in a subject id or context value, which erasure keeps.
 
-These need an owner decision before real personal data is used. Until then, pass a `receiptId` for message-derived facts
+Until reviewed, pass a `receiptId` for message-derived facts, use subject type `customer` for decisions about a customer,
 and keep names and contact details out of facts and subject ids.

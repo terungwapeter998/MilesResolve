@@ -5,7 +5,7 @@ In this subsystem "intelligence" is composition and analysis around a determinis
 | Function | Behaviour |
 | --- | --- |
 | `decide` | server facts plus stated facts, policies in force, stored record |
-| `simulate` | a stored or unsaved document, alone, in force, and in place of its key; writes nothing |
+| `simulate` | a stored or unsaved document, alone, in force, and in place of its key; makes no decision, counts the use |
 | `replayDecision` | the same versions again (does it reproduce), and today's versions on the same facts |
 | `impact` | how up to 200 recent decisions would change under a version; states its limits |
 | `coverage` | how often each rule matched in records |

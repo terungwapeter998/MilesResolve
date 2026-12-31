@@ -20,7 +20,21 @@ export async function purgeByRetention(maintenance: Db, batch = 500, maxBatches 
   }
   const evaluation = await evaluationData(maintenance, batch, maxBatches);
   if (evaluation > 0) removed.evaluation = evaluation;
+  const decisions = await decisionRecords(maintenance, batch, maxBatches);
+  if (decisions > 0) removed.decisions = decisions;
   return removed;
+}
+
+/** Decisions past the 'decisions' period. */
+async function decisionRecords(maintenance: Db, batch: number, maxBatches: number): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < maxBatches; i += 1) {
+    const result = await maintenance.query("SELECT retention.purge_decisions($1) AS n", [batch]);
+    const n = Number((result as { rows: { n: number }[] }).rows[0]!.n);
+    total += n;
+    if (n === 0) break;
+  }
+  return total;
 }
 
 /** Old evaluation data: by the 'evaluation' period, and by the period a dataset was registered with. */

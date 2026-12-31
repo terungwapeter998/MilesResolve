@@ -111,10 +111,13 @@ export const identityTarget: Target = {
 export const policyTarget: Target = {
   worstMicros: () => 0,
   async execute(c) {
-    const input = c.input as { policy: PolicyDocument; facts: Omit<DecisionFact, "source">[]; context?: DecisionContext; at: string };
-    const owner = input.policy.layer === "tenant" || input.policy.layer === "tenant_config" ? "tenant" : "platform";
-    const result = evaluate([{ owner, key: input.policy.key, version: 0, sha256: "case", document: input.policy }],
-      input.facts.map((f) => ({ ...f, source: "case" })), input.context ?? {}, input.at);
+    // one policy, or several in force together; "suspended" names the keys that are switched off
+    const input = c.input as { policy?: PolicyDocument; policies?: PolicyDocument[]; suspended?: string[];
+      facts: Omit<DecisionFact, "source">[]; context?: DecisionContext; at: string };
+    const versions = (input.policies ?? [input.policy!]).map((document) => ({
+      owner: document.layer === "tenant" || document.layer === "tenant_config" ? "tenant" as const : "platform" as const,
+      key: document.key, version: 0, sha256: "case", document, suspended: input.suspended?.includes(document.key) ?? false }));
+    const result = evaluate(versions, input.facts.map((f) => ({ ...f, source: "case" })), input.context ?? {}, input.at);
     const value = { outcome: result.outcome, reasons: result.reasons.join(",") };
     return { value, text: JSON.stringify(value), rejected: null, ...FREE } satisfies Output & typeof FREE;
   },

@@ -1,0 +1,25 @@
+{
+  "key": "example-duplicate-record",
+  "name": "Possible duplicate customer records go to a person (example)",
+  "description": "Synthetic example: no refund is found eligible while the customer may have a second, unmerged record.",
+  "category": "identity",
+  "decisionType": "refund.eligibility",
+  "layer": "tenant",
+  "timeZone": "UTC",
+  "inputs": {
+    "customer.open_duplicate": { "type": "boolean", "required": true, "accept": ["verified_record", "human_verified"] }
+  },
+  "rules": [
+    { "id": "possible-duplicate", "priority": 20, "when": { "fact": "customer.open_duplicate", "op": "eq", "value": true }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "possible_duplicate_record" },
+    { "id": "single-record", "priority": 10, "when": { "fact": "customer.open_duplicate", "op": "eq", "value": false }, "outcome": "APPROVED_BY_POLICY", "reason": "no_duplicate_record" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "no_rule_matched" },
+  "tests": [
+    { "id": "two-records", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "customer.open_duplicate", "value": true, "authority": "human_verified", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["possible_duplicate_record"] } },
+    { "id": "one-record", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "customer.open_duplicate", "value": false, "authority": "human_verified", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["no_duplicate_record"] } },
+    { "id": "not-checked", "at": "2027-01-11T12:00:00Z", "facts": [],
+      "expect": { "outcome": "REQUIRES_ADDITIONAL_EVIDENCE", "reasons": ["facts_not_sufficient"] } }
+  ]
+}

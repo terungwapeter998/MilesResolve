@@ -87,7 +87,8 @@ function inputProblem(capability: Capability, input: Record<string, unknown>): s
   }
   if (capability === "knowledge_retrieval") return text("query") ? null : "needs a query";
   if (capability === "policy_decision") {
-    return object(input.policy) && Array.isArray(input.facts) && text("at") ? null : "needs policy, facts and at";
+    const given = object(input.policy) || (Array.isArray(input.policies) && input.policies.length > 0 && input.policies.every(object));
+    return given && Array.isArray(input.facts) && text("at") ? null : "needs policy or policies, facts and at";
   }
   if (capability === "conversation_summary") return strings(input.messages) && input.messages.length > 0 ? null : "needs messages";
   if (!text("message")) return "needs a message";

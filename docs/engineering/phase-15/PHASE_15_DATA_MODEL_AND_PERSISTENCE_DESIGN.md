@@ -1,6 +1,8 @@
 # Phase 15 — Data model
 
-Migration `libs/policy/sql/003_decision_policy.sql`.
+Migrations `libs/policy/sql/003_decision_policy.sql` and `004_decision_operations.sql`. 004 adds removal by the
+`decisions` retention period (the one way a record is deleted), emptying of facts on customer erasure, platform approval,
+`duration_ms` and `missing_facts` on records, and `app.decision_simulation` (kind, actor and time of each what-if).
 
 | Table | Holds | Rules |
 | --- | --- | --- |
@@ -8,7 +10,7 @@ Migration `libs/policy/sql/003_decision_policy.sql`.
 | `app.decision_policy_event` | every change of state or text | written only by the lifecycle trigger; append-only |
 | `app.decision_policy_test_run` | case results for one text and engine | append-only |
 | `ai.platform_policy_version` | platform versions | operator-authenticated; recorded in `ai.change`; never edited |
-| `app.decision_record` | decisions | unique (tenant, idempotency key); no delete; only erasure changes it |
+| `app.decision_record` | decisions | unique (tenant, idempotency key); deleted only after retention; only erasure changes it |
 
 ## States
 

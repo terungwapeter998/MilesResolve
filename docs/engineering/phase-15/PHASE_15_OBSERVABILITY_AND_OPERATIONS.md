@@ -3,12 +3,14 @@
 ## Signals
 
 - Gauge `mr_policy_decisions_last_hour{outcome}` from the worker.
-- Alerts `PolicyEvaluationBroken` (errors or conflicts) and `PolicyUnavailable`.
+- Gauges for evaluation time (p95 and max, including loading the policies), decisions with missing facts, policy changes
+  and simulation use, all over the last hour.
+- Alerts `PolicyEvaluationBroken`, `PolicyUnavailable`, `PolicyChanged`, `PolicyEvaluationSlow`, `PolicyFactsMissing` and
+  `PolicySimulationHeavy`. Their thresholds are guesses until measured.
 - Per decision: correlation and causation ids, policy versions, engine version.
 - History of every policy change in `decision_policy_event` and `ai.change`.
 
-**Missing:** latency, missing-fact rate, version usage and simulation activity metrics; alerts for shifts in outcome mix,
-unauthorized attempts or policy changes.
+**Missing:** version usage metrics; alerts for shifts in outcome mix or unauthorized attempts.
 
 ## Runbooks
 

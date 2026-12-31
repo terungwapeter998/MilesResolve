@@ -3,13 +3,15 @@
 ## Files
 
 New: `modules/policy/domain/{document,evaluate}.ts`, `modules/policy/infrastructure/decisions.ts`,
-`modules/policy/config/*.policy.json` (6), `libs/policy/sql/003_decision_policy.sql`,
+`modules/policy/config/*.policy.json` (9), `libs/policy/sql/{003_decision_policy,004_decision_operations}.sql`,
+`apps/console/public/policy-views.js`, `modules/evaluation/config/seed-policy-combined.dataset.json`,
 `libs/evaluation/sql/004_policy_decision_capability.sql`, `apps/console/decision-routes.ts`,
 `apps/shared/decision-facts.ts`, `modules/evaluation/config/seed-policy.dataset.json`, this folder.
 
 Changed: policy `api/index.ts`; console `api.ts`; operator `cli.ts`; worker `main.ts`; eval-admin `adapters.ts`, `cli.ts`;
 evaluation `case.ts`, `store.ts`; identity `permissions.ts` and parity test; `db/manifest.txt`;
-`security/tests/rls/schema_files.py`; `architecture/data-ownership.json`; `deploy/alerts.yml`, `deploy/README.md`.
+`security/tests/rls/schema_files.py`; `architecture/data-ownership.json`; `deploy/alerts.yml`, `deploy/README.md`;
+console `public/index.html`; `libs/retention/src/purge.ts`.
 
 ## Work packages
 

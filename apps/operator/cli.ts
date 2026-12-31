@@ -35,7 +35,7 @@ const resolveParked = (action: "redrive" | "skip") => () => {
 const commands: Record<string, () => Promise<unknown>> = {
   // retention: the periods in force
   retention: () => write(async (q) => console.table(await q("SELECT class, days, operator, reason, updated_at FROM retention.setting ORDER BY class"))),
-  // set-retention <ai_content|audit|events|sessions|idempotency|evaluation> <days|off> <reason>. Older data is removed for good.
+  // set-retention <ai_content|audit|events|sessions|idempotency|evaluation|decisions> <days|off> <reason>. Older data is removed for good.
   "set-retention": () => {
     need(3);
     const days = args[1] === "off" ? null : Number(args[1]);
@@ -94,14 +94,16 @@ const commands: Record<string, () => Promise<unknown>> = {
        VALUES ($1, 0, $2, $3, $4, '', $5, $5, $6) RETURNING policy_key, version`,
       [document.key, document.decisionType, document.layer, JSON.stringify(document), operator(), args[1]])));
   },
-  // platform-policy <key> <version> <publish|suspend|resume|retire> <reason>. A different operator publishes than wrote it.
+  // platform-policy <key> <version> <approve|publish|suspend|resume|retire> <reason>. Approval, then publication, each by an
+  // operator other than the author.
   "platform-policy": () => {
     need(4);
-    const state = ({ publish: "published", suspend: "suspended", resume: "published", retire: "retired" } as Record<string, string>)[args[2]!];
-    if (!state) throw new Error("say publish, suspend, resume or retire");
+    const state = ({ approve: "approved", publish: "published", suspend: "suspended", resume: "published", retire: "retired" } as
+      Record<string, string>)[args[2]!];
+    if (!state) throw new Error("say approve, publish, suspend, resume or retire");
     return write(async (q) => {
-      // a version published under another engine is tested again with this one before it goes live
-      if (args[2] === "publish") {
+      // its cases run with this engine before it is approved and again before it goes live
+      if (args[2] === "approve" || args[2] === "publish") {
         const found = (await q("SELECT document, sha256 FROM ai.platform_policy_version WHERE policy_key = $1 AND version = $2",
           [args[0], Number(args[1])]))[0] as { document: PolicyDocument; sha256: string } | undefined;
         if (!found || !runPolicyTests({ owner: "platform", key: args[0]!, version: Number(args[1]), ...found }).passed) {

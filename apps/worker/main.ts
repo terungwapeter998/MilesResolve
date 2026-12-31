@@ -126,10 +126,20 @@ async function report() {
   for (const s of await knowledgeStats(maintenance)) metrics.gauge("mr_knowledge", { kind: s.kind }, s.value);
   for (const [signal, count] of changedSignals) metrics.gauge("mr_ai_quality_changed", { signal }, count);
   // Every outcome is reported, so that one which stops occurring reads as zero and not as its last value.
-  const decided = new Map((await decisionStats(maintenance)).map((s) => [s.outcome, s.n]));
+  const policy = new Map((await decisionStats(maintenance)).map((s) => [`${s.metric}:${s.label}`, s.n]));
+  const figure = (key: string) => policy.get(key) ?? 0;
   for (const outcome of ["APPROVED_BY_POLICY", "REJECTED_BY_POLICY", "CONDITIONALLY_ELIGIBLE", "REQUIRES_ADDITIONAL_EVIDENCE",
     "REQUIRES_HUMAN_REVIEW", "INDETERMINATE", "NOT_APPLICABLE", "POLICY_CONFLICT", "POLICY_UNAVAILABLE", "EVALUATION_ERROR"]) {
-    metrics.gauge("mr_policy_decisions_last_hour", { outcome }, decided.get(outcome) ?? 0);
+    metrics.gauge("mr_policy_decisions_last_hour", { outcome }, figure(`outcome:${outcome}`));
+  }
+  metrics.gauge("mr_policy_decisions_missing_facts_last_hour", {}, figure("missing:"));
+  metrics.gauge("mr_policy_evaluation_ms", { stat: "p95" }, figure("ms_p95:"));
+  metrics.gauge("mr_policy_evaluation_ms", { stat: "max" }, figure("ms_max:"));
+  for (const state of ["published", "suspended", "retired", "platform_published", "platform_suspended", "platform_retired"]) {
+    metrics.gauge("mr_policy_changes_last_hour", { state }, figure(`change:${state}`));
+  }
+  for (const kind of ["simulate", "impact", "replay"]) {
+    metrics.gauge("mr_policy_simulations_last_hour", { kind }, figure(`simulation:${kind}`));
   }
 }
 

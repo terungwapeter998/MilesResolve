@@ -142,6 +142,21 @@ groups:
         expr: sum(mr_policy_decisions_last_hour{outcome="POLICY_UNAVAILABLE"}) > 0
         for: 15m
         annotations: { summary: "Decisions are being asked for that no usable policy covers, or one is suspended." }
+      - alert: PolicyChanged
+        expr: sum(mr_policy_changes_last_hour) > 0
+        labels: { severity: info }
+        annotations: { summary: "A decision policy was published, suspended or retired. Check that it was expected." }
+      - alert: PolicyEvaluationSlow
+        expr: max(mr_policy_evaluation_ms{stat="p95"}) > 500
+        for: 15m
+        annotations: { summary: "Policy evaluation is slow: count the policies in force for each decision type." }
+      - alert: PolicyFactsMissing
+        expr: sum(mr_policy_decisions_missing_facts_last_hour) > 20 and sum(mr_policy_decisions_missing_facts_last_hour) > 0.5 * sum(mr_policy_decisions_last_hour)
+        for: 30m
+        annotations: { summary: "Most decisions lack facts their policies need." }
+      - alert: PolicySimulationHeavy
+        expr: sum(mr_policy_simulations_last_hour) > 200
+        annotations: { summary: "Unusual simulation activity: policy thresholds may be being probed." }
   - name: milesresolve-quality
     rules:
       # Nothing is reported until a workspace sets a window, a smallest sample, the change that counts and a baseline.

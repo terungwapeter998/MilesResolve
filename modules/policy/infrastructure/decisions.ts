@@ -198,12 +198,14 @@ export async function decide(tx: Tx, request: DecisionRequest, serverFacts: read
   const versions = await inForce(tx, request.decisionType, at);
   const all = [...serverFacts, ...stated];
   let result: Result;
+  const started = performance.now();
   try {
     result = evaluate(versions, all, request.context, at);
   } catch (error) {
     if (error instanceof InvalidFact) throw fail("23514", error.message);
     throw error;
   }
+  const durationMs = Math.round(performance.now() - started);
   // Only what some policy asked for is kept.
   const declared = new Set(versions.flatMap((v) => Object.keys(v.document.inputs ?? {})));
   const summary = result.policies.map((p) => ({ owner: p.owner, key: p.key, version: p.version, outcome: p.outcome }));
@@ -212,15 +214,15 @@ export async function decide(tx: Tx, request: DecisionRequest, serverFacts: read
   const saved = rows<{ id: string; evaluatedAt: string }>(await tx.query(
     `INSERT INTO app.decision_record (tenant_id, idempotency_key, fingerprint, decision_type, subject_type, subject_id, receipt_id,
        outcome, reason_codes, conditions, policies, context, facts, facts_sha256, trace, engine_version, environment,
-       requested_by, correlation_id, causation_id, evaluated_at, record_sha256)
+       requested_by, correlation_id, causation_id, evaluated_at, record_sha256, duration_ms)
      VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '', $13, $14, $15,
-       app.current_principal(), $16, $17, now(), '')
+       app.current_principal(), $16, $17, now(), '', $18)
      RETURNING id, ${iso("evaluated_at")} AS "evaluatedAt"`,
     [request.idempotencyKey, fingerprint, request.decisionType, request.subject.type, request.subject.id, request.receiptId ?? null,
       result.outcome, result.reasons, result.conditions, JSON.stringify(named), JSON.stringify(request.context),
       JSON.stringify(all.filter((f) => declared.has(f.name))),
       JSON.stringify({ policies: result.policies, summary, missing: result.missing, conflicts: result.conflicts }),
-      result.engineVersion, JSON.stringify(environment()), request.correlationId ?? randomUUID(), request.causationId ?? null]))[0]!;
+      result.engineVersion, JSON.stringify(environment()), request.correlationId ?? randomUUID(), request.causationId ?? null, durationMs]))[0]!;
   const { policies: _, ...rest } = result;
   return { ...rest, id: saved.id, evaluatedAt: saved.evaluatedAt, policies: summary, replayed: false };
 }
@@ -265,7 +267,10 @@ export async function decisionRecord(tx: Tx, id: string) {
     missing: r.trace.missing, policies: r.policies.map((p) => ({ key: p.key, version: p.version })), evaluatedAt: r.evaluatedAt };
 }
 
-// ---- asking "what if", which writes nothing ------------------------------------------------------------------------------------
+// ---- asking "what if": no decision is made; only that it was asked is counted --------------------------------------------------
+const asked = (tx: Tx, kind: "simulate" | "impact" | "replay") => tx.query(
+  "INSERT INTO app.decision_simulation (tenant_id, kind, actor) VALUES (app.current_tenant(), $1, app.current_principal())", [kind]);
+
 async function exact(tx: Tx, named: Record_["policies"]): Promise<Version[]> {
   const versions: Version[] = [];
   for (const p of named) { // one query at a time: they share a connection
@@ -282,6 +287,7 @@ async function exact(tx: Tx, named: Record_["policies"]): Promise<Version[]> {
 /** The same versions again (does the record still follow from them), and today's versions on the same facts (a reassessment). */
 export async function replayDecision(tx: Tx, id: string) {
   await allow(tx, "decision.read");
+  await asked(tx, "replay");
   const r = await load(tx, id);
   if (r.factsErased) throw fail("55000", "the facts of this decision have been erased: it cannot be replayed");
   const original = evaluate(await exact(tx, r.policies), r.facts, r.context, r.evaluatedAt);
@@ -301,6 +307,7 @@ export interface Scenario { facts: Fact[]; context: Context; at?: string }
 /** A stored version of any state, or a document not yet stored, alone and in place of its key among those in force. */
 export async function simulate(tx: Tx, target: { key: string; version: number } | { document: unknown }, scenario: Scenario) {
   await allow(tx, "decision_policy.read");
+  await asked(tx, "simulate");
   const stored = "key" in target ? await versionOf(tx, target.key, target.version) : null;
   const document = stored ? stored.document : draftable((target as { document: unknown }).document);
   const problems = documentProblems(document, "tenant");
@@ -324,6 +331,7 @@ export async function simulate(tx: Tx, target: { key: string; version: number } 
 export async function impact(tx: Tx, key: string, version: number, limit = 100) {
   await allow(tx, "decision_policy.read");
   await allow(tx, "decision.read");
+  await asked(tx, "impact");
   const v = await versionOf(tx, key, version);
   if (documentProblems(v.document, "tenant").length > 0) throw fail("55000", "the policy is not valid");
   const candidate: Version = { owner: "tenant", key, version, sha256: v.sha256, document: v.document };
@@ -366,8 +374,19 @@ export async function coverage(tx: Tx, key: string, version: number) {
   return (v.document.rules ?? []).map((r) => ({ rule: r.id, matched: hits.get(r.id) ?? 0 }));
 }
 
-/** For the maintenance role: counts of the last hour, across workspaces, by outcome only. */
+/** For the maintenance role: figures for the last hour across workspaces. Counts and times only. */
 export async function decisionStats(maintenance: { query(text: string): Promise<unknown> }) {
-  return rows<{ outcome: string; n: number }>(await maintenance.query(
-    "SELECT outcome, count(*)::int AS n FROM app.decision_record WHERE evaluated_at > now() - interval '1 hour' GROUP BY outcome"));
+  const hour = "now() - interval '1 hour'";
+  return rows<{ metric: "outcome" | "missing" | "ms_p95" | "ms_max" | "change" | "simulation"; label: string; n: number }>(
+    await maintenance.query(
+      `SELECT 'outcome' AS metric, outcome AS label, count(*)::int AS n FROM app.decision_record WHERE evaluated_at > ${hour} GROUP BY outcome
+       UNION ALL SELECT 'missing', '', count(*)::int FROM app.decision_record WHERE evaluated_at > ${hour} AND missing_facts > 0
+       UNION ALL SELECT 'ms_p95', '', coalesce(percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms), 0)::int
+         FROM app.decision_record WHERE evaluated_at > ${hour}
+       UNION ALL SELECT 'ms_max', '', coalesce(max(duration_ms), 0)::int FROM app.decision_record WHERE evaluated_at > ${hour}
+       UNION ALL SELECT 'change', to_state, count(*)::int FROM app.decision_policy_event
+         WHERE at > ${hour} AND to_state IN ('published', 'suspended', 'retired') GROUP BY to_state
+       UNION ALL SELECT 'change', 'platform_' || state, count(*)::int FROM ai.platform_policy_version
+         WHERE updated_at > ${hour} AND state IN ('published', 'suspended', 'retired') GROUP BY state
+       UNION ALL SELECT 'simulation', kind, count(*)::int FROM app.decision_simulation WHERE at > ${hour} GROUP BY kind`));
 }

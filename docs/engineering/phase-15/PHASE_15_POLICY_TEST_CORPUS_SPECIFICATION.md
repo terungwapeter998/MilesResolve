@@ -14,9 +14,11 @@ engine. Files in `modules/policy/config/`; the Phase 14 seed is `modules/evaluat
 | Jurisdiction differences, unknown jurisdiction, other currency | `region-large-refund` |
 | Platform restriction | `identity-before-refund` (its own cases only) |
 | Human review | several |
+| Duplicate customer records | `duplicate-record` |
+| Conflicting policies | `conflicting-window-14` and `-30`; `seed-policy-combined.dataset.json` |
+| Platform and tenant policies combined, a suspended version | `seed-policy-combined.dataset.json` |
 
-**Not covered:** duplicate records; conflicting tenant policies; platform and tenant policies combined; suspended,
-scheduled and expired versions; exceptional conditions. A policy's own cases test one document, so combinations need
-integration tests.
+**Not covered:** scheduled and expired versions; exceptional conditions. A policy's own cases test one document;
+combinations are cases of the combined dataset.
 
 The corpus is not independent evidence. Acceptance needs cases from someone who did not write the engine or the policies.

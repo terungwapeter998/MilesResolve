@@ -130,5 +130,6 @@
   "app.decision_policy_event": "policy",
   "app.decision_policy_test_run": "policy",
   "app.decision_record": "policy",
+  "app.decision_simulation": "policy",
   "ai.platform_policy_version": "policy"
 }
