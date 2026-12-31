@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { createIngestHandler, createLimiter, ingest } from "../../modules/interaction/api/index.ts";
 import { fileSecrets } from "../shared/secrets.ts";
+import { CALLBACKS, createCallbackHandler } from "./callbacks.ts";
 import { adminServer, checkConfig, env, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
 
 checkConfig({ required: ["PGHOST", "PGDATABASE", "MR_SECRETS_DIR"], tokenKey: true,
@@ -17,8 +18,15 @@ const handler = createIngestHandler({
   allow: createLimiter({ perMinute: num("MR_MAX_PER_IP_PER_MINUTE", 1200) }),
   maxInFlight: num("MR_MAX_IN_FLIGHT", 200),
 });
+// What receiving systems report back about actions sent to them (Phase 18): same process, same limits.
+const callbacks = createCallbackHandler({
+  ingressPool, mintToken: deps.mintToken, secrets: deps.secrets, log,
+  allow: createLimiter({ perMinute: num("MR_MAX_PER_IP_PER_MINUTE", 1200) }),
+  maxInFlight: num("MR_MAX_IN_FLIGHT", 200),
+});
+const route: typeof handler = (req, res) => (req.url?.startsWith(CALLBACKS) ? callbacks(req, res) : handler(req, res));
 const cert = process.env.MR_TLS_CERT_FILE, key = process.env.MR_TLS_KEY_FILE;
-const server = cert && key ? createTlsServer({ cert: readFileSync(cert), key: readFileSync(key) }, handler) : createServer(handler);
+const server = cert && key ? createTlsServer({ cert: readFileSync(cert), key: readFileSync(key) }, route) : createServer(route);
 server.requestTimeout = 10_000; // slow senders are cut off
 server.headersTimeout = 5_000;
 server.maxConnections = num("MR_MAX_CONNECTIONS", 1000);

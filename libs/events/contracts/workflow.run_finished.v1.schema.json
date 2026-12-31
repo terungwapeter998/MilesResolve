@@ -1,0 +1,11 @@
+{
+  "$comment": "A workflow run ended. No arguments, customer or message content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["runId", "state", "code"],
+  "properties": {
+    "runId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "state": { "type": "string", "enum": ["succeeded", "failed", "cancelled"] },
+    "code": { "type": "string", "maxLength": 40 }
+  }
+}

@@ -7,4 +7,4 @@ Retained: TypeScript on Node and PostgreSQL.
 | Temporal | Another service to run and secure, and a second durable state; the processes are short linear lists |
 | Queue-driven state machine | Still needs the database state; adds a broker |
 
-Revisit if branching, parallel work, child workflows or high volume are needed.
+Forward-only branches and parallel tasks and signals fit the list. Revisit if child workflows, parallel actions, loops or high volume are needed.

@@ -1,0 +1,15 @@
+{
+  "$comment": "An action changed state. Identifiers and states only: no arguments, addresses or provider text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operationId", "operation", "state", "attempts", "code", "evidence", "contradicted"],
+  "properties": {
+    "operationId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "operation": { "type": "string", "maxLength": 81 },
+    "state": { "type": "string", "enum": ["denied", "awaiting_approval", "approved", "rejected", "cancelled", "expired", "executing", "retrying", "accepted", "succeeded", "failed", "unknown"] },
+    "attempts": { "type": "string", "maxLength": 3 },
+    "code": { "type": "string", "maxLength": 40 },
+    "evidence": { "type": "string", "enum": ["", "acknowledged", "verified", "attested"] },
+    "contradicted": { "type": "string", "enum": ["yes", "no"] }
+  }
+}

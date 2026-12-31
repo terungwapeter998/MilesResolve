@@ -66,4 +66,6 @@ LATER = [
     LIBS / "policy" / "sql" / "004_decision_operations.sql",
     LIBS / "authorization" / "sql" / "001_authorization_control.sql",
     LIBS / "workflow" / "sql" / "002_durable_orchestration.sql",
+    LIBS / "workflow" / "sql" / "003_branching_events_moves.sql",
+    LIBS / "execution" / "sql" / "003_verification_gateway.sql",
 ]

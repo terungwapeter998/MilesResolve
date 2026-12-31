@@ -6,3 +6,7 @@ export { requestOperation, cancelOperation, listOperations, operationHistory, cl
   reconcileOperation, verifyOperation, eraseOperationArguments, operationForStep, suggestOperation, listSuggestions,
   requestFromSuggestion, dismissSuggestion, type NewOperation, type ClaimedOperation } from "../infrastructure/operations.ts";
 export { suggestionsFor } from "../infrastructure/export.ts";
+export { adapters, signedHttps, type Adapter, type AdapterDeps } from "../infrastructure/adapters.ts";
+export { applyCallbacks, applyReport, claimCheck, expireVerification, checkAgain, stopChecking, resetBreaker, executionWork,
+  executionEvidence, executionStats, type DueCheck } from "../infrastructure/verification.ts";
+export { judge, parseStatus, parseCallback, nextCheckSeconds, MAX_CHECKS, type Status, type Reported } from "../domain/verification.ts";

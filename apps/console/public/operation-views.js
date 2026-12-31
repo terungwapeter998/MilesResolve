@@ -18,6 +18,10 @@
 
   async function openActions() {
     const { types, operations, suggestions } = await api("/api/operations");
+    const work = await api("/api/operations/work");
+    const checks = new Map(work.open.map((w) => [w.id, w]));
+    // Made once per screen, so pressing Ask twice after a lost answer asks once.
+    const requestKey = `ui:${crypto.randomUUID()}`;
     const act = (o, verb, label, note, body) => change(label, note, `/api/operations/${o.id}/${verb}`, body, openActions);
     const buttons = (o) => {
       const found = [button("History", () => openHistory(o.id))];
@@ -27,6 +31,10 @@
       }
       if (["awaiting_approval", "approved"].includes(o.state)) found.push(act(o, "revoke", "Revoke", "Withdraw it before it is sent.", {}));
       if (["awaiting_approval", "approved", "retrying"].includes(o.state)) found.push(plain("Cancel", `/api/operations/${o.id}/cancel`, openActions));
+      if (o.state === "accepted") {
+        found.push(plain("Check now", `/api/operations/${o.id}/check`, openActions),
+          plain("Stop checking", `/api/operations/${o.id}/stop-checking`, openActions));
+      }
       if (o.state === "unknown") {
         found.push(act(o, "reconcile", "It happened", "Say how you checked with the receiving system.", { happened: true }),
           act(o, "reconcile", "It did not happen", "Say how you checked with the receiving system.", { happened: false }));
@@ -46,15 +54,26 @@
       table(["Type", "Platform", "Rule", ""], types.map((t) => [t.operation, t.state === "ACTIVE" ? "on" : "off",
         t.rule ? `v${t.rule.version} ${t.rule.enabled ? "on" : "off"}, ${t.rule.approvalsRequired} approval(s), ${t.rule.maxPerDay} a day`
           + (t.rule.currency ? `, up to ${t.rule.maxAmountMinor} ${t.rule.currency} (minor units)` : "") : "none: denied",
-        [button("Set rule", () => openRule(t)), button("Ask", () => openRequest(t))]]), "No types."),
+        [button("Set rule", () => openRule(t)), button("Ask", () => openRequest(t, requestKey))]]), "No types."),
       h("h3", null, "Suggestions"),
       table(["Type", "Details", "Note", ""], suggestions.map((s) => [s.operation, text(s.args), s.note || "",
         [change("Ask for this", "You become the requester; another person must approve.", `/api/suggestions/${s.id}/request`, {}, openActions),
           plain("Dismiss", `/api/suggestions/${s.id}/dismiss`, openActions)]]), "None."),
       h("h3", null, "Requests"),
-      table(["Asked", "Type", "State", "Why", "Details", ""], operations.map((o) => [when(o.createdAt), o.operation, o.state,
-        o.refusals.join(", ") || o.outcomeCode || "", text(o.args), buttons(o)]), "None."),
-      h("p", { class: "empty" }, "“Succeeded” means the receiving system accepted it. Verify there before telling anyone it is done."),
+      table(["Asked", "Type", "State", "Why", "Details", ""], operations.map((o) => {
+        const w = checks.get(o.id);
+        const known = [o.state, o.evidence, w?.contradicted ? "DISPUTED" : ""].filter(Boolean).join(", ");
+        return [when(o.createdAt), o.operation, known, o.refusals.join(", ") || o.outcomeCode || "", text(o.args), buttons(o)];
+      }), "None."),
+      h("p", { class: "empty" }, "“acknowledged” means the receiving system accepted it, not that it was done. “verified” means it said what became of it. “accepted” is still being checked."),
+      h("h3", null, "Destinations with failures"),
+      table(["Type", "Failures in a row", "Paused until", ""], work.destinations.map((d) => [d.operation, d.failures, d.pausedUntil ? when(d.pausedUntil) : "",
+        button("Reset", async () => {
+          await api("/api/operations/destinations/reset", { operation: d.operation });
+          await openActions();
+        })]), "None."),
+      h("h3", null, "Adapters"),
+      table(["Name", "Version", "Verified against", "Limitations"], work.adapters.map((a) => [a.name, a.version, a.verifiedAgainst, a.limitations]), "None."),
     );
   }
 
@@ -96,7 +115,7 @@
     );
   }
 
-  function openRequest(t) {
+  function openRequest(t, requestKey) {
     const inputs = Object.entries(t.fields).map(([key, f]) => [key, f, f.kind === "enum"
       ? h("select", null, f.values.map((v) => h("option", { value: v }, v)))
       : h("input", { type: f.kind === "money" ? "number" : "text", maxlength: f.max })]);
@@ -110,7 +129,7 @@
         }
         const reason = await ask("Ask for this action", "Another person must approve before anything is sent.", "Ask");
         if (reason === null) return;
-        await api("/api/operations", { operation: t.operation, args, reason });
+        await api("/api/operations", { operation: t.operation, args, reason, requestKey });
         await openActions();
       }),
       button("Back", openActions),
@@ -128,6 +147,7 @@
     const nameInput = h("input", { maxlength: 60 });
     const steps = h("textarea", { rows: 6, spellcheck: "false" });
     const input = h("textarea", { rows: 4, spellcheck: "false" });
+    const subject = h("input", { maxlength: 36, spellcheck: "false" });
     const which = h("select", null, definitions.map((d) => h("option", { value: d.name }, `${d.name} v${d.version}`)));
     const live = (r) => !["succeeded", "failed", "cancelled"].includes(r.state);
     const buttons = (r) => {
@@ -146,11 +166,20 @@
         found.push(plain("Terminate", `/api/workflows/runs/${r.id}/terminate`, openWorkflows));
         if (more.failures > 0) found.push(plain("Try again", `/api/workflows/runs/${r.id}/retry`, openWorkflows));
         const waiting = (more.steps || [])[r.step];
-        if (r.state === "waiting_signal" && waiting) {
-          found.push(button("Send signal", async () => {
-            const note = await ask("Send this signal", `"${waiting.signal}" lets the run continue. Add a note.`, "Send");
+        const signals = !waiting ? []
+          : r.state === "waiting_signal" ? [waiting.signal] : r.state === "waiting_parallel" ? waiting.signals || [] : [];
+        for (const signal of signals) {
+          found.push(button(`Send ${signal}`, async () => {
+            const note = await ask("Send this signal", `The run is waiting for "${signal}". Add a note.`, "Send");
             if (note === null) return;
-            await api(`/api/workflows/runs/${r.id}/signal`, { signal: waiting.signal, key: `ui:${r.id}:${r.step}`, note });
+            await api(`/api/workflows/runs/${r.id}/signal`, { signal, key: `ui:${r.id}:${r.step}:${signal}`, note });
+            await openWorkflows();
+          }));
+        }
+        const newest = work.versions.find((v) => v.name === r.name && v.state === "active" && v.version > r.version);
+        if (more.suspendedAt && newest && !more.compensates) {
+          found.push(button(`Move to v${newest.version}`, async () => {
+            await api(`/api/workflows/runs/${r.id}/move`, { version: newest.version });
             await openWorkflows();
           }));
         }
@@ -177,6 +206,7 @@
       h("h3", null, "Define a new version"),
       h("p", { class: "tag" }, 'Steps as JSON, for example [{"kind":"approval","approvals":1,"expiresMinutes":1440},{"kind":"action","operation":"refund.request"},{"kind":"wait","minutes":60}]'),
       h("p", { class: "tag" }, 'Also: {"kind":"decision","decisionType":"…","timeoutMinutes":60}, {"kind":"signal","signal":"reply_received","timeoutMinutes":1440,"onTimeout":"fail"}, {"kind":"task","title":"…","timeoutMinutes":1440,"onTimeout":"fail"}. An action may name an operation that undoes it in "compensate".'),
+      h("p", { class: "tag" }, 'Also: {"kind":"event","eventType":"knowledge.published","timeoutMinutes":1440,"onTimeout":"fail"}, {"kind":"parallel","tasks":["Check the order","Check the photos"],"signals":["parcel_returned"],"timeoutMinutes":1440,"onTimeout":"fail"}, {"kind":"branch","decisionType":"…","when":"rejected","to":4,"timeoutMinutes":60} and {"kind":"end"}. "to", and "onDeclined" on a task, jump forward to a step number counted from 0.'),
       field("Name", nameInput), field("Steps", steps), field("Draft, for someone else to release", draftBox),
       button("Save version", async () => {
         const parsed = json(steps.value);
@@ -188,12 +218,14 @@
       h("h3", null, "Start"),
       h("p", { class: "tag" }, 'Arguments of each action step by step number from 0, for example {"1":{"orderReference":"A1","amountMinor":500,"currency":"EUR","reasonCode":"damaged"}}'),
       field("Workflow", which), field("Arguments", input), field("Deadline (optional)", deadline),
+      field("Id of what the run is about (needed for event steps)", subject),
       button("Start", async () => {
         const parsed = json(input.value || "{}");
         const reason = await ask("Start this workflow", "Its actions are asked for in your name, so others must approve them.", "Start");
         if (reason === null) return;
         await api("/api/workflows/runs", { name: which.value, input: parsed, reason, startKey,
-          ...(deadline.value ? { deadlineAt: new Date(deadline.value).toISOString() } : {}) });
+          ...(deadline.value ? { deadlineAt: new Date(deadline.value).toISOString() } : {}),
+          ...(subject.value.trim() ? { subjectId: subject.value.trim() } : {}) });
         await openWorkflows();
       }),
       h("h3", null, "Versions"),

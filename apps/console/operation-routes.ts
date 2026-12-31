@@ -2,10 +2,11 @@
 import { approveOperation, decideWorkflowStep, operationApprovals, rejectOperation, revokeOperation, workflowApprovals }
   from "../../modules/approval/api/index.ts";
 import { cancelOperation, dismissSuggestion, eraseOperationArguments, listOperations, listSuggestions, operationHistory,
-  reconcileOperation, requestFromSuggestion, requestOperation, verifyOperation } from "../../modules/execution/api/index.ts";
+  reconcileOperation, requestFromSuggestion, requestOperation, verifyOperation,
+  checkAgain, executionEvidence, executionWork, resetBreaker, stopChecking } from "../../modules/execution/api/index.ts";
 import { operationDecisions, operationTypes, setOperationRule } from "../../modules/policy/api/index.ts";
 import { cancelWorkflow, claimTask, compensateRun, completeTask, defineWorkflow, eraseWorkflowArguments, listWorkflows,
-  releaseTask, releaseVersion, retryRun, sendSignal, startWorkflow, suspendRun, terminateRun, workflowHistory, workflowWork }
+  moveRun, releaseTask, releaseVersion, retryRun, sendSignal, startWorkflow, suspendRun, terminateRun, workflowHistory, workflowWork }
   from "../../modules/workflow/api/index.ts";
 import { BadRequest } from "./api.ts"; // used only inside handlers, so the two files may import each other
 
@@ -54,7 +55,14 @@ export const operationRoutes: [method: string, path: RegExp, run: (tx: Tx, input
   ["GET", /^\/api\/operations$/, async (tx) => ({
     types: await operationTypes(tx), operations: await listOperations(tx), suggestions: await listSuggestions(tx) })],
   ["POST", /^\/api\/operations$/, (tx, i) =>
-    requestOperation(tx, { operation: operationName(i.body.operation), args: object(i.body.args), reason: reason(i.body.reason) })],
+    requestOperation(tx, { operation: operationName(i.body.operation), args: object(i.body.args), reason: reason(i.body.reason),
+      ...(i.body.requestKey === undefined ? {} : { requestKey: key(i.body.requestKey) }) })],
+  // ahead of /operations/<id>, which would otherwise take it
+  ["GET", /^\/api\/operations\/work$/, (tx) => executionWork(tx)],
+  ["GET", /^\/api\/operations\/([^/]+)\/evidence$/, (tx, i) => executionEvidence(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/operations\/([^/]+)\/check$/, (tx, i) => checkAgain(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/operations\/([^/]+)\/stop-checking$/, (tx, i) => stopChecking(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/operations\/destinations\/reset$/, (tx, i) => resetBreaker(tx, operationName(i.body.operation))],
   ["POST", /^\/api\/operations\/rules$/, (tx, i) => setOperationRule(tx, {
     operation: operationName(i.body.operation), enabled: flag(i.body.enabled),
     maxAmountMinor: i.body.maxAmountMinor === null ? null : whole(i.body.maxAmountMinor, 1, Number.MAX_SAFE_INTEGER),
@@ -83,7 +91,8 @@ export const operationRoutes: [method: string, path: RegExp, run: (tx: Tx, input
   ["POST", /^\/api\/workflows\/runs$/, async (tx, i) => ({
     id: await startWorkflow(tx, workflowName(i.body.name), object(i.body.input), reason(i.body.reason), {
       ...(i.body.startKey === undefined ? {} : { startKey: key(i.body.startKey) }),
-      ...(i.body.deadlineAt === undefined ? {} : { deadlineAt: instant(i.body.deadlineAt) }) }) })],
+      ...(i.body.deadlineAt === undefined ? {} : { deadlineAt: instant(i.body.deadlineAt) }),
+      ...(i.body.subjectId === undefined ? {} : { subjectId: uuid(i.body.subjectId) }) }) })],
   ["GET", /^\/api\/workflows\/work$/, (tx) => workflowWork(tx)],
   ["POST", /^\/api\/workflows\/versions$/, (tx, i) => releaseVersion(tx, workflowName(i.body.name), whole(i.body.version, 1, 1_000_000),
     name(i.body.state, /^(active|retired)$/) as "active" | "retired")],
@@ -92,6 +101,7 @@ export const operationRoutes: [method: string, path: RegExp, run: (tx: Tx, input
   ["POST", /^\/api\/workflows\/runs\/([^/]+)\/(suspend|resume)$/, (tx, i) => suspendRun(tx, uuid(i.ids[0]), i.ids[1] === "suspend")],
   ["POST", /^\/api\/workflows\/runs\/([^/]+)\/terminate$/, (tx, i) => terminateRun(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/workflows\/runs\/([^/]+)\/retry$/, (tx, i) => retryRun(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/workflows\/runs\/([^/]+)\/move$/, (tx, i) => moveRun(tx, uuid(i.ids[0]), whole(i.body.version, 2, 1_000_000))],
   ["POST", /^\/api\/workflows\/runs\/([^/]+)\/compensate$/, async (tx, i) => ({
     id: await compensateRun(tx, uuid(i.ids[0]), object(i.body.input), reason(i.body.reason)) })],
   ["POST", /^\/api\/workflows\/tasks\/([^/]+)\/claim$/, (tx, i) => claimTask(tx, uuid(i.ids[0]))],

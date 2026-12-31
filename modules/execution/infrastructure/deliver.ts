@@ -1,6 +1,6 @@
 // One HTTPS POST, once. No redirects (node does not follow them), no private or local addresses, a bounded wait, and the
-// answer's body is discarded. The address is checked in the lookup the connection itself uses, so a name cannot change
-// between check and connect.
+// answer's body is discarded unless a status lookup asks for a bounded amount of it. The address is checked in the lookup
+// the connection itself uses, so a name cannot change between check and connect.
 import { lookup, type LookupAddress } from "node:dns";
 import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
@@ -22,9 +22,10 @@ export function publicAddress(address: string): boolean {
   return family === 6 && global6.check(address, "ipv6") && !address.toLowerCase().startsWith("2001:db8") && !address.startsWith("2002:");
 }
 
-export interface Delivery { url: string; body: Uint8Array; headers: Record<string, string>; timeoutMs?: number }
+export interface Delivery { url: string; body: Uint8Array; headers: Record<string, string>; timeoutMs?: number; readLimit?: number }
+export type Delivered = Sent & { body?: Uint8Array };
 
-export function deliver({ url, body, headers, timeoutMs = 10_000 }: Delivery): Promise<Sent> {
+export function deliver({ url, body, headers, timeoutMs = 10_000, readLimit = 0 }: Delivery): Promise<Delivered> {
   const target = new URL(url);
   const host = target.hostname.replace(/^\[|\]$/g, "");
   if (target.protocol !== "https:" || target.username || target.password || (isIP(host) && !publicAddress(host))) {
@@ -43,8 +44,20 @@ export function deliver({ url, body, headers, timeoutMs = 10_000 }: Delivery): P
         else callback(bad, addresses?.[0]?.address ?? "", addresses?.[0]?.family ?? 4);
       }),
     }, (res) => {
-      res.resume(); // the status is the answer
-      done({ status: res.statusCode ?? 0 });
+      const status = res.statusCode ?? 0;
+      if (readLimit <= 0) {
+        res.resume(); // the status is the answer
+        return done({ status });
+      }
+      const parts: Buffer[] = [];
+      let size = 0;
+      res.on("data", (part: Buffer) => {
+        size += part.length;
+        if (size > readLimit) res.destroy(); // too long to be the answer asked for
+        else parts.push(part);
+      });
+      res.on("end", () => done({ status, body: Buffer.concat(parts) }));
+      res.on("close", () => done({ status })); // cut off: no body, so it establishes nothing
     });
     // Until the TLS session exists nothing of the request has left.
     req.on("socket", (socket) => socket.once("secureConnect", () => { connected = true; }));

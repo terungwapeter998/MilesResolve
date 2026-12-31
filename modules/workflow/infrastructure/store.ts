@@ -35,13 +35,14 @@ export async function workflowHistory(tx: Tx, runId: string) {
 /** `input` holds the arguments of each action step, keyed by step number from 0. With a start key, asking twice for the
  * same thing gives the same run, and a different request under the same key is refused. */
 export async function startWorkflow(tx: Tx, name: string, input: Record<string, unknown>, reason: string,
-  options: { startKey?: string; deadlineAt?: string } = {}) {
+  options: { startKey?: string; deadlineAt?: string; subjectId?: string } = {}) {
   if (options.startKey) {
     await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('workflow_start:' || app.current_tenant()::text || ':' || $1, 0))",
       [options.startKey]);
     const earlier = rows<{ id: string; same: boolean }>(await tx.query(
-      "SELECT id, (name = $2 AND payload = $3::jsonb) AS same FROM app.workflow_run WHERE start_key = $1",
-      [options.startKey, name, JSON.stringify(input)]))[0];
+      `SELECT id, (name = $2 AND payload = $3::jsonb AND subject_id IS NOT DISTINCT FROM $4::uuid) AS same
+       FROM app.workflow_run WHERE start_key = $1`,
+      [options.startKey, name, JSON.stringify(input), options.subjectId ?? null]))[0];
     if (earlier) {
       await tx.query("SELECT app.require('action.request')");
       if (!earlier.same) throw new Error("no such run: that start key was used for another one");
@@ -49,9 +50,10 @@ export async function startWorkflow(tx: Tx, name: string, input: Record<string, 
     }
   }
   return rows<{ id: string }>(await tx.query(
-    `INSERT INTO app.workflow_run (tenant_id, name, version, steps, payload, state, started_by, reason, start_key, deadline_at)
-     VALUES (app.current_tenant(), $1, 0, '[]', $2, 'running', app.current_principal(), $3, $4, $5) RETURNING id`,
-    [name, JSON.stringify(input), reason, options.startKey ?? null, options.deadlineAt ?? null]))[0]!.id;
+    `INSERT INTO app.workflow_run (tenant_id, name, version, steps, payload, state, started_by, reason, start_key, deadline_at,
+       subject_id)
+     VALUES (app.current_tenant(), $1, 0, '[]', $2, 'running', app.current_principal(), $3, $4, $5, $6) RETURNING id`,
+    [name, JSON.stringify(input), reason, options.startKey ?? null, options.deadlineAt ?? null, options.subjectId ?? null]))[0]!.id;
 }
 
 export async function cancelWorkflow(tx: Tx, runId: string) {
@@ -92,7 +94,25 @@ export async function lockRun(tx: Tx, runId: string) {
 /** What the steps that wait on records have received. The decision is Phase 15's and is only read. */
 export async function waitFacts(tx: Tx, run: LockedRun) {
   const step = run.steps[run.step];
-  if (run.state === "waiting_decision" && step?.kind === "decision") {
+  if (run.state === "waiting_event" && step?.kind === "event") {
+    const found = rows(await tx.query(
+      `SELECT 1 FROM app.event e JOIN app.workflow_run r ON r.tenant_id = e.tenant_id AND r.id = $1
+       WHERE e.type = $2 AND e.aggregate_id = r.subject_id AND e.recorded_at >= r.created_at AND e.id <> ALL (r.consumed_events)
+       LIMIT 1`, [run.id, step.eventType]));
+    return { happened: found.length > 0 };
+  }
+  if (run.state === "waiting_parallel" && step?.kind === "parallel") {
+    const tasks = rows<{ declined: number; open: number }>(await tx.query(
+      `SELECT count(*) FILTER (WHERE outcome = 'declined')::int AS declined,
+         count(*) FILTER (WHERE outcome IS DISTINCT FROM 'done')::int AS open
+       FROM app.workflow_task WHERE run_id = $1 AND step = $2`, [run.id, run.step]))[0]!;
+    const signals = step.signals ?? [];
+    const got = rows<{ n: number }>(await tx.query(
+      "SELECT count(DISTINCT name)::int AS n FROM app.workflow_signal WHERE run_id = $1 AND name = ANY ($2) AND consumed_step IS NULL",
+      [run.id, signals]))[0]!.n;
+    return { parallel: { declined: tasks.declined > 0, complete: tasks.open === 0 && got === signals.length } };
+  }
+  if ((run.state === "waiting_decision" && step?.kind === "decision") || (run.state === "waiting_branch" && step?.kind === "branch")) {
     const found = rows<{ outcome: string }>(await tx.query(
       `SELECT outcome FROM app.decision_record WHERE subject_type = 'workflow_run' AND subject_id = $1 AND decision_type = $2
        ORDER BY evaluated_at DESC LIMIT 1`, [run.id, step.decisionType]))[0];
@@ -210,5 +230,12 @@ export async function workflowStats(maintenance: Tx) {
 
 export async function applyMove(tx: Tx, run: LockedRun, move: Move) {
   await tx.query("UPDATE app.workflow_run SET state = $2, current_step = $3, outcome_code = $4 WHERE id = $1",
-    [run.id, move.to, run.step + (move.advance ? 1 : 0), move.code]);
+    [run.id, move.to, move.goto ?? run.step + (move.advance ? 1 : 0), move.code]);
+}
+
+/** Moves a suspended run to a newer active version. The database refuses one that changes what the run has reached. */
+export async function moveRun(tx: Tx, runId: string, version: number) {
+  const done = await tx.query(
+    "UPDATE app.workflow_run SET version = $2 WHERE id = $1 AND version < $2 RETURNING id", [runId, version]);
+  if (rows(done).length === 0) throw new Error("no such run on an earlier version");
 }

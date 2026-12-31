@@ -5,10 +5,15 @@ export type Step =
   | { kind: "wait"; minutes: number }
   | { kind: "decision"; decisionType: string; timeoutMinutes: number }
   | { kind: "signal"; signal: string; timeoutMinutes: number; onTimeout: "fail" | "continue" }
-  | { kind: "task"; title: string; timeoutMinutes: number; onTimeout: "fail" | "continue" };
+  | { kind: "task"; title: string; timeoutMinutes: number; onTimeout: "fail" | "continue"; onDeclined?: number }
+  | { kind: "event"; eventType: string; timeoutMinutes: number; onTimeout: "fail" | "continue" }
+  | { kind: "branch"; decisionType: string; when: "approved" | "rejected"; to: number; timeoutMinutes: number }
+  | { kind: "parallel"; tasks?: string[]; signals?: string[]; timeoutMinutes: number; onTimeout: "fail" | "continue" }
+  | { kind: "end" };
 
 export type RunState = "running" | "waiting_action" | "waiting_approval" | "waiting_time" | "waiting_decision" | "waiting_signal"
-  | "waiting_task" | "needs_attention" | "succeeded" | "failed" | "cancelled";
+  | "waiting_task" | "waiting_event" | "waiting_branch" | "waiting_parallel" | "needs_attention" | "succeeded" | "failed"
+  | "cancelled";
 
 export interface Facts {
   state: RunState;
@@ -21,18 +26,23 @@ export interface Facts {
   decisionOutcome?: string | null; // Phase 15's latest outcome for this run and step type
   signalled?: boolean;
   taskOutcome?: "done" | "declined" | null;
+  happened?: boolean;              // an unused event of the step's type about the run's subject
+  parallel?: { complete: boolean; declined: boolean };
 }
 
-export type Move = { to: RunState; advance: boolean; code: string | null };
+/** `goto` is set only for a jump forward; otherwise `advance` means the following step. */
+export type Move = { to: RunState; advance: boolean; code: string | null; goto?: number };
 
 const move = (to: RunState, advance = false, code: string | null = null): Move => ({ to, advance, code });
+const jump = (goto: number): Move => ({ to: "running", advance: true, code: null, goto });
 const DEAD = ["denied", "rejected", "cancelled", "expired", "failed"];
-const IN_FLIGHT = ["executing", "retrying", "unknown"];
+const IN_FLIGHT = ["executing", "retrying", "accepted", "unknown"]; // accepted: sent, not yet confirmed
 
 /** Null means nothing to do yet. */
 export function next(f: Facts): Move | null {
   // A deadline ends a run, but never by calling something that may have happened a failure.
-  if (f.overdue && !["succeeded", "failed", "cancelled"].includes(f.state) && !(f.state === "running" && !f.step)) {
+  const finishing = f.state === "running" && (!f.step || f.step.kind === "end");
+  if (f.overdue && !["succeeded", "failed", "cancelled"].includes(f.state) && !finishing) {
     if (f.operationState !== null && IN_FLIGHT.includes(f.operationState)) {
       return f.state === "waiting_action" ? move("needs_attention", false, "deadline_outcome_open") : follow(f);
     }
@@ -44,7 +54,7 @@ export function next(f: Facts): Move | null {
 function follow(f: Facts): Move | null {
   switch (f.state) {
     case "running":
-      if (!f.step) return move("succeeded");
+      if (!f.step || f.step.kind === "end") return move("succeeded");
       return move(f.step.kind === "wait" ? "waiting_time" : (`waiting_${f.step.kind}` as RunState));
     case "waiting_time":
       return f.due ? move("running", true) : null;
@@ -63,9 +73,28 @@ function follow(f: Facts): Move | null {
       return f.step.onTimeout === "continue" ? move("running", true) : move("failed", false, "signal_timeout");
     case "waiting_task":
       if (f.taskOutcome === "done") return move("running", true);
-      if (f.taskOutcome === "declined") return move("failed", false, "task_declined");
+      if (f.taskOutcome === "declined") {
+        return f.step?.kind === "task" && f.step.onDeclined !== undefined ? jump(f.step.onDeclined) : move("failed", false, "task_declined");
+      }
       if (!f.due || f.step?.kind !== "task") return null;
       return f.step.onTimeout === "continue" ? move("running", true) : move("failed", false, "task_timeout");
+    case "waiting_event":
+      if (f.happened) return move("running", true);
+      if (!f.due || f.step?.kind !== "event") return null;
+      return f.step.onTimeout === "continue" ? move("running", true) : move("failed", false, "event_timeout");
+    case "waiting_branch": {
+      if (f.step?.kind !== "branch") return null;
+      const answer = f.decisionOutcome === "APPROVED_BY_POLICY" || f.decisionOutcome === "CONDITIONALLY_ELIGIBLE" ? "approved"
+        : f.decisionOutcome === "REJECTED_BY_POLICY" ? "rejected" : null;
+      // Neither path is taken on an unsettled decision.
+      if (answer === null) return f.due ? move("failed", false, "decision_timeout") : null;
+      return answer === f.step.when ? jump(f.step.to) : move("running", true);
+    }
+    case "waiting_parallel":
+      if (f.parallel?.declined) return move("failed", false, "task_declined");
+      if (f.parallel?.complete) return move("running", true);
+      if (!f.due || f.step?.kind !== "parallel") return null;
+      return f.step.onTimeout === "continue" ? move("running", true) : move("failed", false, "parallel_timeout");
     case "waiting_action":
     case "needs_attention":
       if (f.operationState === "succeeded") return move("running", true);

@@ -15,6 +15,8 @@ import { adminServer, checkConfig, num, observability, pool, tokenMinter } from 
 import { fileSecrets } from "../shared/secrets.ts";
 import { createActionRunner } from "./actions.ts";
 import { createOperationRunner, createWorkflowRunner } from "./operations.ts";
+import { createVerificationRunner } from "./verification.ts";
+import { executionStats } from "../../modules/execution/api/index.ts";
 import { observations, windowOf } from "../shared/quality.ts";
 import { configuredProviders, createAiRunner } from "./ai.ts";
 import { consumers } from "./consumers.ts";
@@ -64,12 +66,14 @@ async function runOperations() {
   const dir = process.env.MR_ACTION_SECRETS_DIR;
   const send = dir ? createOperationRunner({ appPool, maintenance, mintToken, secrets: fileSecrets(dir), log }) : async () => 0;
   const advance = createWorkflowRunner({ appPool, maintenance, mintToken, log });
+  const check = createVerificationRunner({ appPool, maintenance, mintToken, secrets: dir ? fileSecrets(dir) : undefined, log });
   const safely = (pass: () => Promise<number>, failed: string) => pass().catch((error) => {
     log(failed, { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
     return 0;
   });
   while (!stopping.signal.aborted) {
-    const done = await safely(advance, "workflow.run_failed") + await safely(send, "operation.run_failed");
+    const done = await safely(advance, "workflow.run_failed") + await safely(send, "operation.run_failed")
+      + await safely(check, "operation.check_failed");
     if (done === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
   }
 }
@@ -154,12 +158,19 @@ async function report() {
   metrics.gauge("mr_authz_grants_revoked_last_hour", {}, authz.get("revoked:") ?? 0);
   const flows = new Map((await workflowStats(maintenance)).map((s) => [`${s.metric}:${s.label}`, s.n]));
   for (const state of ["running", "waiting_action", "waiting_approval", "waiting_time", "waiting_decision", "waiting_signal",
-    "waiting_task", "needs_attention"]) {
+    "waiting_task", "waiting_event", "waiting_branch", "waiting_parallel", "needs_attention"]) {
     metrics.gauge("mr_workflow_runs_open", { state }, flows.get(`open:${state}`) ?? 0);
   }
   metrics.gauge("mr_workflow_runs_suspended", {}, flows.get("suspended:") ?? 0);
   metrics.gauge("mr_workflow_runs_quarantined", {}, flows.get("quarantined:") ?? 0);
   metrics.gauge("mr_workflow_tasks_overdue", {}, flows.get("overdue_tasks:") ?? 0);
+  const actions = new Map((await executionStats(maintenance)).map((s) => [`${s.metric}:${s.label}`, s.n]));
+  for (const state of ["approved", "executing", "retrying", "accepted", "unknown"]) {
+    metrics.gauge("mr_operations_open", { state }, actions.get(`open:${state}`) ?? 0);
+  }
+  metrics.gauge("mr_operations_contradicted", {}, actions.get("contradicted:") ?? 0);
+  metrics.gauge("mr_operation_callbacks_waiting", {}, actions.get("callbacks_waiting:") ?? 0);
+  metrics.gauge("mr_operation_destinations_paused", {}, actions.get("paused_destinations:") ?? 0);
 }
 
 async function expire() {

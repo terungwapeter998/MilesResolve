@@ -223,6 +223,14 @@ const commands: Record<string, () => Promise<unknown>> = {
       DO UPDATE SET url = $3, secret_ref = $4, idempotent = $5, max_attempts = $6, state = $7, reason = $8, operator = $9, updated_at = now()`,
     [args[0], args[1], args[2], args[3], args[4] === "idempotent", Number(args[5]), args[6], args[7], operator]);
   })),
+  // set-operation-verification <tenant> <type> <none|lookup|callback|lookup_or_callback> <status url|-> <callback secret ref|->
+  //   <confirm within minutes> <duplicate window minutes, 0 for none> <reason>
+  "set-operation-verification": () => (need(8), write((q) => q(
+    `UPDATE app.operation_endpoint SET verify = $3, status_url = $4, callback_secret_ref = $5, verify_window_minutes = $6,
+       duplicate_window_minutes = $7, reason = $8, operator = $9, updated_at = now()
+     WHERE tenant_id = $1 AND operation = $2 RETURNING operation`,
+    [args[0], args[1], args[2], args[3] === "-" ? null : args[3], args[4] === "-" ? null : args[4], Number(args[5]), Number(args[6]),
+      args[7], operator]).then((r) => { if (r.length === 0) throw new Error("set the destination first: set-operation-endpoint"); }))),
   "set-workflows": () => (need(2), write((q) => q("UPDATE ai.workflow_switch SET state = $1, reason = $2, operator = $3, updated_at = now() RETURNING state",
     [args[0], args[1], operator]))),
   "set-tool": () => (need(3), write(async (q) => {

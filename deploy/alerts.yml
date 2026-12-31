@@ -190,6 +190,33 @@ groups:
         expr: sum(mr_workflow_tasks_overdue) > 0
         for: 15m
         annotations: { summary: "Workflow tasks are past due and have not been closed: check that the runner is running." }
+  - name: milesresolve-execution
+    rules:
+      # Thresholds are starting guesses.
+      - alert: ActionOutcomesUnknown
+        expr: sum(mr_operations_open{state="unknown"}) > 0
+        for: 30m
+        annotations: { summary: "An action's outcome is unknown: check the receiving system, then reconcile it. Do not send it again." }
+      - alert: ActionsUnconfirmed
+        expr: sum(mr_operations_open{state="accepted"}) > 20
+        for: 1h
+        annotations: { summary: "Many accepted actions are not being confirmed: check the status address, its secret and the worker." }
+      - alert: ActionsNotBeingSent
+        expr: sum(mr_operations_open{state="approved"}) > 0
+        for: 30m
+        annotations: { summary: "Approved actions are not leaving: check the worker, paused destinations and missing grants." }
+      - alert: ActionOutcomeContradicted
+        expr: sum(mr_operations_contradicted) > 0
+        labels: { severity: critical }
+        annotations: { summary: "The receiving system disputed a settled outcome. See the action's evidence and find out which is true." }
+      - alert: ActionDestinationPaused
+        expr: sum(mr_operation_destinations_paused) > 0
+        for: 15m
+        annotations: { summary: "A destination failed repeatedly and is paused. Fix it, then reset the breaker or wait." }
+      - alert: ActionCallbacksNotApplied
+        expr: sum(mr_operation_callbacks_waiting) > 100
+        for: 15m
+        annotations: { summary: "Callbacks are arriving faster than they are applied, or the worker is stopped." }
   - name: milesresolve-quality
     rules:
       # Nothing is reported until a workspace sets a window, a smallest sample, the change that counts and a baseline.

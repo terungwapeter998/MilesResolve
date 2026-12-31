@@ -1,6 +1,6 @@
 // Sends approved actions (claim and commit, send, record) and moves workflow runs. The host connects the modules.
 import { workflowStepTally } from "../../modules/approval/api/index.ts";
-import { claimOperation, classify, deliver, finishOperation, operationForStep, requestOperation, sweepOperations,
+import { adapters, claimOperation, classify, deliver, finishOperation, operationForStep, requestOperation, sweepOperations,
   type Delivery, type Sent } from "../../modules/execution/api/index.ts";
 import { signWebhook } from "../../modules/interaction/api/index.ts";
 import { applyMove, lockRun, next, openRuns, recordFault, waitFacts } from "../../modules/workflow/api/index.ts";
@@ -42,17 +42,17 @@ export function createOperationRunner(deps: OperationDeps & {
     }
     const secret = (await deps.secrets(claimed.secretRef).catch(() => []))[0];
     let sent: Sent;
+    const adapter = adapters[claimed.adapter];
     if (!secret) {
       sent = { error: "not_sent", code: "no_secret" };
+    } else if (!adapter) {
+      sent = { error: "not_sent", code: "no_adapter" };
     } else {
-      // The same bytes and the same key on every attempt, so an idempotent receiver acts once.
-      const body = Buffer.from(JSON.stringify({ id: claimed.id, type: claimed.operation, arguments: claimed.args }));
-      const headers = signWebhook({ secret, messageId: claimed.id, timestamp: Math.floor((deps.now ?? Date.now)() / 1000), body });
-      sent = await send({ url: claimed.url, body, headers: { ...headers, "idempotency-key": claimed.id } })
+      sent = await adapter.dispatch({ sign: signWebhook, send, now: deps.now }, claimed, secret)
         .catch(() => ({ error: "no_answer" as const, code: "send_failed" }));
     }
     const verdict = classify(sent);
-    await inTenant((tx) => finishOperation(tx, claimed.id, verdict));
+    await inTenant((tx) => finishOperation(tx, claimed.id, verdict, claimed.attempt));
     deps.log("operation.send", { outcome: verdict.state, code: verdict.code });
     return 1;
   }
@@ -101,6 +101,6 @@ export function createWorkflowRunner(deps: OperationDeps) {
   return () => eachTenant(deps,
     `SELECT DISTINCT tenant_id FROM app.workflow_run
      WHERE suspended_at IS NULL AND (state IN ('running', 'waiting_action', 'waiting_approval', 'waiting_decision',
-       'waiting_signal', 'waiting_task', 'needs_attention') OR (state = 'waiting_time' AND (resume_at <= now() OR deadline_at <= now())))`,
+       'waiting_signal', 'waiting_task', 'waiting_event', 'waiting_branch', 'waiting_parallel', 'needs_attention') OR(state = 'waiting_time' AND (resume_at <= now() OR deadline_at <= now())))`,
     one, "workflow.run_failed");
 }

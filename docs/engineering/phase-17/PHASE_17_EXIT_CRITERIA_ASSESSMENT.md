@@ -7,7 +7,7 @@
 | 3 Durability, 4 Definitions | Written, unverified |
 | 5 Activities and workers | Fixed step kinds; unverified |
 | 6 Timers and retries | Partial |
-| 7 Events | Not met: not integrated |
+| 7 Events | Written, unverified |
 | 8 Authority, 9 Compensation, 10 Execution | Written, unverified |
 | 11 Security, 13 Verification | Not met |
 | 12 Operations | Partial |

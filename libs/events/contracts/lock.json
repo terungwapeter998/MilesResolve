@@ -5,5 +5,7 @@
   "interaction.received.v1.schema.json": "e413080c623184b40672ab65165f526da90e2b5acd00d098ba0da370f48cf39b",
   "interpretation.completed.v1.schema.json": "a779a1078c7385091a9a772890c5d71aaf0577857d4e7cce0e4a449dff3ccf2c",
   "knowledge.published.v1.schema.json": "83193d55eeeb0fc9bc5734cddac7ed854286c0491000c2989a9a8549ca1d80a3",
-  "knowledge.withdrawn.v1.schema.json": "1424c4d14cca638444437f701e39cf71d12b847db418b5640dee52dc9ba5cf63"
+  "knowledge.withdrawn.v1.schema.json": "1424c4d14cca638444437f701e39cf71d12b847db418b5640dee52dc9ba5cf63",
+  "operation.state_changed.v1.schema.json": "a717fa50785d8befb35c4b6f028e3ba931fd2335285a253d3f843a43e598322b",
+  "workflow.run_finished.v1.schema.json": "8129ec0ab0c7ff24a0372b5607648bc8d115ec5a98b4f10dfc2ad876db3c64b3"
 }
