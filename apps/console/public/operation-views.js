@@ -119,6 +119,12 @@
 
   async function openWorkflows() {
     const { platform, definitions, runs } = await api("/api/workflows");
+    const work = await api("/api/workflows/work");
+    const extra = new Map(work.runs.map((r) => [r.id, r]));
+    const draftBox = h("input", { type: "checkbox" });
+    const deadline = h("input", { type: "datetime-local" });
+    // Made once per screen, so pressing Start twice after a lost answer gives one run.
+    const startKey = `ui:${crypto.randomUUID()}`;
     const nameInput = h("input", { maxlength: 60 });
     const steps = h("textarea", { rows: 6, spellcheck: "false" });
     const input = h("textarea", { rows: 4, spellcheck: "false" });
@@ -132,8 +138,36 @@
             `/api/workflows/runs/${r.id}/${verb}`, { step: r.step }, openWorkflows));
         }
       }
-      if (live(r)) found.push(plain("Cancel", `/api/workflows/runs/${r.id}/cancel`, openWorkflows));
-      else if (r.input) found.push(plain("Erase details", `/api/workflows/runs/${r.id}/erase`, openWorkflows));
+      const more = extra.get(r.id) || {};
+      if (live(r)) {
+        found.push(plain("Cancel", `/api/workflows/runs/${r.id}/cancel`, openWorkflows));
+        found.push(more.suspendedAt ? plain("Resume", `/api/workflows/runs/${r.id}/resume`, openWorkflows)
+          : plain("Suspend", `/api/workflows/runs/${r.id}/suspend`, openWorkflows));
+        found.push(plain("Terminate", `/api/workflows/runs/${r.id}/terminate`, openWorkflows));
+        if (more.failures > 0) found.push(plain("Try again", `/api/workflows/runs/${r.id}/retry`, openWorkflows));
+        const waiting = (more.steps || [])[r.step];
+        if (r.state === "waiting_signal" && waiting) {
+          found.push(button("Send signal", async () => {
+            const note = await ask("Send this signal", `"${waiting.signal}" lets the run continue. Add a note.`, "Send");
+            if (note === null) return;
+            await api(`/api/workflows/runs/${r.id}/signal`, { signal: waiting.signal, key: `ui:${r.id}:${r.step}`, note });
+            await openWorkflows();
+          }));
+        }
+      } else {
+        if (r.input) found.push(plain("Erase details", `/api/workflows/runs/${r.id}/erase`, openWorkflows));
+        if (["failed", "cancelled"].includes(r.state) && !more.compensates && (more.steps || []).some((s) => s.compensate)
+            && [null, undefined, "failed", "cancelled"].includes(more.undo)) {
+          found.push(button("Undo", async () => {
+            const given = window.prompt('Arguments of each undo action, by step number from 0 (newest action first), as JSON', "{}");
+            if (given === null) return;
+            const reason = await ask("Undo what this run did", "This starts a new run. Its actions need approval like any others.", "Start undo");
+            if (reason === null) return;
+            await api(`/api/workflows/runs/${r.id}/compensate`, { input: json(given), reason });
+            await openWorkflows();
+          }));
+        }
+      }
       return found;
     };
     show(
@@ -142,27 +176,48 @@
       table(["Name", "Version", "Steps"], definitions.map((d) => [d.name, d.version, JSON.stringify(d.steps)]), "None defined."),
       h("h3", null, "Define a new version"),
       h("p", { class: "tag" }, 'Steps as JSON, for example [{"kind":"approval","approvals":1,"expiresMinutes":1440},{"kind":"action","operation":"refund.request"},{"kind":"wait","minutes":60}]'),
-      field("Name", nameInput), field("Steps", steps),
+      h("p", { class: "tag" }, 'Also: {"kind":"decision","decisionType":"…","timeoutMinutes":60}, {"kind":"signal","signal":"reply_received","timeoutMinutes":1440,"onTimeout":"fail"}, {"kind":"task","title":"…","timeoutMinutes":1440,"onTimeout":"fail"}. An action may name an operation that undoes it in "compensate".'),
+      field("Name", nameInput), field("Steps", steps), field("Draft, for someone else to release", draftBox),
       button("Save version", async () => {
         const parsed = json(steps.value);
         const reason = await ask("Save this workflow version", "Runs already started keep their version.", "Save");
         if (reason === null) return;
-        await api("/api/workflows", { name: nameInput.value.trim(), steps: parsed, reason });
+        await api("/api/workflows", { name: nameInput.value.trim(), steps: parsed, reason, draft: draftBox.checked });
         await openWorkflows();
       }),
       h("h3", null, "Start"),
       h("p", { class: "tag" }, 'Arguments of each action step by step number from 0, for example {"1":{"orderReference":"A1","amountMinor":500,"currency":"EUR","reasonCode":"damaged"}}'),
-      field("Workflow", which), field("Arguments", input),
+      field("Workflow", which), field("Arguments", input), field("Deadline (optional)", deadline),
       button("Start", async () => {
         const parsed = json(input.value || "{}");
         const reason = await ask("Start this workflow", "Its actions are asked for in your name, so others must approve them.", "Start");
         if (reason === null) return;
-        await api("/api/workflows/runs", { name: which.value, input: parsed, reason });
+        await api("/api/workflows/runs", { name: which.value, input: parsed, reason, startKey,
+          ...(deadline.value ? { deadlineAt: new Date(deadline.value).toISOString() } : {}) });
         await openWorkflows();
       }),
+      h("h3", null, "Versions"),
+      table(["Name", "Version", "State", ""], work.versions.map((v) => [v.name, v.version, v.state,
+        [["draft", "active", "Release"], ["active", "retired", "Retire"]].filter(([from]) => from === v.state).map(([, to, label]) =>
+          button(label, async () => {
+            await api("/api/workflows/versions", { name: v.name, version: v.version, state: to });
+            await openWorkflows();
+          }))]), "None."),
+      h("h3", null, "Tasks"),
+      h("p", { class: "tag" }, "Completing a task is not an approval and permits nothing."),
+      table(["Due", "Task", "State", "Run", ""], work.tasks.map((t) => [when(t.dueAt), t.title, t.state, short(t.runId), [
+        t.state === "open" ? plain("Claim", `/api/workflows/tasks/${t.id}/claim`, openWorkflows)
+          : plain("Release", `/api/workflows/tasks/${t.id}/release`, openWorkflows),
+        change("Done", t.title, `/api/workflows/tasks/${t.id}/done`, {}, openWorkflows),
+        change("Declined", t.title, `/api/workflows/tasks/${t.id}/declined`, {}, openWorkflows)]]), "None."),
       h("h3", null, "Runs"),
-      table(["Started", "Workflow", "State", "Step", "Why", ""], runs.map((r) => [when(r.createdAt), `${r.name} v${r.version}`, r.state,
-        r.step, r.outcomeCode || "", buttons(r)]), "None."),
+      table(["Started", "Workflow", "State", "Step", "Why", ""], runs.map((r) => {
+        const more = extra.get(r.id) || {};
+        const state = more.suspendedAt ? `${r.state} (suspended)` : more.quarantined ? `${r.state} (set aside)` : r.state;
+        const why = [r.outcomeCode, more.faultCode && more.failures ? `failed to move: ${more.faultCode}` : "",
+          more.undo ? `undo: ${more.undo}` : ""].filter(Boolean).join("; ");
+        return [when(r.createdAt), `${r.name} v${r.version}`, `${state}  ${short(r.id)}`, r.step, why, buttons(r)];
+      }), "None."),
     );
   }
 

@@ -59,3 +59,4 @@ libs/policy/sql/003_decision_policy.sql
 libs/evaluation/sql/004_policy_decision_capability.sql
 libs/policy/sql/004_decision_operations.sql
 libs/authorization/sql/001_authorization_control.sql
+libs/workflow/sql/002_durable_orchestration.sql

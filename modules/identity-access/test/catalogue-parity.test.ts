@@ -9,7 +9,7 @@ const added = read("customer/sql/001_customer_identity.sql") // permissions and 
   + read("ai-runtime/sql/001_ai_runtime.sql") + read("knowledge/sql/001_knowledge.sql") + read("policy/sql/001_policy.sql")
   + read("policy/sql/003_decision_policy.sql")
   + read("evaluation/sql/001_evaluation.sql") + read("evaluation/sql/002_review_monitoring_retention.sql")
-  + read("authorization/sql/001_authorization_control.sql");
+  + read("authorization/sql/001_authorization_control.sql") + read("workflow/sql/002_durable_orchestration.sql");
 
 test("the TypeScript permission list equals the permissions seeded in the migration", () => {
   const block = /INSERT INTO identity\.permission \(code, description\) VALUES([\s\S]*?);/.exec(sql)?.[1] ?? "";

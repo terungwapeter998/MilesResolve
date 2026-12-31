@@ -57,7 +57,7 @@ export async function claimOperation(tx: Tx): Promise<ClaimedOperation | "refuse
   const next = rows<{ id: string }>(await tx.query(
     // One still waiting for its authorization grant (Phase 16) is passed over, so that it does not hold up the others.
     `SELECT id FROM app.operation WHERE (state = 'approved' OR (state = 'retrying' AND next_attempt_at <= now()))
-       AND app.authz_action_ready(tenant_id, id)
+       AND app.authz_action_ready(tenant_id, id) AND NOT app.workflow_action_held(tenant_id, id)
      ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`))[0];
   if (!next) return null;
   const after = rows<{ state: string }>(await tx.query("UPDATE app.operation SET state = 'executing' WHERE id = $1 RETURNING state", [next.id]))[0];

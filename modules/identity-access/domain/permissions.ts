@@ -1,6 +1,6 @@
 // Permission and role catalogue. This MUST equal the catalogue seeded by libs/identity/sql/001_identity_foundation.sql;
 // and the migrations that add to it (libs/customer/sql/001, libs/ai-runtime/sql/001, libs/knowledge/sql/001,
-// libs/policy/sql/001 and 003, libs/evaluation/sql/001 and 002, libs/authorization/sql/001); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
+// libs/policy/sql/001 and 003, libs/evaluation/sql/001 and 002, libs/authorization/sql/001, libs/workflow/sql/002); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
 export const PERMISSIONS = [
   "membership.read",
   "membership.invite",
@@ -44,6 +44,7 @@ export const PERMISSIONS = [
   "authorization.request",
   "authorization.approve",
   "authorization.administer",
+  "workflow.operate",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -52,7 +53,7 @@ export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
   membership_manager: ["membership.read", "membership.invite", "membership.change_status", "role.assign"],
   member: ["membership.read"],
   support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review", "knowledge.read", "action.read", "action.request",
-    "decision.evaluate", "authorization.request"],
+    "decision.evaluate", "authorization.request", "workflow.operate"],
   authorization_approver: ["authorization.read", "authorization.approve"],
   authorization_admin: ["authorization.read", "authorization.administer"],
   identity_steward: ["customer.read", "customer.read_sensitive", "customer.write", "customer.verify", "customer.merge"],

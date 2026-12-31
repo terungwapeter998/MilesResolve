@@ -3,7 +3,7 @@ import { workflowStepTally } from "../../modules/approval/api/index.ts";
 import { claimOperation, classify, deliver, finishOperation, operationForStep, requestOperation, sweepOperations,
   type Delivery, type Sent } from "../../modules/execution/api/index.ts";
 import { signWebhook } from "../../modules/interaction/api/index.ts";
-import { applyMove, lockRun, next, openRuns } from "../../modules/workflow/api/index.ts";
+import { applyMove, lockRun, next, openRuns, recordFault, waitFacts } from "../../modules/workflow/api/index.ts";
 import { withTenant, type Pool } from "../../libs/tenant-context/src/with-tenant.ts";
 
 export interface OperationDeps {
@@ -75,7 +75,7 @@ export function createWorkflowRunner(deps: OperationDeps) {
           if (!run) return 0;
           const step = run.steps[run.step];
           const tally = step?.kind === "approval" ? await workflowStepTally(tx, run.id, run.step) : { approved: 0, rejected: 0 };
-          const move = next({ state: run.state, step, due: run.due, ...tally,
+          const move = next({ state: run.state, step, due: run.due, overdue: run.overdue, ...tally, ...await waitFacts(tx, run),
             operationState: step?.kind === "action" ? await operationForStep(tx, run.id, run.step) : null });
           if (!move) return 0;
           await applyMove(tx, run, move);
@@ -88,12 +88,19 @@ export function createWorkflowRunner(deps: OperationDeps) {
         });
       } catch (error) {
         deps.log("workflow.run_failed", { code: code(error) });
+        // A separate transaction: the failed move left nothing behind, and this counts it and delays the next try.
+        try {
+          await inTenant((tx) => recordFault(tx, id, code(error)));
+        } catch (again) {
+          deps.log("workflow.fault_not_recorded", { code: code(again) });
+        }
       }
     }
     return moved;
   }
   return () => eachTenant(deps,
     `SELECT DISTINCT tenant_id FROM app.workflow_run
-     WHERE state IN ('running', 'waiting_action', 'waiting_approval', 'needs_attention') OR (state = 'waiting_time' AND resume_at <= now())`,
+     WHERE suspended_at IS NULL AND (state IN ('running', 'waiting_action', 'waiting_approval', 'waiting_decision',
+       'waiting_signal', 'waiting_task', 'needs_attention') OR (state = 'waiting_time' AND (resume_at <= now() OR deadline_at <= now())))`,
     one, "workflow.run_failed");
 }

@@ -4,7 +4,8 @@ import { approveOperation, decideWorkflowStep, operationApprovals, rejectOperati
 import { cancelOperation, dismissSuggestion, eraseOperationArguments, listOperations, listSuggestions, operationHistory,
   reconcileOperation, requestFromSuggestion, requestOperation, verifyOperation } from "../../modules/execution/api/index.ts";
 import { operationDecisions, operationTypes, setOperationRule } from "../../modules/policy/api/index.ts";
-import { cancelWorkflow, defineWorkflow, eraseWorkflowArguments, listWorkflows, startWorkflow, workflowHistory }
+import { cancelWorkflow, claimTask, compensateRun, completeTask, defineWorkflow, eraseWorkflowArguments, listWorkflows,
+  releaseTask, releaseVersion, retryRun, sendSignal, startWorkflow, suspendRun, terminateRun, workflowHistory, workflowWork }
   from "../../modules/workflow/api/index.ts";
 import { BadRequest } from "./api.ts"; // used only inside handlers, so the two files may import each other
 
@@ -39,6 +40,15 @@ const whole = (v: unknown, min: number, max: number) => {
   return v as number;
 };
 const digest = (v: unknown) => name(v, /^[0-9a-f]{64}$/);
+const key = (v: unknown) => name(v, /^[A-Za-z0-9_.:-]{8,200}$/);
+const note = (v: unknown) => {
+  if (typeof v !== "string" || v.length > 500) throw new BadRequest("a note is at most 500 characters");
+  return v.trim();
+};
+const instant = (v: unknown) => {
+  if (typeof v !== "string" || Number.isNaN(Date.parse(v))) throw new BadRequest("give the deadline as a date and time");
+  return new Date(v).toISOString();
+};
 
 export const operationRoutes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Promise<unknown>][] = [
   ["GET", /^\/api\/operations$/, async (tx) => ({
@@ -67,10 +77,27 @@ export const operationRoutes: [method: string, path: RegExp, run: (tx: Tx, input
   ["GET", /^\/api\/workflows$/, (tx) => listWorkflows(tx)],
   ["POST", /^\/api\/workflows$/, (tx, i) => {
     if (!Array.isArray(i.body.steps) || i.body.steps.length < 1 || i.body.steps.length > 20) throw new BadRequest("give 1 to 20 steps");
-    return defineWorkflow(tx, workflowName(i.body.name), i.body.steps, reason(i.body.reason));
+    return defineWorkflow(tx, workflowName(i.body.name), i.body.steps, reason(i.body.reason),
+      i.body.draft === undefined ? false : flag(i.body.draft));
   }],
   ["POST", /^\/api\/workflows\/runs$/, async (tx, i) => ({
-    id: await startWorkflow(tx, workflowName(i.body.name), object(i.body.input), reason(i.body.reason)) })],
+    id: await startWorkflow(tx, workflowName(i.body.name), object(i.body.input), reason(i.body.reason), {
+      ...(i.body.startKey === undefined ? {} : { startKey: key(i.body.startKey) }),
+      ...(i.body.deadlineAt === undefined ? {} : { deadlineAt: instant(i.body.deadlineAt) }) }) })],
+  ["GET", /^\/api\/workflows\/work$/, (tx) => workflowWork(tx)],
+  ["POST", /^\/api\/workflows\/versions$/, (tx, i) => releaseVersion(tx, workflowName(i.body.name), whole(i.body.version, 1, 1_000_000),
+    name(i.body.state, /^(active|retired)$/) as "active" | "retired")],
+  ["POST", /^\/api\/workflows\/runs\/([^/]+)\/signal$/, (tx, i) => sendSignal(tx, uuid(i.ids[0]),
+    name(i.body.signal, /^[a-z][a-z0-9_]{1,59}$/), key(i.body.key), i.body.note === undefined ? null : note(i.body.note))],
+  ["POST", /^\/api\/workflows\/runs\/([^/]+)\/(suspend|resume)$/, (tx, i) => suspendRun(tx, uuid(i.ids[0]), i.ids[1] === "suspend")],
+  ["POST", /^\/api\/workflows\/runs\/([^/]+)\/terminate$/, (tx, i) => terminateRun(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/workflows\/runs\/([^/]+)\/retry$/, (tx, i) => retryRun(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/workflows\/runs\/([^/]+)\/compensate$/, async (tx, i) => ({
+    id: await compensateRun(tx, uuid(i.ids[0]), object(i.body.input), reason(i.body.reason)) })],
+  ["POST", /^\/api\/workflows\/tasks\/([^/]+)\/claim$/, (tx, i) => claimTask(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/workflows\/tasks\/([^/]+)\/release$/, (tx, i) => releaseTask(tx, uuid(i.ids[0]))],
+  ["POST", /^\/api\/workflows\/tasks\/([^/]+)\/(done|declined)$/, (tx, i) =>
+    completeTask(tx, uuid(i.ids[0]), i.ids[1] as "done" | "declined", note(i.body.reason))],
   ["GET", /^\/api\/workflows\/runs\/([^/]+)$/, async (tx, i) => ({
     history: await workflowHistory(tx, uuid(i.ids[0])), approvals: await workflowApprovals(tx, uuid(i.ids[0])) })],
   ["POST", /^\/api\/workflows\/runs\/([^/]+)\/(approve|reject)$/, (tx, i) =>

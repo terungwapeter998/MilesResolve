@@ -175,6 +175,21 @@ groups:
         expr: sum(mr_authz_grants_revoked_last_hour) > 0
         labels: { severity: info }
         annotations: { summary: "An authorization grant was revoked. Check that it was expected." }
+  - name: milesresolve-workflow
+    rules:
+      # Thresholds are starting guesses.
+      - alert: WorkflowRunsSetAside
+        expr: sum(mr_workflow_runs_quarantined) > 0
+        for: 5m
+        annotations: { summary: "A workflow run failed to move eight times and was set aside: see Workflows, then Try again or Terminate." }
+      - alert: WorkflowNeedsAttention
+        expr: sum(mr_workflow_runs_open{state="needs_attention"}) > 0
+        for: 30m
+        annotations: { summary: "A run is waiting on an action whose outcome is unknown: find out what happened and record it." }
+      - alert: WorkflowTasksOverdue
+        expr: sum(mr_workflow_tasks_overdue) > 0
+        for: 15m
+        annotations: { summary: "Workflow tasks are past due and have not been closed: check that the runner is running." }
   - name: milesresolve-quality
     rules:
       # Nothing is reported until a workspace sets a window, a smallest sample, the change that counts and a baseline.

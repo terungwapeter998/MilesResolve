@@ -5,6 +5,7 @@ import { purgeByRetention } from "../../libs/retention/src/purge.ts";
 import { assess, monitoring, sample } from "../../modules/evaluation/api/index.ts";
 import { decisionStats } from "../../modules/policy/api/index.ts";
 import { authorizationStats } from "../../modules/authorization/api/index.ts";
+import { workflowStats } from "../../modules/workflow/api/index.ts";
 import { expireCustomers, identityStats, tenantsWithRetention } from "../../modules/customer/api/index.ts";
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
 import { interpretationStats } from "../../modules/interpretation/api/index.ts";
@@ -151,6 +152,14 @@ async function report() {
   metrics.gauge("mr_authz_requests_pending", {}, authz.get("pending:") ?? 0);
   metrics.gauge("mr_authz_grants_issued_last_hour", {}, authz.get("issued:") ?? 0);
   metrics.gauge("mr_authz_grants_revoked_last_hour", {}, authz.get("revoked:") ?? 0);
+  const flows = new Map((await workflowStats(maintenance)).map((s) => [`${s.metric}:${s.label}`, s.n]));
+  for (const state of ["running", "waiting_action", "waiting_approval", "waiting_time", "waiting_decision", "waiting_signal",
+    "waiting_task", "needs_attention"]) {
+    metrics.gauge("mr_workflow_runs_open", { state }, flows.get(`open:${state}`) ?? 0);
+  }
+  metrics.gauge("mr_workflow_runs_suspended", {}, flows.get("suspended:") ?? 0);
+  metrics.gauge("mr_workflow_runs_quarantined", {}, flows.get("quarantined:") ?? 0);
+  metrics.gauge("mr_workflow_tasks_overdue", {}, flows.get("overdue_tasks:") ?? 0);
 }
 
 async function expire() {
