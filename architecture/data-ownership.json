@@ -109,5 +109,16 @@
   "app.workflow_run": "workflow",
   "app.workflow_history": "workflow",
   "retention.setting": "platform kernel",
-  "retention.change": "platform kernel"
+  "retention.change": "platform kernel",
+  "app.eval_dataset": "evaluation",
+  "app.eval_dataset_version": "evaluation",
+  "app.eval_case": "evaluation",
+  "app.eval_annotation": "evaluation",
+  "app.eval_adjudication": "evaluation",
+  "app.eval_run": "evaluation",
+  "app.eval_item": "evaluation",
+  "app.eval_review": "evaluation",
+  "app.eval_report": "evaluation",
+  "app.eval_baseline": "evaluation",
+  "app.eval_gate_decision": "evaluation"
 }

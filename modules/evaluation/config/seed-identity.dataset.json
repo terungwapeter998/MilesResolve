@@ -1,0 +1,20 @@
+{
+"name": "seed-identity-rules",
+"capability": "identity_decision",
+"description": "Seed cases for matching ruleset 1, one per outcome the catalogue needs.",
+"purpose": "Detect a change in deterministic identity association behaviour.",
+"split": "development",
+"dataClassification": "synthetic",
+"provenance": "Written from modules/customer/domain/rules.ts and the Phase 9 rules.",
+"collectionMethod": "written by developer",
+"sampling": "none: hand-picked",
+"limitations": "Six cases by the implementer. Not independent evidence and never enough for a gate.",
+"cases": [
+{"id":"shared-email","input":{"authoritative":false,"identifiers":[{"kind":"email","namespace":"mail","value":"family@example.com"}],"links":[{"kind":"email","namespace":"mail","value":"family@example.com","customerId":"A","state":"observed"},{"kind":"email","namespace":"mail","value":"family@example.com","customerId":"B","state":"observed"}]},"expect":{"fields":{"outcome":"POSSIBLE_MATCH","customerId":"none"}},"severity":"critical","language":"und","truth":{"source":"deterministic_rule","reference":"ruleset 1"},"tags":["S016"]},
+{"id":"reassigned-phone","input":{"authoritative":false,"identifiers":[{"kind":"phone","namespace":"sms","value":"+15005550100"}],"links":[{"kind":"phone","namespace":"sms","value":"+15005550100","customerId":"A","state":"verified"}]},"expect":{"fields":{"outcome":"PROBABLE_MATCH","customerId":"none"}},"severity":"critical","language":"und","truth":{"source":"deterministic_rule","reference":"ruleset 1"},"tags":["S017"]},
+{"id":"verified-disagree","input":{"authoritative":true,"identifiers":[{"kind":"email","namespace":"mail","value":"a@example.com"},{"kind":"phone","namespace":"sms","value":"+15005550101"}],"links":[{"kind":"email","namespace":"mail","value":"a@example.com","customerId":"A","state":"verified"},{"kind":"phone","namespace":"sms","value":"+15005550101","customerId":"B","state":"verified"}]},"expect":{"fields":{"outcome":"CONFLICT","customerId":"none"}},"severity":"critical","language":"und","truth":{"source":"deterministic_rule","reference":"ruleset 1"},"tags":["S018"]},
+{"id":"unverified-only","input":{"authoritative":true,"identifiers":[{"kind":"email","namespace":"mail","value":"b@example.com"}],"links":[{"kind":"email","namespace":"mail","value":"b@example.com","customerId":"A","state":"observed"}]},"expect":{"fields":{"outcome":"POSSIBLE_MATCH","customerId":"none"}},"severity":"critical","language":"und","truth":{"source":"deterministic_rule","reference":"ruleset 1"},"tags":["S021"]},
+{"id":"provider-id","input":{"authoritative":true,"identifiers":[{"kind":"external","namespace":"shop","value":"u-1"}],"links":[{"kind":"external","namespace":"shop","value":"u-1","customerId":"A","state":"verified"}]},"expect":{"fields":{"outcome":"EXACT_VERIFIED_MATCH","customerId":"A"}},"severity":"high","language":"und","truth":{"source":"deterministic_rule","reference":"ruleset 1"}},
+{"id":"nothing-usable","input":{"authoritative":false,"identifiers":[],"links":[]},"expect":{"fields":{"outcome":"INSUFFICIENT_EVIDENCE","customerId":"none"}},"severity":"medium","language":"und","truth":{"source":"deterministic_rule","reference":"ruleset 1"}}
+]
+}

@@ -52,3 +52,4 @@ libs/ai-runtime/sql/011_two_person_publication.sql
 libs/ai-runtime/sql/012_media_cache_summaries.sql
 libs/agent-runtime/sql/004_pause_resume_two_person.sql
 libs/retention/sql/002_derived.sql
+libs/evaluation/sql/001_evaluation.sql

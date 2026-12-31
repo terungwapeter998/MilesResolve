@@ -11,7 +11,8 @@
     "policy": { "allow": [] },
     "approval": { "allow": [] },
     "execution": { "allow": [] },
-    "workflow": { "allow": [] }
+    "workflow": { "allow": [] },
+    "evaluation": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],

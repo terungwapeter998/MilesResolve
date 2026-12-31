@@ -58,4 +58,5 @@ LATER = [
     LIBS / "ai-runtime" / "sql" / "012_media_cache_summaries.sql",
     LIBS / "agent-runtime" / "sql" / "004_pause_resume_two_person.sql",
     LIBS / "retention" / "sql" / "002_derived.sql",
+    LIBS / "evaluation" / "sql" / "001_evaluation.sql",
 ]
