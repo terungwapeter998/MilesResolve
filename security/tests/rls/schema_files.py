@@ -64,4 +64,5 @@ LATER = [
     LIBS / "policy" / "sql" / "003_decision_policy.sql",
     LIBS / "evaluation" / "sql" / "004_policy_decision_capability.sql",
     LIBS / "policy" / "sql" / "004_decision_operations.sql",
+    LIBS / "authorization" / "sql" / "001_authorization_control.sql",
 ]

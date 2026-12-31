@@ -157,6 +157,24 @@ groups:
       - alert: PolicySimulationHeavy
         expr: sum(mr_policy_simulations_last_hour) > 200
         annotations: { summary: "Unusual simulation activity: policy thresholds may be being probed." }
+  - name: milesresolve-authorization
+    rules:
+      # The thresholds are starting guesses: there is no production traffic to set them from.
+      - alert: AuthorizationDenialsHigh
+        expr: sum(mr_authz_decisions_last_hour{outcome=~"DENY|INVALID_CONTEXT|REQUIRES_SEPARATION_OF_DUTIES"}) > 100
+        annotations: { summary: "Many refused authorization requests: someone may be probing what they can reach." }
+      - alert: AuthorizationUnsettled
+        expr: sum(mr_authz_decisions_last_hour{outcome=~"INDETERMINATE|POLICY_CONFLICT"}) > 0
+        for: 30m
+        annotations: { summary: "Authorization cannot reach an answer: check the business policies and workspace rules." }
+      - alert: AuthorizationApprovalsWaiting
+        expr: sum(mr_authz_requests_pending) > 20
+        for: 1h
+        annotations: { summary: "Approval requests are piling up, or are being sent in bulk." }
+      - alert: AuthorizationGrantsRevoked
+        expr: sum(mr_authz_grants_revoked_last_hour) > 0
+        labels: { severity: info }
+        annotations: { summary: "An authorization grant was revoked. Check that it was expected." }
   - name: milesresolve-quality
     rules:
       # Nothing is reported until a workspace sets a window, a smallest sample, the change that counts and a baseline.

@@ -58,3 +58,4 @@ libs/evaluation/sql/003_publication_link.sql
 libs/policy/sql/003_decision_policy.sql
 libs/evaluation/sql/004_policy_decision_capability.sql
 libs/policy/sql/004_decision_operations.sql
+libs/authorization/sql/001_authorization_control.sql

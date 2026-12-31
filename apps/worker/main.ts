@@ -4,6 +4,7 @@ import { relayOnce } from "../../libs/events/src/relay.ts";
 import { purgeByRetention } from "../../libs/retention/src/purge.ts";
 import { assess, monitoring, sample } from "../../modules/evaluation/api/index.ts";
 import { decisionStats } from "../../modules/policy/api/index.ts";
+import { authorizationStats } from "../../modules/authorization/api/index.ts";
 import { expireCustomers, identityStats, tenantsWithRetention } from "../../modules/customer/api/index.ts";
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
 import { interpretationStats } from "../../modules/interpretation/api/index.ts";
@@ -141,6 +142,15 @@ async function report() {
   for (const kind of ["simulate", "impact", "replay"]) {
     metrics.gauge("mr_policy_simulations_last_hour", { kind }, figure(`simulation:${kind}`));
   }
+  const authz = new Map((await authorizationStats(maintenance)).map((s) => [`${s.metric}:${s.label}`, s.n]));
+  for (const outcome of ["PERMIT", "CONDITIONALLY_PERMITTED", "DENY", "REQUIRES_STEP_UP_AUTHENTICATION", "REQUIRES_HUMAN_APPROVAL",
+    "REQUIRES_ADDITIONAL_EVIDENCE", "REQUIRES_SECOND_APPROVER", "REQUIRES_SEPARATION_OF_DUTIES", "INDETERMINATE", "POLICY_CONFLICT",
+    "EXPIRED_AUTHORIZATION", "INVALID_CONTEXT"]) {
+    metrics.gauge("mr_authz_decisions_last_hour", { outcome }, authz.get(`outcome:${outcome}`) ?? 0);
+  }
+  metrics.gauge("mr_authz_requests_pending", {}, authz.get("pending:") ?? 0);
+  metrics.gauge("mr_authz_grants_issued_last_hour", {}, authz.get("issued:") ?? 0);
+  metrics.gauge("mr_authz_grants_revoked_last_hour", {}, authz.get("revoked:") ?? 0);
 }
 
 async function expire() {

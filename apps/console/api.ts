@@ -33,6 +33,8 @@ import { operationRoutes } from "./operation-routes.ts";
 import { aiOptionRoutes } from "./ai-option-routes.ts";
 import { evaluationRoutes } from "./evaluation-routes.ts";
 import { decisionRoutes } from "./decision-routes.ts";
+import { authorizationRoutes } from "./authorization-routes.ts";
+import { IdempotencyConflict, InvalidParameters } from "../../modules/authorization/api/index.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
@@ -173,6 +175,7 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ...aiOptionRoutes,
   ...evaluationRoutes,
   ...decisionRoutes,
+  ...authorizationRoutes,
   ["GET", /^\/api\/messages$/, messages],
   ["GET", /^\/api\/messages\/([^/]+)$/, message],
   ["POST", /^\/api\/messages\/([^/]+)\/link$/, async (tx, i) => {
@@ -307,6 +310,9 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
 export function failure(error: unknown): [status: number, message: string] {
   const { code, message } = error as { code?: string; message?: string };
   if (error instanceof BadRequest) return [400, error.message];
+  if (error instanceof InvalidParameters) return [400, error.message];
+  if (error instanceof IdempotencyConflict) return [409, error.message];
+  if (code === "54000") return [429, "too many requests; wait a minute"];
   if (code === "28000") return [401, "your access has expired"];
   if (code === "42501" && /someone else must publish/.test(message ?? "")) return [403, "someone else must publish what you submitted"];
   if (code === "42501") return [403, /step-up/.test(message ?? "") ? "sign in again with a second factor to do this" : "you do not have permission to do this"];
@@ -325,6 +331,7 @@ const STATIC: Record<string, readonly [string, Buffer]> = {
   "/operation-views.js": file("operation-views.js", "text/javascript; charset=utf-8"),
   "/evaluation-views.js": file("evaluation-views.js", "text/javascript; charset=utf-8"),
   "/policy-views.js": file("policy-views.js", "text/javascript; charset=utf-8"),
+  "/authorization-views.js": file("authorization-views.js", "text/javascript; charset=utf-8"),
   "/app.css": file("app.css", "text/css; charset=utf-8"),
 };
 const HEADERS = {

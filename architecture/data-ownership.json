@@ -131,5 +131,11 @@
   "app.decision_policy_test_run": "policy",
   "app.decision_record": "policy",
   "app.decision_simulation": "policy",
-  "ai.platform_policy_version": "policy"
+  "ai.platform_policy_version": "policy",
+  "ai.authz_operation": "authorization",
+  "app.authz_rule": "authorization",
+  "app.authz_decision": "authorization",
+  "app.authz_request": "authorization",
+  "app.authz_vote": "authorization",
+  "app.authz_grant": "authorization"
 }

@@ -12,7 +12,8 @@
     "approval": { "allow": [] },
     "execution": { "allow": [] },
     "workflow": { "allow": [] },
-    "evaluation": { "allow": [] }
+    "evaluation": { "allow": [] },
+    "authorization": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],
