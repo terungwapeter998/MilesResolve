@@ -59,4 +59,6 @@ LATER = [
     LIBS / "agent-runtime" / "sql" / "004_pause_resume_two_person.sql",
     LIBS / "retention" / "sql" / "002_derived.sql",
     LIBS / "evaluation" / "sql" / "001_evaluation.sql",
+    LIBS / "evaluation" / "sql" / "002_review_monitoring_retention.sql",
+    LIBS / "evaluation" / "sql" / "003_publication_link.sql",
 ]

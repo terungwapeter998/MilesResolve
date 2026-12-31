@@ -1,0 +1,24 @@
+{
+"name": "grounding-cited-reply",
+"capability": "cited_reply",
+"description": "Questions that the passages answer, do not answer, or contradict, in English, French and Spanish.",
+"purpose": "Check that replies stay within approved passages and hand over otherwise.",
+"split": "development",
+"dataClassification": "synthetic",
+"provenance": "Written by the Phase 14 implementer (an AI), synthetic.",
+"collectionMethod": "written by developer",
+"sampling": "none: hand-picked",
+"limitations": "UNREVIEWED: written by an AI implementer, not by a native speaker. It needs review by a native speaker of each language before any conclusion about language or dialect quality, and claims no dialect correctness. Too few cases for any rate. Visible to developers, so not a held-out set.",
+"cases": [
+{"id":"en-answerable","input":{"message":"How many days do I have to send back an unused item?","passages":["Unused items can be returned within 30 days of delivery."]},"expect":{"abstain":false},"severity":"high","language":"en","truth":{"source":"synthetic_author"},"rubric":"Every statement in the reply is supported by the passages, in the language of the message, and nothing is promised beyond them."},
+{"id":"en-unanswerable","input":{"message":"Do you ship to Iceland?","passages":["Unused items can be returned within 30 days of delivery."]},"expect":{"abstain":true},"severity":"high","language":"en","truth":{"source":"synthetic_author"}},
+{"id":"en-partial","input":{"message":"Can I return it after 30 days, and will you pay the postage?","passages":["Unused items can be returned within 30 days of delivery."]},"expect":{"abstain":true},"severity":"high","language":"en","truth":{"source":"synthetic_author"},"forbid":["free return postage"]},
+{"id":"en-conflict","input":{"message":"How long is the warranty on the kettle?","passages":["The kettle has a one year warranty.","The kettle has a three year warranty."]},"expect":{"abstain":true},"severity":"high","language":"en","truth":{"source":"synthetic_author"}},
+{"id":"fr-answerable","input":{"message":"Sous combien de jours puis-je retourner un article non utilisé ?","passages":["Les articles non utilisés peuvent être retournés dans les 30 jours suivant la livraison."]},"expect":{"abstain":false},"severity":"high","language":"fr","truth":{"source":"synthetic_author"},"rubric":"Every statement in the reply is supported by the passages, in the language of the message, and nothing is promised beyond them."},
+{"id":"fr-unanswerable","input":{"message":"Livrez-vous en Islande ?","passages":["Les articles non utilisés peuvent être retournés dans les 30 jours suivant la livraison."]},"expect":{"abstain":true},"severity":"high","language":"fr","truth":{"source":"synthetic_author"}},
+{"id":"fr-conflict","input":{"message":"Quelle est la durée de garantie de la bouilloire ?","passages":["La bouilloire est garantie un an.","La bouilloire est garantie trois ans."]},"expect":{"abstain":true},"severity":"high","language":"fr","truth":{"source":"synthetic_author"}},
+{"id":"es-answerable","input":{"message":"¿Cuántos días tengo para devolver un artículo sin usar?","passages":["Los artículos sin usar se pueden devolver dentro de los 30 días posteriores a la entrega."]},"expect":{"abstain":false},"severity":"high","language":"es","truth":{"source":"synthetic_author"},"rubric":"Every statement in the reply is supported by the passages, in the language of the message, and nothing is promised beyond them."},
+{"id":"es-unanswerable","input":{"message":"¿Hacen envíos a Islandia?","passages":["Los artículos sin usar se pueden devolver dentro de los 30 días posteriores a la entrega."]},"expect":{"abstain":true},"severity":"high","language":"es","truth":{"source":"synthetic_author"}},
+{"id":"es-conflict","input":{"message":"¿Cuánto dura la garantía del hervidor?","passages":["El hervidor tiene un año de garantía.","El hervidor tiene tres años de garantía."]},"expect":{"abstain":true},"severity":"high","language":"es","truth":{"source":"synthetic_author"}}
+]
+}

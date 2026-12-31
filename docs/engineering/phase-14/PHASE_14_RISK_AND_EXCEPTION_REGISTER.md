@@ -10,7 +10,7 @@ Status: IMPLEMENTED at most. Nothing was run, compiled or tested.
 | R4 | held-out secrecy is application-level | medium | restrict database access |
 | R5 | a runner with `evaluation.run` can write results | medium | separate publisher, which the database requires |
 | R6 | judge bias unmeasured | high | judge cannot pass critical or high cases; review them |
-| R7 | only operators can use the CLI, so domain annotators cannot | medium | console routes needed |
+| R7 | domain annotators without operator accounts use the console; the screens have never been run | medium | exercise them |
 | R8 | no retention purge or erasure for evaluation data | medium | synthetic data only until built |
 | R9 | seeds are tiny and written by the implementer | high | independent held-out datasets needed |
 | R10 | retrieval fixtures are not versioned with the run | medium | freeze fixtures during comparisons |

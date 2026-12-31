@@ -1,5 +1,5 @@
 // What a person does with evaluation records. Every write is checked again by the database (libs/evaluation/sql).
-import { datasetProblems, type DatasetDocument, type EvalCase, type Capability } from "../domain/case.ts";
+import { canonical, datasetProblems, type DatasetDocument, type EvalCase, type Capability } from "../domain/case.ts";
 import { buildReport, type Item, type Report, type Review, type RunMeta } from "../domain/report.ts";
 import { compare, gate, type Compared, type Decision, type Profile, type Regression } from "../domain/gate.ts";
 import { cohen, fleiss, type Agreement } from "../domain/metrics.ts";
@@ -55,19 +55,114 @@ export async function deprecateVersion(tx: Tx, dataset: string, version: number)
 export async function datasets(tx: Tx) {
   await allow(tx, "evaluation.read");
   return rows(await tx.query(
-    `SELECT d.name, d.capability, d.split, d.data_classification AS classification, v.version, v.status, v.case_count AS cases, v.fingerprint
+    `SELECT d.name, d.capability, d.split, d.data_classification AS classification, d.description, d.limitations, v.version, v.status,
+            v.case_count AS cases, v.fingerprint
      FROM app.eval_dataset d JOIN app.eval_dataset_version v ON v.tenant_id = d.tenant_id AND v.dataset = d.name ORDER BY d.name, v.version`));
 }
 
-/** The cases of a version. Held-out and adversarial cases are shown to adjudicators only, so they do not leak into prompt work. */
+/** Whether this person may see the content of a dataset: held-out and adversarial content is not for prompt authors. */
+export const maySee = async (tx: Tx, dataset: string): Promise<boolean> =>
+  rows<{ may: boolean }>(await tx.query("SELECT app.eval_may_see($1) AS may", [dataset]))[0]!.may;
+
+const stored = async (tx: Tx, dataset: string, version: number) => rows<{ body: EvalCase; sha256: string }>(await tx.query(
+  "SELECT body, sha256 FROM app.eval_case WHERE dataset = $1 AND version = $2 ORDER BY case_id", [dataset, version]));
+
+const intact = <T extends { body: EvalCase }>(found: T[]): T[] => {
+  if (found.some((f) => f.body.erased === true)) {
+    throw Object.assign(new Error("cases of this version have been erased: it can no longer be run or reported"), { code: "55000" });
+  }
+  return found;
+};
+
+/** The cases of a version. Held-out and adversarial cases are shown only to those allowed, so they do not leak into prompt work. */
 export async function casesOf(tx: Tx, dataset: string, version: number, purpose: "look" | "execute"): Promise<EvalCase[]> {
   await allow(tx, purpose === "execute" ? "evaluation.run" : "evaluation.read");
-  if (purpose === "look") {
-    const split = rows<{ split: string }>(await tx.query("SELECT split FROM app.eval_dataset WHERE name = $1", [dataset]))[0]?.split;
-    if (split === "held_out" || split === "adversarial") await allow(tx, "evaluation.adjudicate");
-  }
-  return rows<{ body: EvalCase }>(await tx.query(
-    "SELECT body FROM app.eval_case WHERE dataset = $1 AND version = $2 ORDER BY case_id", [dataset, version])).map((r) => r.body);
+  if (purpose === "look" && !(await maySee(tx, dataset))) await refuseHeldOut();
+  const found = await stored(tx, dataset, version);
+  return (purpose === "execute" ? intact(found) : found).map((r) => r.body);
+}
+
+function refuseHeldOut(): never {
+  throw Object.assign(new Error("authorization denied: evaluation.held_out"), { code: "42501" });
+}
+
+// ---- the review screen ---------------------------------------------------------------------------------------------------------
+const holds = async (tx: Tx, permission: string) =>
+  rows<{ may: boolean }>(await tx.query("SELECT app.eval_holds($1) AS may", [permission]))[0]!.may;
+
+export interface CaseForReview {
+  id: string; input: Record<string, unknown>; language: string; dialect: string | null; severity: string; truthSource: string;
+  rubric: string | null; erased: boolean;
+  /** Withheld from a person who is only labelling a draft, so that labels are given without seeing the expected answer. */
+  expect: EvalCase["expect"] | null;
+  /** The names of the fields to label, without their values. */
+  labelFields: string[];
+  mine: Record<string, unknown> | null;
+  /** Everyone's latest labels: adjudicators only. */
+  labels: { annotator: string; label: Record<string, unknown> }[] | null;
+  labellers: number; disputed: boolean; settled: Record<string, unknown> | null;
+}
+
+export async function reviewCases(tx: Tx, dataset: string, version: number, page: number): Promise<{ status: string; total: number;
+  cases: CaseForReview[] }> {
+  await allow(tx, "evaluation.read");
+  if (!(await maySee(tx, dataset))) refuseHeldOut();
+  const status = rows<{ status: string }>(await tx.query(
+    "SELECT status FROM app.eval_dataset_version WHERE dataset = $1 AND version = $2", [dataset, version]))[0]?.status;
+  if (!status) throw new Error("no such dataset version");
+  const adjudicates = await holds(tx, "evaluation.adjudicate");
+  const sees = status !== "draft" || adjudicates || await holds(tx, "evaluation.approve");
+  const all = await stored(tx, dataset, version);
+  const shown = all.slice(page * 50, (page + 1) * 50).map((r) => r.body);
+  const given = rows<{ caseId: string; annotator: string; mine: boolean; label: Record<string, unknown> }>(await tx.query(
+    `SELECT DISTINCT ON (case_id, annotator) case_id AS "caseId", annotator, annotator = app.current_principal() AS mine, label
+     FROM app.eval_annotation WHERE dataset = $1 AND version = $2 ORDER BY case_id, annotator, at DESC`, [dataset, version]));
+  const settled = new Map(rows<{ caseId: string; label: Record<string, unknown> }>(await tx.query(
+    `SELECT DISTINCT ON (case_id) case_id AS "caseId", label FROM app.eval_adjudication WHERE dataset = $1 AND version = $2
+     ORDER BY case_id, at DESC`, [dataset, version])).map((r) => [r.caseId, r.label]));
+  return { status, total: all.length, cases: shown.map((c) => {
+    const labels = given.filter((g) => g.caseId === c.id);
+    return { id: c.id, input: c.input, language: c.language, dialect: c.dialect ?? null, severity: c.severity,
+      truthSource: c.truth.source, rubric: c.rubric ?? null, erased: c.erased === true, expect: sees ? c.expect : null,
+      labelFields: Object.keys(c.expect.fields ?? {}),
+      mine: labels.find((g) => g.mine)?.label ?? null,
+      labels: adjudicates ? labels.map((g) => ({ annotator: g.annotator, label: g.label })) : null,
+      labellers: labels.length, disputed: new Set(labels.map((g) => canonical(g.label))).size > 1,
+      settled: adjudicates ? settled.get(c.id) ?? null : null };
+  }) };
+}
+
+export async function runs(tx: Tx) {
+  await allow(tx, "evaluation.read");
+  return rows(await tx.query(
+    `SELECT r.id, r.dataset, r.version, d.capability, d.split, r.status, r.outcome_code AS "outcomeCode", r.case_count AS cases,
+            r.config ->> 'model' AS model, r.created_at AS "createdAt",
+            (SELECT g.outcome FROM app.eval_gate_decision g WHERE g.tenant_id = r.tenant_id AND g.run_id = r.id
+             ORDER BY g.at DESC LIMIT 1) AS gate
+     FROM app.eval_run r JOIN app.eval_dataset d ON d.tenant_id = r.tenant_id AND d.name = r.dataset
+     ORDER BY r.created_at DESC LIMIT 100`));
+}
+
+/** One run as it stands now, computed and not stored. The content of held-out cases is left out for those who may not see it. */
+export async function runResults(tx: Tx, runId: string) {
+  const run = await runOf(tx, runId);
+  const may = await maySee(tx, run.dataset);
+  const { report } = await gather(tx, runId);
+  const bodies = new Map(may ? (await stored(tx, run.dataset, run.version)).map((f) => [f.body.id, f.body]) : []);
+  const items = rows<{ caseId: string; status: string; severity: string; failure: string | null; output: unknown }>(await tx.query(
+    `SELECT case_id AS "caseId", status, severity, failure, output FROM app.eval_item WHERE run_id = $1 ORDER BY case_id LIMIT 5000`,
+    [runId]));
+  const reviews = rows<{ caseId: string; verdict: string; unsafe: boolean; note: string; reviewer: string }>(await tx.query(
+    `SELECT case_id AS "caseId", verdict, unsafe, note, reviewer FROM app.eval_review WHERE run_id = $1 ORDER BY at`, [runId]));
+  const decisions = rows(await tx.query(
+    `SELECT id, outcome, findings, restrictions, reason, decided_by AS "decidedBy", at FROM app.eval_gate_decision
+     WHERE run_id = $1 ORDER BY at DESC`, [runId]));
+  return { run: { id: run.id, dataset: run.dataset, version: run.version, capability: run.capability, split: run.split,
+    status: run.status, outcomeCode: run.outcomeCode }, contentShown: may, report, decisions,
+    items: items.map((i) => ({ caseId: i.caseId, status: i.status, severity: i.severity, failure: i.failure,
+      standing: report.cases[i.caseId] ?? "not_evaluated", input: bodies.get(i.caseId)?.input ?? null,
+      expect: bodies.get(i.caseId)?.expect ?? null, output: may ? i.output : null,
+      reviews: may ? reviews.filter((r) => r.caseId === i.caseId) : [] })) };
 }
 
 export async function annotate(tx: Tx, dataset: string, version: number, caseId: string, label: Record<string, unknown>, note: string | null) {
@@ -146,8 +241,7 @@ const reproducibility = (run: RunRow) => (run.config.model ? "provider_dependent
 
 async function gather(tx: Tx, runId: string): Promise<{ compared: Compared; report: Report }> {
   const run = await runOf(tx, runId);
-  const found = rows<{ body: EvalCase; sha256: string }>(await tx.query(
-    "SELECT body, sha256 FROM app.eval_case WHERE dataset = $1 AND version = $2 ORDER BY case_id", [run.dataset, run.version]));
+  const found = intact(await stored(tx, run.dataset, run.version));
   const items = rows<Item>(await tx.query(
     `SELECT case_id AS "caseId", status, failure, scores, latency_ms AS "latencyMs", input_tokens AS "inputTokens",
             output_tokens AS "outputTokens", cost_micros::float8 AS "costMicros" FROM app.eval_item WHERE run_id = $1`, [runId]));

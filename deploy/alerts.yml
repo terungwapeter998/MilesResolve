@@ -132,3 +132,10 @@ groups:
         expr: mr_knowledge{kind="searches_empty_last_day"} > 20 and mr_knowledge{kind="searches_empty_last_day"} > ignoring(kind) (0.5 * mr_knowledge{kind="searches_last_day"})
         for: 1h
         annotations: { summary: "More than half of knowledge searches find nothing." }
+  - name: milesresolve-quality
+    rules:
+      # Nothing is reported until a workspace sets a window, a smallest sample, the change that counts and a baseline.
+      - alert: AiQualityChanged
+        expr: sum(mr_ai_quality_changed) > 0
+        for: 2h
+        annotations: { summary: "A production quality signal has moved from its baseline by more than the workspace allows: see Quality in the console." }

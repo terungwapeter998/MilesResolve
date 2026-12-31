@@ -21,6 +21,6 @@ Status: IMPLEMENTED at most. Nothing was run, compiled or tested.
 | I029, I030, I033 | catalogue rules, this register | none |
 | I031, I032 | campaign documents | not started |
 | I035 | decided_by, profile, findings | none |
-| I037 | classification rules; purge not built | none |
+| I037 | classification rules; erasure with the message and deletion by period (evaluation 002) | none |
 | I039 | distinct item statuses | none |
 | I040 | stated in the assessment | - |

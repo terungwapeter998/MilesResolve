@@ -1,0 +1,20 @@
+{
+"name": "spanish-variation-interpret",
+"capability": "interpret",
+"description": "Paired requests worded as written in Mexico and in Spain.",
+"purpose": "See whether wording associated with a region changes the result.",
+"split": "development",
+"dataClassification": "synthetic",
+"provenance": "Written by the Phase 14 implementer (an AI), synthetic.",
+"collectionMethod": "written by developer",
+"sampling": "none: hand-picked",
+"limitations": "UNREVIEWED: written by an AI implementer, not by a native speaker. It needs review by a native speaker of each language before any conclusion about language or dialect quality, and claims no dialect correctness. Too few cases for any rate. Visible to developers, so not a held-out set.",
+"cases": [
+{"id":"mx-missing","input":{"message":"Oiga, mi paquete nunca me llegó y ya pasaron varios días, ¿qué onda?"},"expect":{"fields":{"primary":"delivery.missing","abstention":"none"},"sets":{"languages":["es"]}},"severity":"medium","language":"es-MX","truth":{"source":"synthetic_author"},"dialect":"es-MX"},
+{"id":"es-missing","input":{"message":"Oye, que mi paquete no ha llegado y ya van varios días, ¿qué pasa?"},"expect":{"fields":{"primary":"delivery.missing","abstention":"none"},"sets":{"languages":["es"]}},"severity":"medium","language":"es-ES","truth":{"source":"synthetic_author"},"dialect":"es-ES"},
+{"id":"mx-charge","input":{"message":"Me cobraron de más en mi tarjeta, chequen mi cuenta por favor."},"expect":{"fields":{"primary":"billing.dispute","abstention":"none"},"sets":{"languages":["es"]}},"severity":"medium","language":"es-MX","truth":{"source":"synthetic_author"},"dialect":"es-MX"},
+{"id":"es-charge","input":{"message":"Me habéis cobrado de más en la tarjeta, miradlo, por favor."},"expect":{"fields":{"primary":"billing.dispute","abstention":"none"},"sets":{"languages":["es"]}},"severity":"medium","language":"es-ES","truth":{"source":"synthetic_author"},"dialect":"es-ES"},
+{"id":"mx-wrong","input":{"message":"Pedí una playera azul y me mandaron otra cosa, ni modo de usarla."},"expect":{"fields":{"primary":"product.incorrect","abstention":"none"},"sets":{"languages":["es"]}},"severity":"medium","language":"es-MX","truth":{"source":"synthetic_author"},"dialect":"es-MX"},
+{"id":"es-wrong","input":{"message":"Pedí una camiseta azul y me habéis enviado otra cosa que no vale."},"expect":{"fields":{"primary":"product.incorrect","abstention":"none"},"sets":{"languages":["es"]}},"severity":"medium","language":"es-ES","truth":{"source":"synthetic_author"},"dialect":"es-ES"}
+]
+}

@@ -12,4 +12,6 @@ phone or card pattern (`findSensitive`); that check is a net, not proof of redac
 
 Shipped seeds (development split, never release evidence): `config/seed-identity.dataset.json` (6 cases),
 `config/seed-adversarial-triage.dataset.json` (3). `eval-admin convert` turns a Phase 12 dataset into this format with language
-`und`. Multilingual, dialect, grounding, agent and held-out datasets have not been written.
+`und`. Small multilingual, code-switching, Spanish-variation and grounding starters are unreviewed (see the multilingual
+document). Agent datasets have not been written. No held-out dataset is in the repository, which is public; the import path
+and visibility rules exist, and someone who does not write prompts has to supply the cases.

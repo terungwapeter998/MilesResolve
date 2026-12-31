@@ -2,7 +2,9 @@
 // one evaluation workspace (MR_TENANT_ID) with the evaluation.* permissions their membership gives them there.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { withTenant } from "../../libs/tenant-context/src/with-tenant.ts";
 import { costMicros, createProvider, type Provider, type TaskName } from "../../modules/ai-runtime/api/index.ts";
 import { RULESET } from "../../modules/customer/api/index.ts";
@@ -51,6 +53,20 @@ async function connect() {
   return { operator, inTenant, asOperator, end: () => Promise.all([platform.end(), app.end()]) };
 }
 type Session = Awaited<ReturnType<typeof connect>>;
+
+// This repository is public. A held-out dataset is imported from outside it, or from the ignored private-datasets directory.
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+function datasetFile(file: string) {
+  const document = json(file);
+  if (document?.split === "held_out") {
+    const inside = relative(realpathSync(ROOT), realpathSync(resolve(file)));
+    const outside = isAbsolute(inside) || inside === ".." || inside.startsWith(`..${sep}`);
+    if (!outside && !inside.startsWith(`private-datasets${sep}`)) {
+      throw new Error("a held-out dataset is kept outside the repository, or in private-datasets/, and never committed");
+    }
+  }
+  return document;
+}
 
 /** A registered, priced model of an enabled provider. Anything else is refused before a key is read. */
 async function model(s: Session, id: string): Promise<{ model: Model; provider: Provider["name"] }> {
@@ -169,10 +185,18 @@ const offline: Record<string, () => unknown> = {
 
 const commands: Record<string, (s: Session) => Promise<unknown>> = {
   // register <dataset.json>: a draft version
-  register: (s) => (need(1), s.inTenant((tx) => register(tx, json(args[0]!))).then(print)),
+  register: (s) => (need(1), s.inTenant((tx) => register(tx, datasetFile(args[0]!))).then(print)),
   datasets: (s) => s.inTenant(datasets).then((r) => console.table(r)),
   // cases <dataset> <version>
-  cases: (s) => (need(2), s.inTenant((tx) => casesOf(tx, args[0]!, versionArg(args[1]!), "look")).then(print)),
+  cases: async (s) => {
+    need(2);
+    const version = versionArg(args[1]!);
+    // never printed to a terminal or a file: held-out cases are read on the review screen only
+    if ((await s.inTenant(datasets)).some((d) => d.name === args[0] && d.split === "held_out")) {
+      throw new Error("held-out cases are not exported");
+    }
+    print(await s.inTenant((tx) => casesOf(tx, args[0]!, version, "look")));
+  },
   // annotate <dataset> <version> <case> <label.json> [note]
   annotate: (s) => (need(4), s.inTenant((tx) => annotate(tx, args[0]!, versionArg(args[1]!), args[2]!, json(args[3]!), args[4] ?? null))),
   // adjudicate <dataset> <version> <case> <label.json> <reason>
@@ -213,6 +237,23 @@ const commands: Record<string, (s: Session) => Promise<unknown>> = {
     const decision = await s.inTenant((tx) => decideGate(tx, args[0]!, json(args[1]!), args[2]!));
     print(decision);
     if (!decision.outcome.startsWith("PASS")) process.exitCode = 2;
+  },
+  // trust-workspace <yes|no> <reason>: whether this workspace's gate decisions may be used as publication evidence
+  "trust-workspace": (s) => {
+    need(2);
+    if (args[0] !== "yes" && args[0] !== "no") throw new Error("say yes or no");
+    return s.asOperator((q) => q(`INSERT INTO ai.evaluation_workspace (tenant_id, trusted, reason, operator) VALUES ($1, $2, $3, $4)
+      ON CONFLICT (tenant_id) DO UPDATE SET trusted = EXCLUDED.trusted, reason = EXCLUDED.reason, operator = EXCLUDED.operator,
+        updated_at = now()`, [env("MR_TENANT_ID"), args[0] === "yes", args[1], s.operator]));
+  },
+  // publish-evidence <gate-decision-id>: records a passing decision as the passed evaluation publication asks for. The database
+  // takes model, task, prompt and figures from the decision's run and refuses anything that may not count. Publishing the
+  // model or route stays a separate step (ai-admin), with its second person.
+  "publish-evidence": async (s) => {
+    need(1);
+    print(await s.asOperator((q) => q(`INSERT INTO ai.evaluation (eval_tenant, eval_decision, operator) VALUES ($1, $2, $3)
+      RETURNING id, model, task, prompt_version AS "promptVersion", dataset_version AS "datasetVersion", samples`,
+    [env("MR_TENANT_ID"), args[0], s.operator])));
   },
 };
 

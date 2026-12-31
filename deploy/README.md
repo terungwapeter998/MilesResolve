@@ -354,3 +354,15 @@ A `v<major>.<minor>.<patch>` tag on a commit of `main` builds an archive, SBOM, 
 
 `tools/ai/evaluate-all.sh modules/ai-runtime/config/models.example.json <prompt version> [--register]` probes and evaluates each
 model that has a key file, on every task. Real, billed requests; it activates nothing.
+
+## Evaluation and quality monitoring
+
+Grant `evaluation_author`, `evaluation_lead` or `evaluation_reviewer` in the evaluation workspace. Datasets are registered and
+runs started with `apps/eval-admin/cli.ts`; labelling, results, gate decisions and quality are in the console.
+
+- Monitoring judges and samples nothing until a workspace sets it on the Quality screen.
+- `set-retention evaluation <days|off>` removes old evaluation content; off until set. A dataset's own `retentionDays`
+  applies regardless.
+- Held-out datasets are kept outside the repository, or in `private-datasets/`.
+- To let a gate decision count for publication: `eval-admin trust-workspace yes "<reason>"`, then
+  `eval-admin publish-evidence <gate-decision-id>`, then publish with `ai-admin` as usual.

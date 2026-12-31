@@ -5,9 +5,11 @@ Status: IMPLEMENTED at most. Nothing was run, compiled or tested.
 Disposition: BLOCKED. The infrastructure is written but unverified: the brief's exit requires executed infrastructure and
 statistical tests and an independent review, and none has happened. This says nothing about the Phase 9-18 campaign.
 
-Delivered: evaluation module, migration, CLI and adapters, scenario catalogue, two small seed datasets, these documents.
-Database change: one additive migration (11 tables, 6 permissions, 2 roles). Deployment: apply the migration; grant roles; give
-operators memberships in an evaluation workspace. No existing behaviour is intended to change; not verified.
+Delivered: evaluation module, three migrations, CLI and adapters, console review and quality screens, production monitoring,
+deletion and erasure, the publication link, scenario catalogue, small seed and starter datasets, these documents.
+Database change: 001 (11 tables), 002 (4 tables, erasure and deletion, one permission, one role; it changes the guards of 001
+and the retention class list), 003 (publication link). Deployment: apply the migrations; grant roles; give operators
+memberships in an evaluation workspace. Erasing a message now also runs the evaluation erasure trigger; not verified.
 
 | Gates | Result |
 | --- | --- |
@@ -18,5 +20,5 @@ operators memberships in an evaluation workspace. No existing behaviour is inten
 | G37 | documents written; several are short because there is nothing run to report |
 | G39 | this document |
 
-Missing: web or HTTP review workspace; monitoring; retention purge; multilingual, dialect, held-out and grounding datasets;
-audio; judge bias tests; automatic change triggers; link to the route publication gate; per-case rows for programme and suite.
+Missing: held-out cases (the mechanism exists, the content has to come from someone independent); native-speaker review of
+the language datasets; audio; judge bias tests; automatic change triggers; per-case rows for programme and suite.

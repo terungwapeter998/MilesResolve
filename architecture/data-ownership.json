@@ -120,5 +120,10 @@
   "app.eval_review": "evaluation",
   "app.eval_report": "evaluation",
   "app.eval_baseline": "evaluation",
-  "app.eval_gate_decision": "evaluation"
+  "app.eval_gate_decision": "evaluation",
+  "app.eval_monitoring": "evaluation",
+  "app.eval_signal_baseline": "evaluation",
+  "app.eval_sample": "evaluation",
+  "app.eval_sample_review": "evaluation",
+  "ai.evaluation_workspace": "evaluation"
 }

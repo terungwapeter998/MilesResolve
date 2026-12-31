@@ -34,7 +34,7 @@ const resolveParked = (action: "redrive" | "skip") => () => {
 const commands: Record<string, () => Promise<unknown>> = {
   // retention: the periods in force
   retention: () => write(async (q) => console.table(await q("SELECT class, days, operator, reason, updated_at FROM retention.setting ORDER BY class"))),
-  // set-retention <ai_content|audit|events|sessions|idempotency> <days|off> <reason>. Rows older than this are removed for good.
+  // set-retention <ai_content|audit|events|sessions|idempotency|evaluation> <days|off> <reason>. Older data is removed for good.
   "set-retention": () => {
     need(3);
     const days = args[1] === "off" ? null : Number(args[1]);

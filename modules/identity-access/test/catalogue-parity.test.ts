@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(new URL(`../../../libs/${path}`, imp
 const sql = read("identity/sql/001_identity_foundation.sql");
 const added = read("customer/sql/001_customer_identity.sql") // permissions and roles added after the foundation
   + read("ai-runtime/sql/001_ai_runtime.sql") + read("knowledge/sql/001_knowledge.sql") + read("policy/sql/001_policy.sql")
-  + read("evaluation/sql/001_evaluation.sql");
+  + read("evaluation/sql/001_evaluation.sql") + read("evaluation/sql/002_review_monitoring_retention.sql");
 
 test("the TypeScript permission list equals the permissions seeded in the migration", () => {
   const block = /INSERT INTO identity\.permission \(code, description\) VALUES([\s\S]*?);/.exec(sql)?.[1] ?? "";

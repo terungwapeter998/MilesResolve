@@ -7,3 +7,4 @@ export {
   assignHandoff, resolveHandoff, agentPolicy, setAgentPolicy, operations, runTrace, type AgentPolicy,
   pauseRequested, pauseRun, resumeRun, stepsRecorded,
 } from "../infrastructure/store.ts";
+export { agentQuality, type AgentFact } from "../infrastructure/quality.ts";

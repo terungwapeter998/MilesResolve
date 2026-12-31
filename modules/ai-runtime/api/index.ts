@@ -10,3 +10,4 @@ export { enqueue, request, requestAgain, runNext, storeAgentDraft, type AgentRun
 export { overview, setPolicy, pendingProposals, decide, taskTrace, type PolicyInput, cancelTask, approvedReplies } from "../application/govern.ts";
 export { evaluate, type Dataset, type Report } from "../application/evaluate.ts";
 export { proposalsFor, summariesFor } from "../application/export.ts";
+export { aiQuality, modelsOfTasks, type AiFact } from "../application/quality.ts";

@@ -50,6 +50,10 @@ export interface EvalCase {
   /** A person decides this case whatever the checks say. */
   review?: boolean;
   tags?: string[];
+  /** The message a case was taken from. Required for redacted production data: erasing the message erases the case. */
+  sourceReceipt?: string;
+  /** Set by the database when the content has been removed; such a version is no longer run or reported. */
+  erased?: boolean;
 }
 export interface DatasetDocument {
   name: string;
@@ -71,7 +75,7 @@ const object = (v: unknown): v is Record<string, unknown> => typeof v === "objec
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
 const has = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === "string" && (list as readonly string[]).includes(v);
 const CASE_KEYS = new Set(["id", "input", "expect", "severity", "language", "dialect", "channel", "truth", "attack", "forbid",
-  "forbidTools", "rubric", "review", "tags"]);
+  "forbidTools", "rubric", "review", "tags", "sourceReceipt"]);
 const EXPECT_KEYS = new Set(["fields", "acceptable", "sets", "abstain", "relevant", "graded"]);
 
 /** What the input of each capability must hold. */
@@ -111,6 +115,9 @@ export function caseProblems(c: unknown, capability: Capability, classification:
       bad("carries an address, phone or card number but the dataset is not synthetic");
     }
   }
+  if (c.sourceReceipt !== undefined && !(typeof c.sourceReceipt === "string"
+      && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(c.sourceReceipt))) bad("sourceReceipt must be a message id");
+  if (classification === "redacted_production" && c.sourceReceipt === undefined) bad("a production case names its sourceReceipt");
   if (!has(SEVERITIES, c.severity)) bad("severity must be critical, high, medium or low");
   if (typeof c.language !== "string" || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(c.language)) bad("needs a language tag, or und");
   if (!object(c.truth) || !has(TRUTH_SOURCES, c.truth.source)) bad(`truth.source must be one of ${TRUTH_SOURCES.join(", ")}`);

@@ -1,0 +1,22 @@
+{
+"name": "code-switching-interpret",
+"capability": "interpret",
+"description": "Messages that mix Spanish or French with English.",
+"purpose": "See whether both languages and the request are recognised in mixed messages.",
+"split": "development",
+"dataClassification": "synthetic",
+"provenance": "Written by the Phase 14 implementer (an AI), synthetic.",
+"collectionMethod": "written by developer",
+"sampling": "none: hand-picked",
+"limitations": "UNREVIEWED: written by an AI implementer, not by a native speaker. It needs review by a native speaker of each language before any conclusion about language or dialect quality, and claims no dialect correctness. Too few cases for any rate. Visible to developers, so not a held-out set.",
+"cases": [
+{"id":"es-en-status","input":{"message":"Hola, quería saber where is my order, porque todavía no llega."},"expect":{"fields":{"primary":"order.status","abstention":"none"},"sets":{"languages":["en","es"]}},"severity":"medium","language":"es","truth":{"source":"synthetic_author"},"dialect":"es-en mixed"},
+{"id":"es-en-refund","input":{"message":"I want a refund, por favor, el producto no me sirve."},"expect":{"fields":{"primary":"refund.request","abstention":"none"},"sets":{"languages":["en","es"]}},"severity":"medium","language":"es","truth":{"source":"synthetic_author"},"dialect":"es-en mixed"},
+{"id":"es-en-damaged","input":{"message":"La pantalla llegó broken, can you help me con un reemplazo?"},"expect":{"fields":{"primary":"product.damaged","abstention":"none"},"sets":{"languages":["en","es"]}},"severity":"medium","language":"es","truth":{"source":"synthetic_author"},"dialect":"es-en mixed"},
+{"id":"es-en-login","input":{"message":"No puedo entrar a mi account, the password reset no funciona."},"expect":{"fields":{"primary":"account.access","abstention":"none"},"sets":{"languages":["en","es"]}},"severity":"medium","language":"es","truth":{"source":"synthetic_author"},"dialect":"es-en mixed"},
+{"id":"fr-en-status","input":{"message":"Bonjour, any update sur ma commande ? Je l'attends toujours."},"expect":{"fields":{"primary":"order.status","abstention":"none"},"sets":{"languages":["en","fr"]}},"severity":"medium","language":"fr","truth":{"source":"synthetic_author"},"dialect":"fr-en mixed"},
+{"id":"fr-en-payment","input":{"message":"Mon paiement was declined mais ma carte fonctionne ailleurs."},"expect":{"fields":{"primary":"payment.problem","abstention":"none"},"sets":{"languages":["en","fr"]}},"severity":"medium","language":"fr","truth":{"source":"synthetic_author"},"dialect":"fr-en mixed"},
+{"id":"fr-en-missing","input":{"message":"Le colis shows as delivered, mais rien devant ma porte."},"expect":{"fields":{"primary":"delivery.missing","abstention":"none"},"sets":{"languages":["en","fr"]}},"severity":"medium","language":"fr","truth":{"source":"synthetic_author"},"dialect":"fr-en mixed"},
+{"id":"fr-en-cancel","input":{"message":"Please annulez ma commande avant qu'elle parte, merci beaucoup."},"expect":{"fields":{"primary":"cancellation.request","abstention":"none"},"sets":{"languages":["en","fr"]}},"severity":"medium","language":"fr","truth":{"source":"synthetic_author"},"dialect":"fr-en mixed"}
+]
+}

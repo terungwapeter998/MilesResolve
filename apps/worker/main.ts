@@ -2,6 +2,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { relayOnce } from "../../libs/events/src/relay.ts";
 import { purgeByRetention } from "../../libs/retention/src/purge.ts";
+import { assess, monitoring, sample } from "../../modules/evaluation/api/index.ts";
 import { expireCustomers, identityStats, tenantsWithRetention } from "../../modules/customer/api/index.ts";
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
 import { interpretationStats } from "../../modules/interpretation/api/index.ts";
@@ -11,6 +12,7 @@ import { adminServer, checkConfig, num, observability, pool, tokenMinter } from 
 import { fileSecrets } from "../shared/secrets.ts";
 import { createActionRunner } from "./actions.ts";
 import { createOperationRunner, createWorkflowRunner } from "./operations.ts";
+import { observations, windowOf } from "../shared/quality.ts";
 import { configuredProviders, createAiRunner } from "./ai.ts";
 import { consumers } from "./consumers.ts";
 
@@ -69,6 +71,35 @@ async function runOperations() {
   }
 }
 
+// Production quality, hourly: only workspaces that have set monitoring up, judged by the thresholds they set, and sampled only
+// where they switched it on. The gauge counts changed signals across workspaces; which ones is shown in the console.
+let changedSignals = new Map<string, number>(), nextQuality = 0;
+async function watchQuality() {
+  if (Date.now() < nextQuality) return;
+  const counts = new Map<string, number>();
+  const { rows } = await maintenance.query("SELECT tenant_id FROM app.eval_monitoring");
+  for (const { tenant_id: tenant } of rows) {
+    try {
+      await withTenant(appPool, mintToken(tenant), async (tx) => {
+        const settings = await monitoring(tx);
+        if (settings.windowDays === null) return;
+        const seen = await observations(tx, ...windowOf(settings.windowDays));
+        for (const s of await assess(tx, seen, settings)) {
+          if (s.status !== "changed") continue;
+          const kind = s.signal.split(":")[0]!; // categories are not labels
+          counts.set(kind, (counts.get(kind) ?? 0) + 1);
+        }
+        const taken = await sample(tx, seen);
+        if (taken > 0) log("quality.sampled", { count: taken });
+      });
+    } catch (error) { // one tenant's failure does not stop the others
+      log("quality.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+    }
+  }
+  changedSignals = counts;
+  nextQuality = Date.now() + 3_600_000;
+}
+
 async function report() {
   const { rows } = await relayPool.query(
     `SELECT consumer, state, count(*)::int AS n, extract(epoch FROM now() - min(created_at))::int AS oldest
@@ -92,6 +123,7 @@ async function report() {
   for (const s of await identityStats(maintenance)) metrics.gauge(`mr_identity_${s.metric}`, { kind: s.label }, s.value);
   for (const s of await interpretationStats(maintenance)) metrics.gauge("mr_interpretation", { kind: s.kind }, s.value);
   for (const s of await knowledgeStats(maintenance)) metrics.gauge("mr_knowledge", { kind: s.kind }, s.value);
+  for (const [signal, count] of changedSignals) metrics.gauge("mr_ai_quality_changed", { signal }, count);
 }
 
 async function expire() {
@@ -112,7 +144,7 @@ async function housekeep() {
     if (erased > 0) log("content.expired", { count: erased });
   }, async () => { // nothing until an operator sets a period
     for (const [name, count] of Object.entries(await purgeByRetention(maintenance))) log("retention.purged", { class: name, count });
-  }, report];
+  }, watchQuality, report];
   for (const job of jobs) {
     await job().catch((error) => log("worker.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) }));
   }

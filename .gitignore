@@ -17,3 +17,6 @@ node_modules/
 
 # local deployment secrets
 deploy/secrets/
+
+# held-out evaluation datasets: never committed
+private-datasets/

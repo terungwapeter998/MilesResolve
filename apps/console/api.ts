@@ -31,6 +31,7 @@ import { recordDenial } from "../../modules/identity-access/api/index.ts";
 import { knowledgeRoutes } from "./knowledge-routes.ts";
 import { operationRoutes } from "./operation-routes.ts";
 import { aiOptionRoutes } from "./ai-option-routes.ts";
+import { evaluationRoutes } from "./evaluation-routes.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
@@ -166,6 +167,7 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ...knowledgeRoutes,
   ...operationRoutes,
   ...aiOptionRoutes,
+  ...evaluationRoutes,
   ["GET", /^\/api\/messages$/, messages],
   ["GET", /^\/api\/messages\/([^/]+)$/, message],
   ["POST", /^\/api\/messages\/([^/]+)\/link$/, async (tx, i) => {
@@ -316,6 +318,7 @@ const STATIC: Record<string, readonly [string, Buffer]> = {
   "/app.js": file("app.js", "text/javascript; charset=utf-8"),
   "/knowledge-views.js": file("knowledge-views.js", "text/javascript; charset=utf-8"),
   "/operation-views.js": file("operation-views.js", "text/javascript; charset=utf-8"),
+  "/evaluation-views.js": file("evaluation-views.js", "text/javascript; charset=utf-8"),
   "/app.css": file("app.css", "text/css; charset=utf-8"),
 };
 const HEADERS = {

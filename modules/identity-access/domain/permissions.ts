@@ -1,6 +1,6 @@
 // Permission and role catalogue. This MUST equal the catalogue seeded by libs/identity/sql/001_identity_foundation.sql;
 // and the migrations that add to it (libs/customer/sql/001, libs/ai-runtime/sql/001, libs/knowledge/sql/001,
-// libs/policy/sql/001, libs/evaluation/sql/001); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
+// libs/policy/sql/001, libs/evaluation/sql/001 and 002); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
 export const PERMISSIONS = [
   "membership.read",
   "membership.invite",
@@ -32,6 +32,7 @@ export const PERMISSIONS = [
   "evaluation.approve",
   "evaluation.run",
   "evaluation.publish",
+  "evaluation.held_out",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -46,6 +47,7 @@ export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
   action_approver: ["action.read", "action.approve", "ai.read"],
   evaluation_author: ["evaluation.read", "evaluation.annotate", "evaluation.run"],
   evaluation_lead: ["evaluation.read", "evaluation.adjudicate", "evaluation.approve", "evaluation.publish"],
+  evaluation_reviewer: ["evaluation.read", "evaluation.annotate", "evaluation.held_out"],
 };
 
 export function isPermission(value: unknown): value is Permission {

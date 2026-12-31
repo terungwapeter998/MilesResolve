@@ -18,7 +18,21 @@ export async function purgeByRetention(maintenance: Db, batch = 500, maxBatches 
     if (name === "ai_content") total += await derived(maintenance, batch, maxBatches);
     if (total > 0) removed[name] = total;
   }
+  const evaluation = await evaluationData(maintenance, batch, maxBatches);
+  if (evaluation > 0) removed.evaluation = evaluation;
   return removed;
+}
+
+/** Old evaluation data: by the 'evaluation' period, and by the period a dataset was registered with. */
+async function evaluationData(maintenance: Db, batch: number, maxBatches: number): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < maxBatches; i += 1) {
+    const result = await maintenance.query("SELECT retention.purge_evaluation($1) AS n", [batch]);
+    const n = Number((result as { rows: { n: number }[] }).rows[0]!.n);
+    total += n;
+    if (n === 0) break;
+  }
+  return total;
 }
 
 /** Kept answers, summaries and suggested operations: the same period as other model output. */
