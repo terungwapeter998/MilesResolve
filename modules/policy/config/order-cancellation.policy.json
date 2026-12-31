@@ -1,0 +1,28 @@
+{
+  "key": "example-order-cancellation",
+  "name": "Order cancellation (example)",
+  "description": "Synthetic example of cancelling an order by how far it has gone.",
+  "category": "orders",
+  "decisionType": "order.cancellation",
+  "layer": "tenant",
+  "timeZone": "UTC",
+  "inputs": {
+    "order.status": { "type": "enum", "values": ["placed", "packed", "shipped", "delivered"], "required": true, "accept": ["external_system", "human_verified"], "maxAgeSeconds": 3600 }
+  },
+  "rules": [
+    { "id": "not-packed", "priority": 30, "when": { "fact": "order.status", "op": "eq", "value": "placed" }, "outcome": "APPROVED_BY_POLICY", "reason": "not_yet_packed" },
+    { "id": "packed", "priority": 20, "when": { "fact": "order.status", "op": "eq", "value": "packed" }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "already_packed" },
+    { "id": "gone", "priority": 10, "when": { "fact": "order.status", "op": "in", "value": ["shipped", "delivered"] }, "outcome": "REJECTED_BY_POLICY", "reason": "already_shipped" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "no_rule_matched" },
+  "tests": [
+    { "id": "placed", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "order.status", "value": "placed", "authority": "external_system", "observedAt": "2027-01-11T11:59:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["not_yet_packed"] } },
+    { "id": "packed", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "order.status", "value": "packed", "authority": "external_system", "observedAt": "2027-01-11T11:59:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["already_packed"] } },
+    { "id": "shipped", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "order.status", "value": "shipped", "authority": "external_system", "observedAt": "2027-01-11T11:59:00Z" } ],
+      "expect": { "outcome": "REJECTED_BY_POLICY", "reasons": ["already_shipped"] } },
+    { "id": "status-too-old", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "order.status", "value": "placed", "authority": "external_system", "observedAt": "2027-01-11T10:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_ADDITIONAL_EVIDENCE", "reasons": ["facts_not_sufficient"] } }
+  ]
+}

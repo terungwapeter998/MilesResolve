@@ -1,0 +1,38 @@
+{
+  "key": "example-address-change",
+  "name": "Delivery address change (example)",
+  "description": "Synthetic example: who may have an address changed, and until when.",
+  "category": "orders",
+  "decisionType": "address.change",
+  "layer": "tenant",
+  "timeZone": "UTC",
+  "inputs": {
+    "customer.identity_linked": { "type": "boolean", "required": true, "accept": ["verified_record"] },
+    "order.status": { "type": "enum", "values": ["placed", "packed", "shipped", "delivered"], "required": true, "accept": ["external_system", "human_verified"] }
+  },
+  "rules": [
+    { "id": "not-linked", "priority": 40, "when": { "fact": "customer.identity_linked", "op": "eq", "value": false }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "identity_not_linked" },
+    { "id": "gone", "priority": 30, "when": { "fact": "order.status", "op": "in", "value": ["shipped", "delivered"] }, "outcome": "REJECTED_BY_POLICY", "reason": "already_shipped" },
+    { "id": "not-packed", "priority": 20, "when": { "fact": "order.status", "op": "eq", "value": "placed" }, "outcome": "CONDITIONALLY_ELIGIBLE", "reason": "not_yet_packed", "conditions": ["confirm_new_address"] },
+    { "id": "packed", "priority": 10, "when": { "fact": "order.status", "op": "eq", "value": "packed" }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "already_packed" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "no_rule_matched" },
+  "tests": [
+    { "id": "unlinked", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "customer.identity_linked", "value": false, "authority": "verified_record", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.status", "value": "placed", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["identity_not_linked"] } },
+    { "id": "shipped", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "customer.identity_linked", "value": true, "authority": "verified_record", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.status", "value": "shipped", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REJECTED_BY_POLICY", "reasons": ["already_shipped"] } },
+    { "id": "placed", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "customer.identity_linked", "value": true, "authority": "verified_record", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.status", "value": "placed", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "CONDITIONALLY_ELIGIBLE", "reasons": ["not_yet_packed"] } },
+    { "id": "packed", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "customer.identity_linked", "value": true, "authority": "verified_record", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.status", "value": "packed", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["already_packed"] } }
+  ]
+}

@@ -33,6 +33,13 @@ export const PERMISSIONS = [
   "evaluation.run",
   "evaluation.publish",
   "evaluation.held_out",
+  "decision_policy.read",
+  "decision_policy.author",
+  "decision_policy.approve",
+  "decision_policy.publish",
+  "decision.evaluate",
+  "decision.attest",
+  "decision.read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -40,7 +47,8 @@ export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
   tenant_admin: PERMISSIONS,
   membership_manager: ["membership.read", "membership.invite", "membership.change_status", "role.assign"],
   member: ["membership.read"],
-  support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review", "knowledge.read", "action.read", "action.request"],
+  support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review", "knowledge.read", "action.read", "action.request",
+    "decision.evaluate"],
   identity_steward: ["customer.read", "customer.read_sensitive", "customer.write", "customer.verify", "customer.merge"],
   knowledge_editor: ["knowledge.read", "knowledge.write"],
   knowledge_publisher: ["knowledge.read", "knowledge.publish"],
@@ -48,6 +56,8 @@ export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
   evaluation_author: ["evaluation.read", "evaluation.annotate", "evaluation.run"],
   evaluation_lead: ["evaluation.read", "evaluation.adjudicate", "evaluation.approve", "evaluation.publish"],
   evaluation_reviewer: ["evaluation.read", "evaluation.annotate", "evaluation.held_out"],
+  policy_author: ["decision_policy.read", "decision_policy.author"],
+  policy_approver: ["decision_policy.read", "decision_policy.approve", "decision_policy.publish", "decision.read"],
 };
 
 export function isPermission(value: unknown): value is Permission {

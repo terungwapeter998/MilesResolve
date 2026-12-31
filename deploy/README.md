@@ -366,3 +366,18 @@ runs started with `apps/eval-admin/cli.ts`; labelling, results, gate decisions a
 - Held-out datasets are kept outside the repository, or in `private-datasets/`.
 - To let a gate decision count for publication: `eval-admin trust-workspace yes "<reason>"`, then
   `eval-admin publish-evidence <gate-decision-id>`, then publish with `ai-admin` as usual.
+
+## Decision policies (Phase 15)
+
+A decision says what policy finds; it permits nothing, and no approval or execution rule reads it. Nothing is decided until
+a policy is published.
+
+- Grant `policy_author` and `policy_approver` to different people. The approver and publisher cannot be the author.
+- Workspace policies, through the console API under `/api/policies`: create a draft, `validate`, `test`, `submit`, `approve`,
+  `publish` (now or from `effectiveFrom`). `suspend` stops one at once; decisions then read POLICY_UNAVAILABLE. Someone else
+  lifts a suspension. To roll back, create a new draft from the older document.
+- Platform policies: `operator platform-policy-draft <file> <reason>` by one operator, then
+  `operator platform-policy <key> <version> publish <reason>` by another.
+- Ask with `POST /api/decisions`. `/api/decisions/<id>/replay` compares it with today's policies.
+- The files in `modules/policy/config/` are synthetic examples. Replace every threshold before any use.
+- Each policy document fits in 32,000 characters.

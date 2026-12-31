@@ -7,6 +7,7 @@ import { costMicros, frame, redact, reservedTokens, riskReasons, TASKS, validate
 import { TOOLS, validatePlan } from "../../modules/agent-runtime/api/index.ts";
 import { decide } from "../../modules/customer/api/index.ts";
 import { scoreForEvaluation } from "../../modules/interpretation/api/index.ts";
+import { evaluate, type DecisionContext, type DecisionFact, type PolicyDocument } from "../../modules/policy/api/index.ts";
 import { search, type Purpose } from "../../modules/knowledge/api/index.ts";
 import { JUDGE_PROMPT, JUDGE_SCHEMA, judgement, type Capability, type EvalCase, type Judge, type Output, type Target,
   type Tx } from "../../modules/evaluation/api/index.ts";
@@ -101,6 +102,20 @@ export const identityTarget: Target = {
   async execute(c) {
     const result = decide(c.input as unknown as Parameters<typeof decide>[0]);
     const value = { outcome: result.outcome, customerId: result.customerId ?? "none" };
+    return { value, text: JSON.stringify(value), rejected: null, ...FREE } satisfies Output & typeof FREE;
+  },
+};
+
+/** The deterministic engine on the case's own policy: pure, free and reproducible. What a case expects is written by a
+ * person from the requirement, and no model takes part in judging it. */
+export const policyTarget: Target = {
+  worstMicros: () => 0,
+  async execute(c) {
+    const input = c.input as { policy: PolicyDocument; facts: Omit<DecisionFact, "source">[]; context?: DecisionContext; at: string };
+    const owner = input.policy.layer === "tenant" || input.policy.layer === "tenant_config" ? "tenant" : "platform";
+    const result = evaluate([{ owner, key: input.policy.key, version: 0, sha256: "case", document: input.policy }],
+      input.facts.map((f) => ({ ...f, source: "case" })), input.context ?? {}, input.at);
+    const value = { outcome: result.outcome, reasons: result.reasons.join(",") };
     return { value, text: JSON.stringify(value), rejected: null, ...FREE } satisfies Output & typeof FREE;
   },
 };

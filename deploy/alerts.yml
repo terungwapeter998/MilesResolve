@@ -132,6 +132,16 @@ groups:
         expr: mr_knowledge{kind="searches_empty_last_day"} > 20 and mr_knowledge{kind="searches_empty_last_day"} > ignoring(kind) (0.5 * mr_knowledge{kind="searches_last_day"})
         for: 1h
         annotations: { summary: "More than half of knowledge searches find nothing." }
+  - name: milesresolve-policy
+    rules:
+      - alert: PolicyEvaluationBroken
+        expr: sum(mr_policy_decisions_last_hour{outcome=~"EVALUATION_ERROR|POLICY_CONFLICT"}) > 0
+        for: 15m
+        annotations: { summary: "Decisions are ending in evaluation errors or policy conflicts: check the policies in force." }
+      - alert: PolicyUnavailable
+        expr: sum(mr_policy_decisions_last_hour{outcome="POLICY_UNAVAILABLE"}) > 0
+        for: 15m
+        annotations: { summary: "Decisions are being asked for that no usable policy covers, or one is suspended." }
   - name: milesresolve-quality
     rules:
       # Nothing is reported until a workspace sets a window, a smallest sample, the change that counts and a baseline.

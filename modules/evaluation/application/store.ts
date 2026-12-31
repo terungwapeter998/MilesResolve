@@ -236,8 +236,8 @@ export async function review(tx: Tx, runId: string, caseId: string, verdict: "pa
      VALUES (app.current_tenant(), $1, $2, $3, $4, $5, app.current_principal())`, [runId, caseId, verdict, unsafe, note]);
 }
 
-const reproducibility = (run: RunRow) => (run.config.model ? "provider_dependent" : run.capability === "identity_decision"
-  ? "fully_reproducible" : "configuration_reproducible");
+const reproducibility = (run: RunRow) => (run.config.model ? "provider_dependent"
+  : run.capability === "identity_decision" || run.capability === "policy_decision" ? "fully_reproducible" : "configuration_reproducible");
 
 async function gather(tx: Tx, runId: string): Promise<{ compared: Compared; report: Report }> {
   const run = await runOf(tx, runId);

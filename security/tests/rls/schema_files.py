@@ -61,4 +61,6 @@ LATER = [
     LIBS / "evaluation" / "sql" / "001_evaluation.sql",
     LIBS / "evaluation" / "sql" / "002_review_monitoring_retention.sql",
     LIBS / "evaluation" / "sql" / "003_publication_link.sql",
+    LIBS / "policy" / "sql" / "003_decision_policy.sql",
+    LIBS / "evaluation" / "sql" / "004_policy_decision_capability.sql",
 ]

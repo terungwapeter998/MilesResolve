@@ -32,12 +32,16 @@ import { knowledgeRoutes } from "./knowledge-routes.ts";
 import { operationRoutes } from "./operation-routes.ts";
 import { aiOptionRoutes } from "./ai-option-routes.ts";
 import { evaluationRoutes } from "./evaluation-routes.ts";
+import { decisionRoutes } from "./decision-routes.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
 // A version carries a whole document: 200,000 characters, each at most six bytes in JSON,
 const MAX_DOCUMENT_BODY = 8_000_000; // also a PDF, Word or HTML file of under 6 MB, in base64
 const DOCUMENT_ROUTE = /^\/api\/knowledge\/documents\/[^/]+\/versions$/;
+// A decision policy is up to 32,000 characters, and a decision or simulation may carry up to 100 facts.
+const POLICY_ROUTE = /^\/api\/(policies(\/[^/]+\/\d+(\/simulate)?)?|decisions)$/;
+const MAX_POLICY_BODY = 256_000;
 type Tx = Parameters<Parameters<typeof withTenant>[2]>[0];
 type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown>;
   content: (receiptId: string) => Promise<string | null> }; // message words, through the content login
@@ -168,6 +172,7 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ...operationRoutes,
   ...aiOptionRoutes,
   ...evaluationRoutes,
+  ...decisionRoutes,
   ["GET", /^\/api\/messages$/, messages],
   ["GET", /^\/api\/messages\/([^/]+)$/, message],
   ["POST", /^\/api\/messages\/([^/]+)\/link$/, async (tx, i) => {
@@ -349,7 +354,8 @@ export function createConsoleHandler(deps: {
     if (!token) return send(401, { error: "sign in first" });
     try {
       let body: Record<string, unknown> = {};
-      if (req.method === "POST") body = await readJson(req, DOCUMENT_ROUTE.test(url.pathname) ? MAX_DOCUMENT_BODY : MAX_BODY);
+      if (req.method === "POST") body = await readJson(req, DOCUMENT_ROUTE.test(url.pathname) ? MAX_DOCUMENT_BODY
+        : POLICY_ROUTE.test(url.pathname) ? MAX_POLICY_BODY : MAX_BODY);
       // A PDF is read before the work's transaction opens, because it can take seconds, and only for someone who may add it.
       if (body.format === "pdf" && DOCUMENT_ROUTE.test(url.pathname)) {
         await withTenant(deps.appPool, token, (tx) => tx.query("SELECT app.require('knowledge.write')"));

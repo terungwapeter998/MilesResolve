@@ -1,0 +1,33 @@
+{
+  "key": "example-subscription-cancellation",
+  "name": "Subscription cancellation (example)",
+  "description": "Synthetic example of cancellation during and after a minimum term.",
+  "category": "subscriptions",
+  "decisionType": "subscription.cancellation",
+  "layer": "tenant",
+  "timeZone": "UTC",
+  "inputs": {
+    "subscription.status": { "type": "enum", "values": ["active", "cancelled"], "required": true, "accept": ["external_system", "human_verified"] },
+    "subscription.in_minimum_term": { "type": "boolean", "required": true, "accept": ["external_system", "human_verified"] }
+  },
+  "rules": [
+    { "id": "already-cancelled", "priority": 30, "when": { "fact": "subscription.status", "op": "eq", "value": "cancelled" }, "outcome": "REJECTED_BY_POLICY", "reason": "already_cancelled" },
+    { "id": "in-term", "priority": 20, "when": { "fact": "subscription.in_minimum_term", "op": "eq", "value": true }, "outcome": "CONDITIONALLY_ELIGIBLE", "reason": "within_minimum_term", "conditions": ["ends_at_minimum_term"] },
+    { "id": "free", "priority": 10, "when": { "fact": "subscription.in_minimum_term", "op": "eq", "value": false }, "outcome": "APPROVED_BY_POLICY", "reason": "term_completed" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "no_rule_matched" },
+  "tests": [
+    { "id": "cancelled", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "subscription.status", "value": "cancelled", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REJECTED_BY_POLICY", "reasons": ["already_cancelled"] } },
+    { "id": "in-term", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "subscription.status", "value": "active", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "subscription.in_minimum_term", "value": true, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "CONDITIONALLY_ELIGIBLE", "reasons": ["within_minimum_term"] } },
+    { "id": "after-term", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "subscription.status", "value": "active", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "subscription.in_minimum_term", "value": false, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["term_completed"] } },
+    { "id": "status-unknown", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "subscription.in_minimum_term", "value": false, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_ADDITIONAL_EVIDENCE", "reasons": ["facts_not_sufficient"] } }
+  ]
+}

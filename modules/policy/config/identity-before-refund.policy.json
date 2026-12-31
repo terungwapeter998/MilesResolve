@@ -1,0 +1,25 @@
+{
+  "key": "platform-identity-before-refund",
+  "name": "No refund eligibility without a linked customer (example)",
+  "description": "Synthetic platform-mandatory example: a refund is never found eligible for a message no customer is linked to.",
+  "category": "identity",
+  "decisionType": "refund.eligibility",
+  "layer": "platform_mandatory",
+  "timeZone": "UTC",
+  "inputs": {
+    "customer.identity_linked": { "type": "boolean", "required": true, "accept": ["verified_record"] }
+  },
+  "rules": [
+    { "id": "linked", "priority": 10, "when": { "fact": "customer.identity_linked", "op": "eq", "value": true }, "outcome": "APPROVED_BY_POLICY", "reason": "identity_linked" },
+    { "id": "not-linked", "priority": 5, "when": { "fact": "customer.identity_linked", "op": "eq", "value": false }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "identity_not_linked" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "identity_unknown" },
+  "tests": [
+    { "id": "is-linked", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "customer.identity_linked", "value": true, "authority": "verified_record", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["identity_linked"] } },
+    { "id": "is-not-linked", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "customer.identity_linked", "value": false, "authority": "verified_record", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["identity_not_linked"] } },
+    { "id": "claimed-by-customer", "at": "2027-01-11T12:00:00Z", "facts": [ { "name": "customer.identity_linked", "value": true, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_ADDITIONAL_EVIDENCE", "reasons": ["facts_not_sufficient"] } }
+  ]
+}

@@ -55,3 +55,5 @@ libs/retention/sql/002_derived.sql
 libs/evaluation/sql/001_evaluation.sql
 libs/evaluation/sql/002_review_monitoring_retention.sql
 libs/evaluation/sql/003_publication_link.sql
+libs/policy/sql/003_decision_policy.sql
+libs/evaluation/sql/004_policy_decision_capability.sql

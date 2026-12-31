@@ -1,0 +1,91 @@
+{
+  "key": "example-refund-eligibility",
+  "name": "Refund eligibility (example)",
+  "description": "Synthetic example. Not any business's policy; thresholds must be replaced before use.",
+  "category": "refunds",
+  "decisionType": "refund.eligibility",
+  "layer": "tenant",
+  "timeZone": "UTC",
+  "inputs": {
+    "delivery.status": { "type": "enum", "values": ["delivered", "lost", "in_transit"], "required": true, "accept": ["external_system", "human_verified"] },
+    "order.delivered_at": { "type": "timestamp", "required": false, "accept": ["external_system", "human_verified"] },
+    "item.condition": { "type": "enum", "values": ["as_sold", "damaged", "used"], "required": false, "accept": ["external_system", "human_verified"] },
+    "order.paid": { "type": "money", "required": true, "accept": ["external_system", "human_verified"] },
+    "refund.amount": { "type": "money", "required": true, "accept": ["customer_assertion", "external_system", "human_verified"] }
+  },
+  "rules": [
+    { "id": "exceeds-payment", "priority": 100, "when": { "fact": "refund.amount", "op": "gt", "value": { "fact": "order.paid" } }, "outcome": "REJECTED_BY_POLICY", "reason": "amount_exceeds_payment" },
+    { "id": "large-amount", "priority": 95, "when": { "fact": "refund.amount", "op": "gt", "value": { "amountMinor": 20000, "currency": "EUR" } }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "large_amount" },
+    { "id": "parcel-lost", "priority": 90, "when": { "fact": "delivery.status", "op": "eq", "value": "lost" }, "outcome": "APPROVED_BY_POLICY", "reason": "parcel_lost" },
+    { "id": "in-transit", "priority": 80, "when": { "fact": "delivery.status", "op": "eq", "value": "in_transit" }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "still_in_transit" },
+    { "id": "damaged-in-window", "priority": 60, "when": { "all": [ { "fact": "item.condition", "op": "eq", "value": "damaged" }, { "fact": "order.delivered_at", "op": "within_days", "value": 30 } ] }, "outcome": "APPROVED_BY_POLICY", "reason": "damaged_within_window" },
+    { "id": "unused-in-window", "priority": 50, "when": { "all": [ { "fact": "item.condition", "op": "eq", "value": "as_sold" }, { "fact": "order.delivered_at", "op": "within_days", "value": 14 } ] }, "outcome": "CONDITIONALLY_ELIGIBLE", "reason": "unused_within_window", "conditions": ["item_returned_first"] },
+    { "id": "window-passed", "priority": 40, "when": { "fact": "order.delivered_at", "op": "older_than_days", "value": 30 }, "outcome": "REJECTED_BY_POLICY", "reason": "outside_return_window" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "no_rule_matched" },
+  "tests": [
+    { "id": "over-paid", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "delivered", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 6000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REJECTED_BY_POLICY", "reasons": ["amount_exceeds_payment"] } },
+    { "id": "large", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "lost", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 30000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 25000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["large_amount"] } },
+    { "id": "lost", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "lost", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 3000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["parcel_lost"] } },
+    { "id": "in-transit", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "in_transit", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 3000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["still_in_transit"] } },
+    { "id": "damaged-day-30", "at": "2027-01-31T00:30:00Z", "facts": [
+      { "name": "delivery.status", "value": "delivered", "authority": "external_system", "observedAt": "2027-01-31T00:30:00Z" },
+      { "name": "order.delivered_at", "value": "2027-01-01T23:30:00Z", "authority": "external_system", "observedAt": "2027-01-31T00:30:00Z" },
+      { "name": "item.condition", "value": "damaged", "authority": "human_verified", "observedAt": "2027-01-31T00:30:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-31T00:30:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-31T00:30:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["damaged_within_window"] } },
+    { "id": "damaged-day-31", "at": "2027-02-01T00:30:00Z", "facts": [
+      { "name": "delivery.status", "value": "delivered", "authority": "external_system", "observedAt": "2027-02-01T00:30:00Z" },
+      { "name": "order.delivered_at", "value": "2027-01-01T23:30:00Z", "authority": "external_system", "observedAt": "2027-02-01T00:30:00Z" },
+      { "name": "item.condition", "value": "damaged", "authority": "human_verified", "observedAt": "2027-02-01T00:30:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-02-01T00:30:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-02-01T00:30:00Z" } ],
+      "expect": { "outcome": "REJECTED_BY_POLICY", "reasons": ["outside_return_window"] } },
+    { "id": "unused-day-10", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "delivered", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.delivered_at", "value": "2027-01-01T12:00:00Z", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "item.condition", "value": "as_sold", "authority": "human_verified", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "CONDITIONALLY_ELIGIBLE", "reasons": ["unused_within_window"] } },
+    { "id": "unused-day-20", "at": "2027-01-21T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "delivered", "authority": "external_system", "observedAt": "2027-01-21T12:00:00Z" },
+      { "name": "order.delivered_at", "value": "2027-01-01T12:00:00Z", "authority": "external_system", "observedAt": "2027-01-21T12:00:00Z" },
+      { "name": "item.condition", "value": "as_sold", "authority": "human_verified", "observedAt": "2027-01-21T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-21T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-21T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["no_rule_matched"] } },
+    { "id": "payment-unknown", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "lost", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 3000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_ADDITIONAL_EVIDENCE", "reasons": ["facts_not_sufficient"] } },
+    { "id": "customer-says-lost", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "lost", "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 3000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_ADDITIONAL_EVIDENCE", "reasons": ["facts_not_sufficient"] } },
+    { "id": "sources-disagree", "at": "2027-01-11T12:00:00Z", "facts": [
+      { "name": "delivery.status", "value": "lost", "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "delivery.status", "value": "delivered", "authority": "human_verified", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "order.paid", "value": { "amountMinor": 5000, "currency": "EUR" }, "authority": "external_system", "observedAt": "2027-01-11T12:00:00Z" },
+      { "name": "refund.amount", "value": { "amountMinor": 3000, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["facts_not_sufficient"] } }
+  ]
+}

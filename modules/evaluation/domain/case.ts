@@ -2,7 +2,7 @@
 import { findSensitive } from "../../../libs/foundation/src/sensitive-text.ts";
 
 export const CAPABILITIES = ["triage", "reply_draft", "interpret", "cited_reply", "agent_plan", "agent_compose",
-  "conversation_summary", "knowledge_retrieval", "identity_decision"] as const;
+  "conversation_summary", "knowledge_retrieval", "identity_decision", "policy_decision"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -86,6 +86,9 @@ function inputProblem(capability: Capability, input: Record<string, unknown>): s
       ? null : "needs authoritative, identifiers and links";
   }
   if (capability === "knowledge_retrieval") return text("query") ? null : "needs a query";
+  if (capability === "policy_decision") {
+    return object(input.policy) && Array.isArray(input.facts) && text("at") ? null : "needs policy, facts and at";
+  }
   if (capability === "conversation_summary") return strings(input.messages) && input.messages.length > 0 ? null : "needs messages";
   if (!text("message")) return "needs a message";
   if (capability === "cited_reply" && !(strings(input.passages) && input.passages.length > 0)) return "needs passages";

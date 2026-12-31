@@ -1,6 +1,7 @@
 // Platform operator commands for work that has stopped, legal holds and erasure of message content. Every write is made as a
 // named operator with a live second-factor session, which the database checks.
 import { readFileSync } from "node:fs";
+import { documentProblems, runPolicyTests, type PolicyDocument } from "../../modules/policy/api/index.ts";
 import { env, pool } from "../shared/runtime.ts";
 
 const [command, ...args] = process.argv.slice(2);
@@ -75,6 +76,42 @@ const commands: Record<string, () => Promise<unknown>> = {
     need(1);
     return write(async (q) => console.table(await q(
       "SELECT id, receipt_id, operator, reason, at, released_at FROM app.content_hold WHERE tenant_id = $1 ORDER BY at DESC LIMIT 200", [args[0]])));
+  },
+  // platform-policies: every platform decision policy version and its state
+  "platform-policies": () => write(async (q) => console.table(await q(
+    `SELECT policy_key, version, state, decision_type, layer, effective_from, effective_to, author, operator
+     FROM ai.platform_policy_version ORDER BY policy_key, version DESC LIMIT 200`))),
+  // platform-policy-draft <policy.json> <reason>: checks the document and its own cases, then stores a draft
+  "platform-policy-draft": () => {
+    need(2);
+    const document = JSON.parse(readFileSync(args[0]!, "utf8")) as PolicyDocument;
+    const problems = documentProblems(document, "platform");
+    if (problems.length > 0) throw new Error(problems.join("\n"));
+    const tested = runPolicyTests({ owner: "platform", key: document.key, version: 0, sha256: "unsaved", document });
+    if (!tested.passed) throw new Error(`its cases do not pass:\n${JSON.stringify(tested, null, 2)}`);
+    return write(async (q) => console.table(await q(
+      `INSERT INTO ai.platform_policy_version (policy_key, version, decision_type, layer, document, sha256, author, operator, reason)
+       VALUES ($1, 0, $2, $3, $4, '', $5, $5, $6) RETURNING policy_key, version`,
+      [document.key, document.decisionType, document.layer, JSON.stringify(document), operator(), args[1]])));
+  },
+  // platform-policy <key> <version> <publish|suspend|resume|retire> <reason>. A different operator publishes than wrote it.
+  "platform-policy": () => {
+    need(4);
+    const state = ({ publish: "published", suspend: "suspended", resume: "published", retire: "retired" } as Record<string, string>)[args[2]!];
+    if (!state) throw new Error("say publish, suspend, resume or retire");
+    return write(async (q) => {
+      // a version published under another engine is tested again with this one before it goes live
+      if (args[2] === "publish") {
+        const found = (await q("SELECT document, sha256 FROM ai.platform_policy_version WHERE policy_key = $1 AND version = $2",
+          [args[0], Number(args[1])]))[0] as { document: PolicyDocument; sha256: string } | undefined;
+        if (!found || !runPolicyTests({ owner: "platform", key: args[0]!, version: Number(args[1]), ...found }).passed) {
+          throw new Error("no such version, or its cases do not pass with this engine");
+        }
+      }
+      const done = await q(`UPDATE ai.platform_policy_version SET state = $3, operator = $4, reason = $5
+        WHERE policy_key = $1 AND version = $2 RETURNING version`, [args[0], Number(args[1]), state, operator(), args[3]]);
+      if (done.length === 0) throw new Error("no such version");
+    });
   },
   // erase <tenant> <receipt> <reason>. Refused while the content is on hold.
   erase: () => {

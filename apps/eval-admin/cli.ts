@@ -8,12 +8,13 @@ import { fileURLToPath } from "node:url";
 import { withTenant } from "../../libs/tenant-context/src/with-tenant.ts";
 import { costMicros, createProvider, type Provider, type TaskName } from "../../modules/ai-runtime/api/index.ts";
 import { RULESET } from "../../modules/customer/api/index.ts";
+import { ENGINE_VERSION } from "../../modules/policy/api/index.ts";
 import { STRATEGY, type Purpose } from "../../modules/knowledge/api/index.ts";
 import { adjudicate, agreement, annotate, approveVersion, cancelRun, casesOf, createRun, datasets, decideGate, deprecateVersion,
   DETERMINISTIC, execute, fromLegacy, limitsOf, loadScenarios, markdown, publishReport, REFERENCE, register, regressionFor,
   review, RUBRIC_VERSION, runOf, setBaseline, type Capability, type Deps, type Tx } from "../../modules/evaluation/api/index.ts";
 import { env, observability, pool, tokenMinter } from "../shared/runtime.ts";
-import { identityTarget, judge, MODEL_CAPABILITIES, modelTarget, retrievalTarget, type Model } from "./adapters.ts";
+import { identityTarget, judge, MODEL_CAPABILITIES, modelTarget, policyTarget, retrievalTarget, type Model } from "./adapters.ts";
 
 const [command, ...args] = process.argv.slice(2);
 const OFFLINE = new Set(["convert", "scenarios"]);
@@ -134,6 +135,8 @@ async function settle(s: Session, capability: Capability, given: Record<string, 
     if (capability === "knowledge_retrieval") {
       config.retrievalStrategy = STRATEGY;
       config.purpose = given.purpose ?? "support";
+    } else if (capability === "policy_decision") {
+      config.engineVersion = ENGINE_VERSION;
     } else config.ruleset = RULESET;
   }
   limitsOf(config);
@@ -146,6 +149,7 @@ async function perform(s: Session, runId: string) {
   let deps: Deps;
   const base = { inTenant: s.inTenant, log };
   if (run.capability === "identity_decision") deps = { ...base, target: identityTarget };
+  else if (run.capability === "policy_decision") deps = { ...base, target: policyTarget };
   else if (run.capability === "knowledge_retrieval") deps = { ...base, target: retrievalTarget(s.inTenant, run.config.purpose as Purpose) };
   else {
     const chosen = await model(s, run.config.model as string);

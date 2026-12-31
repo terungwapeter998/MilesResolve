@@ -125,5 +125,10 @@
   "app.eval_signal_baseline": "evaluation",
   "app.eval_sample": "evaluation",
   "app.eval_sample_review": "evaluation",
-  "ai.evaluation_workspace": "evaluation"
+  "ai.evaluation_workspace": "evaluation",
+  "app.decision_policy_version": "policy",
+  "app.decision_policy_event": "policy",
+  "app.decision_policy_test_run": "policy",
+  "app.decision_record": "policy",
+  "ai.platform_policy_version": "policy"
 }

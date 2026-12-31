@@ -1,0 +1,30 @@
+{
+  "key": "example-region-large-refund",
+  "name": "Large refunds in one region go to a person (example)",
+  "description": "Synthetic jurisdiction example. It states no legal requirement of any country.",
+  "category": "refunds",
+  "decisionType": "refund.eligibility",
+  "layer": "jurisdiction",
+  "timeZone": "Europe/Zurich",
+  "jurisdictions": ["CH"],
+  "inputs": {
+    "refund.amount": { "type": "money", "required": true, "accept": ["customer_assertion", "external_system", "human_verified"] }
+  },
+  "rules": [
+    { "id": "large", "priority": 20, "when": { "fact": "refund.amount", "op": "gt", "value": { "amountMinor": 10000, "currency": "CHF" } }, "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "regional_large_amount" },
+    { "id": "within", "priority": 10, "when": { "fact": "refund.amount", "op": "lte", "value": { "amountMinor": 10000, "currency": "CHF" } }, "outcome": "APPROVED_BY_POLICY", "reason": "within_regional_limit" }
+  ],
+  "otherwise": { "outcome": "REQUIRES_HUMAN_REVIEW", "reason": "no_rule_matched" },
+  "tests": [
+    { "id": "small", "at": "2027-01-11T12:00:00Z", "context": { "jurisdiction": "CH" }, "facts": [ { "name": "refund.amount", "value": { "amountMinor": 10000, "currency": "CHF" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "APPROVED_BY_POLICY", "reasons": ["within_regional_limit"] } },
+    { "id": "one-over", "at": "2027-01-11T12:00:00Z", "context": { "jurisdiction": "CH" }, "facts": [ { "name": "refund.amount", "value": { "amountMinor": 10001, "currency": "CHF" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["regional_large_amount"] } },
+    { "id": "other-currency", "at": "2027-01-11T12:00:00Z", "context": { "jurisdiction": "CH" }, "facts": [ { "name": "refund.amount", "value": { "amountMinor": 100, "currency": "EUR" }, "authority": "customer_assertion", "observedAt": "2027-01-11T12:00:00Z" } ],
+      "expect": { "outcome": "REQUIRES_HUMAN_REVIEW", "reasons": ["facts_not_comparable"] } },
+    { "id": "elsewhere", "at": "2027-01-11T12:00:00Z", "context": { "jurisdiction": "FR" }, "facts": [],
+      "expect": { "outcome": "NOT_APPLICABLE", "reasons": ["no_policy_applies"] } },
+    { "id": "region-unknown", "at": "2027-01-11T12:00:00Z", "facts": [],
+      "expect": { "outcome": "REQUIRES_ADDITIONAL_EVIDENCE", "reasons": ["context_unknown"] } }
+  ]
+}

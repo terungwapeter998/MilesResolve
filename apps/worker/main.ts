@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { relayOnce } from "../../libs/events/src/relay.ts";
 import { purgeByRetention } from "../../libs/retention/src/purge.ts";
 import { assess, monitoring, sample } from "../../modules/evaluation/api/index.ts";
+import { decisionStats } from "../../modules/policy/api/index.ts";
 import { expireCustomers, identityStats, tenantsWithRetention } from "../../modules/customer/api/index.ts";
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
 import { interpretationStats } from "../../modules/interpretation/api/index.ts";
@@ -124,6 +125,12 @@ async function report() {
   for (const s of await interpretationStats(maintenance)) metrics.gauge("mr_interpretation", { kind: s.kind }, s.value);
   for (const s of await knowledgeStats(maintenance)) metrics.gauge("mr_knowledge", { kind: s.kind }, s.value);
   for (const [signal, count] of changedSignals) metrics.gauge("mr_ai_quality_changed", { signal }, count);
+  // Every outcome is reported, so that one which stops occurring reads as zero and not as its last value.
+  const decided = new Map((await decisionStats(maintenance)).map((s) => [s.outcome, s.n]));
+  for (const outcome of ["APPROVED_BY_POLICY", "REJECTED_BY_POLICY", "CONDITIONALLY_ELIGIBLE", "REQUIRES_ADDITIONAL_EVIDENCE",
+    "REQUIRES_HUMAN_REVIEW", "INDETERMINATE", "NOT_APPLICABLE", "POLICY_CONFLICT", "POLICY_UNAVAILABLE", "EVALUATION_ERROR"]) {
+    metrics.gauge("mr_policy_decisions_last_hour", { outcome }, decided.get(outcome) ?? 0);
+  }
 }
 
 async function expire() {
