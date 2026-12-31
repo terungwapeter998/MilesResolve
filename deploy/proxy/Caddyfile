@@ -1,0 +1,26 @@
+# TLS in front of the console, the identity provider and intake. Names and certificates come from the environment and from
+# deploy/secrets/tls/ (fullchain.pem and privkey.pem, covering all three names); nothing is requested from a certificate authority.
+{
+	auto_https disable_certs
+	admin off
+}
+
+https://{$MR_CONSOLE_HOST} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy console:8081
+}
+
+https://{$MR_IDP_HOST} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+	header Strict-Transport-Security "max-age=31536000"
+	# the administration console is reached through the loopback port, not from outside
+	@admin path /admin /admin/* /realms/master /realms/master/*
+	respond @admin 404
+	reverse_proxy keycloak:8080
+}
+
+https://{$MR_INGEST_HOST} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+	reverse_proxy ingest:8080
+}

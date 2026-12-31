@@ -1,6 +1,9 @@
 // The one contract every provider adapter implements. No provider type appears outside adapters/.
 export type ProviderName = "openai" | "anthropic" | "gemini";
-export type Capability = "text" | "structured_output" | "tools";
+export type Capability = "text" | "structured_output" | "tools" | "image_input" | "audio_input";
+export type MediaType = "image/png" | "image/jpeg" | "image/webp" | "audio/wav" | "audio/mpeg";
+/** A picture or a recording. Untrusted, like `input`, and nothing in it can be redacted. */
+export interface Media { mediaType: MediaType; data: Uint8Array }
 
 export interface ToolDefinition { name: string; description: string; inputSchema: Schema }
 export interface Schema {
@@ -19,6 +22,9 @@ export interface ModelRequest {
   maxOutputTokens: number;
   schema?: { name: string; schema: Schema };
   tools?: ToolDefinition[];
+  media?: Media[];
+  /** Read the answer as it is produced. The caller still gets only a whole answer, or an error. */
+  stream?: boolean;
 }
 
 export interface Usage { inputTokens: number; outputTokens: number }

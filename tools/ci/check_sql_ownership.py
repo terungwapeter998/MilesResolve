@@ -14,12 +14,13 @@ ROOT = Path(__file__).resolve().parents[2]
 OWNER = {
     "identity-access": "BC-02 identity-access", "interaction": "BC-03 interaction", "customer": "BC-04 customer",
     "knowledge": "BC-06 knowledge", "ai-runtime": "BC-07 ai-runtime", "interpretation": "BC-08 interpretation",
-    "agent-runtime": "agent-runtime", "policy": "policy", "approval": "approval", "execution": "execution",
+    "agent-runtime": "agent-runtime", "policy": "policy", "approval": "approval", "execution": "execution", "workflow": "workflow",
 }
 ALLOWED = {
     # a send reads the approved draft, its approval, its destination and the message it answers
     ("execution", "app.ai_proposal"), ("execution", "app.approval"), ("execution", "app.delivery_endpoint"),
     ("execution", "app.inbound_receipt"),
+    ("execution", "app.operation_endpoint"),  # a further action is sent to the endpoint the operator configured
 }
 TABLE = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+((?:app|app_private|ai|identity|platform|events|identity_resolution)\.[a-z_]+)\b")
 

@@ -1,7 +1,10 @@
 // Takes one queued task to a proposal or a recorded failure. No database transaction is held while a provider is called.
-import { ProviderError, TRANSIENT, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
-import { backoffMs, classify, costMicros, frame, ineligible, MAX_TRIES, passing, redact, reservedTokens, retryable, riskReasons, TASKS,
-  validate, withPassages, type Breaker, type ModelRecord, type QueueTask, type TaskName, type TenantPolicy } from "../domain/rules.ts";
+import { createHash } from "node:crypto";
+import { ProviderError, TRANSIENT, type Media, type ModelResponse, type Provider, type ProviderName } from "../domain/contract.ts";
+import { mediaCapabilities, mediaDigest, mediaProblem, mediaTokens } from "../domain/media.ts";
+import { ATTACHED, backoffMs, classify, costMicros, frame, ineligible, MAX_TRIES, passing, redact, reservedTokens, retryable, riskReasons,
+  TASKS, validate, withMessages, withPassages, type Breaker, type ModelRecord, type QueueTask, type TaskName,
+  type TenantPolicy } from "../domain/rules.ts";
 import type { Span } from "../../../libs/foundation/src/sensitive-text.ts";
 
 export interface Tx { query(text: string, params?: unknown[]): Promise<unknown> }
@@ -19,7 +22,16 @@ export interface Deps {
   agent?: (run: AgentRun) => Promise<{ ok: boolean; outcome: string }>; // supplied by the host: the agent runtime
   /** Called in the transaction that ends an agent task without success, so that the host can announce what happened. */
   agentEnded?: (tx: Tx, end: { taskId: string; correlationId: string; outcome: string }) => Promise<void>;
+  /** Stream answers from providers. They are still checked whole before anything uses them. */
+  streaming?: boolean;
+  /** Supplied by the host: the pictures and recordings of a message. Asked only when the workspace allows them. */
+  media?: (receiptId: string) => Promise<Media[]>;
 }
+// Attachments go only with tasks whose answer does not have to quote the text it rests on.
+const TAKES_MEDIA: ReadonlySet<TaskName> = new Set(["triage", "reply_draft"]);
+// Answers drawn from one message only, so that erasing that message can remove them.
+const CACHEABLE: ReadonlySet<TaskName> = new Set(["triage", "reply_draft", "interpret", "cited_reply"]);
+const MAX_CACHED_BYTES = 32_000;
 /** What the agent runtime is given: the message, who asked, and a way to ask a model under this task's budget and policy. */
 export interface AgentRun {
   taskId: string; receiptId: string; requestedBy: string; correlationId: string; content: string;
@@ -75,7 +87,7 @@ export async function requestAgain(tx: Tx, task: QueueTask, receiptId: string, c
     [task, receiptId]))[0];
   await tx.query("SELECT app.require('ai.use')"); // the early return below would otherwise skip the database's check
   const last = await latest();
-  if (last && (last.status === "queued" || last.status === "running")) return last.id;
+  if (last && ["queued", "running", "paused"].includes(last.status)) return last.id;
   return await enqueue(tx, task, receiptId, correlationId, last ? last.generation + 1 : 0)
     ?? (await latest())!.id; // somebody else asked at the same moment
 }
@@ -83,6 +95,9 @@ export async function requestAgain(tx: Tx, task: QueueTask, receiptId: string, c
 interface Plan {
   id: string; task: TaskName; receiptId: string; system: string; input: string; raw: string; models: ModelRecord[];
   sent: string; spans: Span[]; references: Reference[]; generation: number; correlationId: string; promptVersion: number; routeVersion: number;
+  media?: Media[];
+  sources?: string[];       // the messages of a summary: M1 is the first
+  cacheKey?: string;        // set only when the workspace keeps answers
 }
 
 const finish = (tx: Tx, id: string, status: "succeeded" | "failed" | "denied", outcome: string) =>
@@ -106,16 +121,16 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | { agent: Omit<AgentRu
     return "done" as const;
   };
 
-  const policy = rows<TenantPolicy>(await tx.query(
-    `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays", regions
-     FROM app.ai_policy`))[0];
+  const policy = rows<TenantPolicy>(await tx.query(POLICY))[0];
   if (!policy?.enabled) return deny("ai_disabled");
   if (t.task !== "agent_reply" && NEEDS_SINK.has(t.task) && !deps.sinks?.[t.task]) return deny("no_sink");
   // An earlier run of this task sent a request the provider may bill. It is never sent again without a person asking: the
   // task ends here, and an attempt left without an outcome is recorded as unknown, keeping its whole reservation.
   const sent = rows<{ unknown: boolean }>(await tx.query(
     `SELECT outcome IS NULL OR outcome IN ('timeout', 'unavailable', 'malformed_response') AS unknown
-     FROM app.ai_attempt WHERE task_id = $1 AND (outcome IS NULL OR cost_micros > 0)`, [t.id]));
+     FROM app.ai_attempt WHERE task_id = $1 AND (outcome IS NULL OR cost_micros > 0)
+       -- what was settled before a person paused and resumed the task was not lost: it was set aside on purpose
+       AND started_at > coalesce((SELECT resumed_at FROM app.ai_task WHERE id = $1), '-infinity')`, [t.id]));
   if (sent.length > 0) {
     await tx.query(
       `UPDATE app.ai_attempt SET outcome = 'submission_unknown', cost_micros = reserved_micros, estimated = true, finished_at = now()
@@ -125,6 +140,25 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | { agent: Omit<AgentRu
     await ended(outcome);
     deps.log("ai.task_failed", { code: outcome });
     return "done";
+  }
+  if (t.task === "conversation_summary") {
+    if (!policy.conversationSummaries) return deny("summaries_off");
+    const sources = rows<{ id: string }>(await tx.query(
+      "SELECT receipt_id AS id FROM app.ai_summary_source WHERE task_id = $1 ORDER BY position", [t.id])).map((s) => s.id);
+    if (sources.length === 0) return deny("no_content");
+    const contents: string[] = [];
+    for (const id of sources) {
+      const text = await deps.content(id);
+      if (text === null) return deny("no_content"); // a summary of part of what was asked for would mislead
+      contents.push(text);
+    }
+    const found = contents.map(redact);
+    const input = withMessages(found.map((f) => f.text));
+    const raw = contents.join("\n");
+    const chosen = await choose(deps, tx, t.id, t.task, policy, raw, [...new Set(found.flatMap((f) => f.found))], input);
+    if (typeof chosen === "string") return deny(chosen);
+    return { id: t.id, task: t.task, receiptId: t.receiptId, input, raw, sent: input, spans: [], references: [], sources,
+      generation: t.generation, correlationId: t.correlationId, ...chosen };
   }
   const content = await deps.content(t.receiptId);
   if (content === null) return deny("no_content");
@@ -138,24 +172,33 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | { agent: Omit<AgentRu
   const found = redact(content);
   const references = NEEDS_REFERENCES.has(t.task) ? await deps.references?.[t.task]?.(tx, found.text) ?? [] : [];
   if (NEEDS_REFERENCES.has(t.task) && references.length === 0) return deny("no_source");
-  const input = references.length ? withPassages(found.text, references) : frame(found.text);
-  const chosen = await choose(deps, tx, t.id, t.task, policy, content, found.found, input);
+  const media = policy.mediaInput && deps.media && TAKES_MEDIA.has(t.task) ? await deps.media(t.receiptId) : [];
+  const refused = mediaProblem(media);
+  if (refused) return deny(refused);
+  const input = (references.length ? withPassages(found.text, references) : frame(found.text)) + (media.length ? ATTACHED : "");
+  const chosen = await choose(deps, tx, t.id, t.task, policy, content, found.found, input, media);
   if (typeof chosen === "string") return deny(chosen);
   return { id: t.id, task: t.task, receiptId: t.receiptId, input, raw: content, sent: found.text, spans: found.spans, references,
-    generation: t.generation, correlationId: t.correlationId, ...chosen };
+    generation: t.generation, correlationId: t.correlationId, ...chosen, ...(media.length ? { media } : {}),
+    ...(policy.responseCache && CACHEABLE.has(t.task)
+      ? { cacheKey: createHash("sha256").update(input).update("\0").update(mediaDigest(media)).digest("hex") } : {}) };
 }
 
-const POLICY = `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays", regions
+const POLICY = `SELECT enabled, providers, max_classification AS "maxClassification", max_retention_days AS "maxRetentionDays", regions,
+     media_input AS "mediaInput", response_cache AS "responseCache", conversation_summaries AS "conversationSummaries"
      FROM app.ai_policy`;
 
 /** The route and the models that may take this request, recorded on the task; or why there are none. */
-async function choose(deps: Deps, tx: Tx, taskId: string, name: TaskName, policy: TenantPolicy, raw: string, found: string[], input: string):
+async function choose(deps: Deps, tx: Tx, taskId: string, name: TaskName, policy: TenantPolicy, raw: string, found: string[], input: string,
+  media: readonly Media[] = []):
   Promise<Pick<Plan, "system" | "models" | "promptVersion" | "routeVersion"> | "no_route" | "no_eligible_model"> {
   const route = rows<{ version: number; promptVersion: number; models: string[]; system: string }>(await tx.query(
     `SELECT r.version, r.prompt_version AS "promptVersion", r.models, p.system FROM ai.route r
      JOIN ai.prompt p ON p.task = r.task AND p.version = r.prompt_version WHERE r.task = $1 ORDER BY r.version DESC LIMIT 1`, [name]))[0];
   if (!route) return "no_route";
-  const classification = classify(raw, found);
+  // Nothing can be redacted from a picture or a recording, so it is treated as the most sensitive kind of data.
+  const classification = media.length ? "sensitive" : classify(raw, found);
+  const needed = mediaCapabilities(media);
   const records = rows<ModelRecord>(await tx.query(
     `SELECT m.id, m.provider, m.model_id AS "modelId", m.state, m.capabilities, m.max_output_tokens AS "maxOutputTokens",
             m.timeout_ms AS "timeoutMs", m.input_micros_per_mtok::float8 AS "inputPrice", m.output_micros_per_mtok::float8 AS "outputPrice",
@@ -165,14 +208,19 @@ async function choose(deps: Deps, tx: Tx, taskId: string, name: TaskName, policy
                       ORDER BY e.id DESC LIMIT 1), false) AS "evaluationPassed"
      FROM ai.model m WHERE m.id = ANY ($1) ORDER BY array_position($1, m.id)`, [route.models, name, route.promptVersion]));
   const configured = new Set(deps.providers.keys());
-  const inputTokens = reservedTokens(route.system + input + JSON.stringify(TASKS[name].schema));
-  const why = records.map((m) => [m.id, ineligible(m, policy, { classification, configured, inputTokens })] as const);
+  const inputTokens = reservedTokens(route.system + input + JSON.stringify(TASKS[name].schema)) + mediaTokens(media);
+  const why = records.map((m) => {
+    const reasons = ineligible(m, policy, { classification, configured, inputTokens, media: needed });
+    // What the operator declared for the model, the adapter must also be able to send.
+    if (needed.some((c) => !deps.providers.get(m.provider)?.capabilities.has(c))) reasons.push("no_media_input");
+    return [m.id, reasons] as const;
+  });
   // An agent task makes several calls under different routes: each attempt records its own versions, so the task's stay empty.
   // `routing` is the latest choice; the database reads its classification when the attempt is made.
   const own = name !== "agent_plan" && name !== "agent_compose";
   await tx.query("UPDATE app.ai_task SET route_version = $2, prompt_version = $3, routing = $4 WHERE id = $1",
     [taskId, own ? route.version : null, own ? route.promptVersion : null,
-      JSON.stringify({ classification, redacted: found, excluded: Object.fromEntries(why) })]);
+      JSON.stringify({ classification, redacted: found, excluded: Object.fromEntries(why), ...(needed.length ? { media: needed } : {}) })]);
   const models = records.filter((_, i) => why[i]![1].length === 0);
   if (models.length === 0) return "no_eligible_model";
   return { system: route.system, models, promptVersion: route.promptVersion, routeVersion: route.version };
@@ -180,14 +228,14 @@ async function choose(deps: Deps, tx: Tx, taskId: string, name: TaskName, policy
 
 type Tried = { response: ModelResponse } | { failed: string; next: boolean; waitMs?: number };
 
-type Call = Pick<Plan, "id" | "task" | "system" | "input" | "models" | "routeVersion" | "promptVersion"> & { kind?: string };
+type Call = Pick<Plan, "id" | "task" | "system" | "input" | "models" | "routeVersion" | "promptVersion" | "media"> & { kind?: string };
 
 async function attempt(deps: Deps, plan: Call, m: ModelRecord, signal?: AbortSignal): Promise<Tried> {
   if (signal?.aborted) return { failed: "aborted", next: false }; // nothing is reserved or sent
   const spec = TASKS[plan.task];
   const maxOutputTokens = Math.min(spec.maxOutputTokens, m.maxOutputTokens);
   // The schema is sent too, and is billed.
-  const worstInput = reservedTokens(plan.system + plan.input + JSON.stringify(spec.schema));
+  const worstInput = reservedTokens(plan.system + plan.input + JSON.stringify(spec.schema)) + mediaTokens(plan.media ?? []);
   // The price comes back from the row: the database stamps what was current, and that is what the attempt is costed with.
   let id: string, price: { inputPrice: number; outputPrice: number };
   try {
@@ -217,7 +265,8 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord, signal?: AbortSig
 
   try {
     const response = await deps.providers.get(m.provider)!.generate({ model: m.modelId, system: plan.system, input: plan.input,
-      maxOutputTokens, schema: { name: plan.task, schema: spec.schema } },
+      maxOutputTokens, schema: { name: plan.task, schema: spec.schema },
+      ...(plan.media ? { media: plan.media } : {}), ...(deps.streaming ? { stream: true } : {}) },
     signal ? AbortSignal.any([signal, AbortSignal.timeout(m.timeoutMs)]) : AbortSignal.timeout(m.timeoutMs));
     deps.breaker.succeeded(m.id);
     await settle(response.finish === "complete" ? "ok" : response.finish, response, true);
@@ -294,6 +343,8 @@ export async function runNext(deps: Deps): Promise<boolean> {
     const run = plan.agent;
     const result = await deps.agent!({ ...run,
       ask: (name, input, retrieved, options) => ask(deps, run, name, input, retrieved, options) });
+    // Paused: the database moved the task with the run. It is not finished, and may already have been resumed.
+    if (!result.ok && result.outcome === "paused") return true;
     await deps.inTenant(async (tx) => {
       await finish(tx, run.taskId, result.ok ? "succeeded" : "failed", result.outcome);
       if (!result.ok) await deps.agentEnded?.(tx, { taskId: run.taskId, correlationId: run.correlationId, outcome: result.outcome });
@@ -302,10 +353,14 @@ export async function runNext(deps: Deps): Promise<boolean> {
     return true;
   }
 
-  const got = await call(deps, plan);
+  // An answer this workspace already has for the same model, prompt and input is checked and used like a new one; nothing
+  // is sent. Whether the workspace and the model may still be used was decided a moment ago, above.
+  const kept = plan.cacheKey === undefined ? undefined : await deps.inTenant((tx) => cached(tx, plan));
+  const got = kept ? { response: { finish: "complete" as const, text: kept.answer }, model: kept.model } : await call(deps, plan);
+  if (kept) deps.log("ai.cache_hit", { provider: kept.model.provider });
   // A refusal or a bad answer is an answer. It is not sent elsewhere to find a model that will comply.
   const outcome = "failed" in got ? got.failed
-    : got.response.finish === "complete" ? await conclude(deps, plan, got.model, got.response.text) : got.response.finish;
+    : got.response.finish === "complete" ? await conclude(deps, plan, got.model, got.response.text, !kept) : got.response.finish;
   // Too busy is not a fault of this task: it goes back to wait.
   if (outcome === "concurrency_limit") {
     await deps.inTenant((tx) => tx.query("UPDATE app.ai_task SET status = 'queued' WHERE id = $1 AND status = 'running'", [plan.id]));
@@ -320,7 +375,17 @@ export async function runNext(deps: Deps): Promise<boolean> {
 
 const DONE = "";
 
-async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string): Promise<string> {
+/** Row security keeps this to the current workspace's own answers. */
+async function cached(tx: Tx, plan: Plan): Promise<{ answer: string; model: ModelRecord } | undefined> {
+  const hit = rows<{ answer: string; model: string }>(await tx.query(
+    `SELECT answer, model FROM app.ai_response_cache WHERE task = $1 AND prompt_version = $2 AND input_sha256 = $3 AND model = ANY ($4)
+     ORDER BY array_position($4, model) LIMIT 1`, [plan.task, plan.promptVersion, plan.cacheKey, plan.models.map((m) => m.id)]))[0];
+  if (!hit) return undefined;
+  await tx.query(`UPDATE app.ai_task SET routing = routing || '{"cached": true}' WHERE id = $1 AND status = 'running'`, [plan.id]);
+  return { answer: hit.answer, model: plan.models.find((m) => m.id === hit.model)! };
+}
+
+async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string, fresh: boolean): Promise<string> {
   const checked = validate(plan.task, text, plan.input);
   if (!checked.ok) return `invalid_${checked.problem}`;
   const reasons = riskReasons(plan.raw);
@@ -330,12 +395,31 @@ async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string
     if (open.length === 0) return DONE;
     // The message may have been erased while the model was working.
     if (await deps.content(plan.receiptId) === null) { await finish(tx, plan.id, "denied", "no_content"); return DONE; }
+    // Kept with the answer's own transaction, so that nothing is kept for an answer that was not stored.
+    const keep = async () => {
+      if (!fresh || plan.cacheKey === undefined || Buffer.byteLength(text) > MAX_CACHED_BYTES) return;
+      await tx.query(
+        `INSERT INTO app.ai_response_cache (tenant_id, task, model, prompt_version, input_sha256, receipt_id, answer)
+         VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+        [plan.task, model.id, plan.promptVersion, plan.cacheKey, plan.receiptId, text]);
+    };
+    if (plan.task === "conversation_summary") {
+      const points = (checked.value.points as { text: string; messages: string[] }[])
+        .map((p) => ({ text: p.text, receiptIds: p.messages.map((label) => plan.sources![Number(label.slice(1)) - 1]!) }));
+      await tx.query(
+        `INSERT INTO app.ai_summary (tenant_id, task_id, conversation_id, points, model, prompt_version)
+         VALUES (app.current_tenant(), $1, $2, $3, $4, $5)`,
+        [plan.id, plan.receiptId, JSON.stringify(points), model.id, plan.promptVersion]);
+      await finish(tx, plan.id, "succeeded", "recorded");
+      return DONE;
+    }
     const sink = deps.sinks?.[plan.task];
     if (sink) {
       const problem = await sink(tx, { taskId: plan.id, receiptId: plan.receiptId, generation: plan.generation, value: checked.value,
         sent: plan.sent, original: plan.raw, spans: plan.spans, riskReasons: reasons, model: model.id,
         promptVersion: plan.promptVersion, routeVersion: plan.routeVersion, correlationId: plan.correlationId });
       if (problem) return problem;
+      await keep();
       await finish(tx, plan.id, "succeeded", "recorded");
       return DONE;
     }
@@ -349,6 +433,7 @@ async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string
       `INSERT INTO app.ai_proposal (tenant_id, task_id, receipt_id, kind, payload, risk, risk_reasons)
        VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`,
       [plan.id, plan.receiptId, plan.task, JSON.stringify(payload), reasons.some((r) => r !== "model_asked") ? "high" : "normal", reasons]);
+    await keep();
     await finish(tx, plan.id, "succeeded", "proposed");
     return DONE;
   });

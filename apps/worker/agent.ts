@@ -1,7 +1,8 @@
 // Connects the agent runtime to the database, the model gateway and the three tools. The read tools run with a token for
 // the person who asked, so the database itself applies that person's permissions and records their access.
 import {
-  addSources, beginStep, blockedTools, cancelRequested, createRun, endStep, execute, moveRun, type Definition, type Ports,
+  addSources, beginStep, blockedTools, cancelRequested, createRun, endStep, execute, moveRun, pauseRequested, stepsRecorded,
+  type Definition, type Ports,
 } from "../../modules/agent-runtime/api/index.ts";
 import { publish } from "../../libs/events/src/publish.ts";
 import { approvedReplies, frame, redact, storeAgentDraft, withPassages, type AgentRun } from "../../modules/ai-runtime/api/index.ts";
@@ -27,6 +28,7 @@ export async function runAgent(run: AgentRun, system: Run, asRequester: Run, log
     return { ok: false, outcome: message };
   }
   if (!definition) return { ok: false, outcome: "interrupted" };
+  const earlier = await system((tx) => stepsRecorded(tx, taskId)); // not zero only for a resumed run
 
   const message = redact(run.content).text;
   let needsHuman = false, asksCustomer = false, gatewayFailure = "";
@@ -62,17 +64,18 @@ export async function runAgent(run: AgentRun, system: Run, asRequester: Run, log
     permitted: (permission) => asRequester(async (tx) => (await decideInDatabase(tx, permission)).kind === "ALLOW"),
     disabled: () => system((tx) => blockedTools(tx)),
     cancelled: () => system((tx) => cancelRequested(tx, taskId)),
+    paused: () => system((tx) => pauseRequested(tx, taskId)),
     begin: async (step, tool, args) => {
       started.set(step, { tool: tool.id, at: Date.now() });
       try {
-        return await system((tx) => beginStep(tx, taskId, step, tool, args));
+        return await system((tx) => beginStep(tx, taskId, earlier + step, tool, args));
       } catch (error) { // the database's fence: the run ended or was asked to stop
         if ((error as { code?: string }).code === "55000") return false;
         throw error;
       }
     },
     end: async (step, outcome, reason) => {
-      await system((tx) => endStep(tx, taskId, step, outcome, reason));
+      await system((tx) => endStep(tx, taskId, earlier + step, outcome, reason));
       const s = started.get(step);
       if (s) log("agent.tool", { tool: s.tool, state: outcome, latency_ms: Date.now() - s.at, trace_id: traceId });
     },

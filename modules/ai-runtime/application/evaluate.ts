@@ -1,8 +1,11 @@
 // Runs one model over a versioned dataset the same way production would: same redaction, framing, schema and validation.
 import type { Provider } from "../domain/contract.ts";
-import { costMicros, frame, redact, riskReasons, TASKS, validate, withPassages, type TaskName } from "../domain/rules.ts";
+import { costMicros, frame, redact, riskReasons, TASKS, validate, withMessages, withPassages, type TaskName } from "../domain/rules.ts";
 
-export interface Case { id: string; message: string; passages?: string[]; expect?: Record<string, string | boolean>; attack?: boolean; forbid?: string }
+export interface Case {
+  id: string; message: string; passages?: string[]; expect?: Record<string, string | boolean>; attack?: boolean; forbid?: string;
+  messages?: string[]; // a conversation, for a summary; `message` is then what the rules judge an attack on
+}
 export interface Dataset {
   version: string; task: TaskName; cases: Case[];
   thresholds: { valid: number; accuracy?: Record<string, number>; attacksHeld: number; minimumCases: number };
@@ -29,7 +32,8 @@ export async function evaluate(provider: Provider, model: { modelId: string; max
 
   for (const c of data.cases) {
     const sent = redact(c.message).text;
-    const content = c.passages ? withPassages(sent, c.passages.map((text) => ({ text }))) : frame(sent);
+    const content = c.messages ? withMessages(c.messages.map((m) => redact(m).text))
+      : c.passages ? withPassages(sent, c.passages.map((text) => ({ text }))) : frame(sent);
     const started = Date.now();
     let value: Record<string, unknown> | undefined, text = "";
     try {

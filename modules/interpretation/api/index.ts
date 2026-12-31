@@ -3,3 +3,4 @@ export { record, interpretationsFor, type Incoming } from "../application/record
 export { score, scoreForEvaluation } from "../domain/interpret.ts";
 export { reviewQueue, correct, correctionChoices, findingsFor, interpretationStats } from "../application/review.ts";
 export type { Correction } from "../domain/correction.ts";
+export { interpretationsOf } from "../application/export.ts";

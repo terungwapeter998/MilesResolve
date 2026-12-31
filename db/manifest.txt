@@ -42,3 +42,13 @@ libs/events/sql/002_backfill.sql
 libs/interaction/sql/006_console_access.sql
 libs/customer/sql/003_manual_decisions_export_undo.sql
 libs/identity/sql/006_audit_credentials_revocation.sql
+libs/policy/sql/002_operation_policy.sql
+libs/execution/sql/002_operation.sql
+libs/approval/sql/002_operation_approval.sql
+libs/workflow/sql/001_workflow.sql
+libs/retention/sql/001_retention.sql
+libs/knowledge/sql/004_language.sql
+libs/ai-runtime/sql/011_two_person_publication.sql
+libs/ai-runtime/sql/012_media_cache_summaries.sql
+libs/agent-runtime/sql/004_pause_resume_two_person.sql
+libs/retention/sql/002_derived.sql

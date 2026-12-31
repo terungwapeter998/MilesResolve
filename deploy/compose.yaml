@@ -60,6 +60,8 @@ services:
       MR_AI_OPENAI_KEY_FILE: ${MR_AI_OPENAI_KEY_FILE:-}
       MR_AI_ANTHROPIC_KEY_FILE: ${MR_AI_ANTHROPIC_KEY_FILE:-}
       MR_AI_GEMINI_KEY_FILE: ${MR_AI_GEMINI_KEY_FILE:-}
+      # "on" streams answers from providers; anything else leaves it off
+      MR_AI_STREAMING: ${MR_AI_STREAMING:-}
       # Sending stays off unless this names a directory of destination secrets, for example /srv/action-secrets
       MR_ACTION_SECRETS_DIR: ${MR_ACTION_SECRETS_DIR:-}
     secrets: [mr_relay, mr_app, mr_maintenance, mr_content, token.key]
@@ -92,9 +94,67 @@ services:
       MR_OIDC_AUTHORIZATION_URL: ${MR_OIDC_AUTHORIZATION_URL:-}
       MR_OIDC_TOKEN_URL: ${MR_OIDC_TOKEN_URL:-}
       MR_OIDC_JWKS_URL: ${MR_OIDC_JWKS_URL:-}
+      # for a provider whose certificate comes from a private authority: put it at deploy/secrets/ca/ca.pem and set
+      # MR_EXTRA_CA_CERTS=/srv/tls/ca.pem
+      NODE_EXTRA_CA_CERTS: ${MR_EXTRA_CA_CERTS:-}
     secrets: [mr_app, mr_identity, mr_content, oidc_client, token.key]
+    volumes: ["./secrets/ca:/srv/tls:ro"]
     ports: ["127.0.0.1:8081:8081"]
+  # Identity provider and TLS in front, both off unless asked for: --profile console --profile idp --profile tls
+  # See "Identity provider and TLS" in deploy/README.md. No image here is pinned by digest; set the variables to pin them.
+  keycloak-db:
+    image: postgres:16
+    profiles: [idp]
+    environment: { POSTGRES_DB: keycloak, POSTGRES_USER: keycloak, POSTGRES_PASSWORD_FILE: /run/secrets/keycloak_db }
+    secrets: [keycloak_db]
+    volumes: [idp-data:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "keycloak", "-d", "keycloak"], interval: 3s, retries: 30 }
+    restart: unless-stopped
+  keycloak:
+    image: ${MR_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.1}
+    profiles: [idp]
+    depends_on:
+      keycloak-db: { condition: service_healthy }
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HOSTNAME: https://${MR_IDP_HOST:-idp.invalid}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${MR_IDP_ADMIN_USER:-}
+    # passwords are read from files at start, so they are not in the container's recorded environment
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export KC_DB_PASSWORD="$$(cat /run/secrets/keycloak_db)" KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/keycloak_admin)"
+        && exec /opt/keycloak/bin/kc.sh start --import-realm
+    secrets: [keycloak_db, keycloak_admin]
+    volumes: ["./secrets/realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    ports: ["127.0.0.1:8180:8080"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  proxy:
+    image: ${MR_PROXY_IMAGE:-caddy:2}
+    profiles: [tls]
+    environment:
+      MR_CONSOLE_HOST: ${MR_CONSOLE_HOST:-console.invalid}
+      MR_IDP_HOST: ${MR_IDP_HOST:-idp.invalid}
+      MR_INGEST_HOST: ${MR_INGEST_HOST:-ingest.invalid}
+    volumes: ["./proxy/Caddyfile:/etc/caddy/Caddyfile:ro", "./secrets/tls:/certs:ro"]
+    ports: ["443:443"]
+    # the other containers reach these names here too, so that the issuer the console checks is the one browsers see
+    networks:
+      default:
+        aliases: ["${MR_CONSOLE_HOST:-console.invalid}", "${MR_IDP_HOST:-idp.invalid}", "${MR_INGEST_HOST:-ingest.invalid}"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 secrets:
+  keycloak_db: { file: ./secrets/keycloak_db }
+  keycloak_admin: { file: ./secrets/keycloak_admin }
   postgres: { file: ./secrets/postgres }
   mr_ingress: { file: ./secrets/mr_ingress }
   mr_relay: { file: ./secrets/mr_relay }
@@ -108,3 +168,4 @@ secrets:
   token.kid: { file: ./secrets/token.kid }
 volumes:
   data:
+  idp-data:

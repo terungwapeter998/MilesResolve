@@ -24,3 +24,21 @@ per destination; action records have no retention period; no independent securit
 
 This changes the Phase 13 statement that no consequential capability exists: one now does, behind a person's request and a
 second person's approval, outside the agent. Phase 17 (workflow) is still not built.
+
+## Further actions and workflows (Phase 17), added 2026-12-31
+
+**Nothing below has been run, compiled or tested.** No written briefs exist; these are the assumptions taken.
+
+- Types (`refund.request`, `account.change_request`) and their closed argument lists are added by migration, not by operators.
+- No rule means denied. The rule states amount ceiling, currency, approvals (1 to 5), time to approve and send, and daily count.
+- Approvers are distinct and never the requester. One revocation or rejection ends the request.
+- Sent once unless the operator declares the endpoint idempotent; then up to the configured attempts, waiting 30 s, 60 s, ...
+- An unknown outcome is settled by a person. A later known failure never overrides an earlier unknown attempt.
+- A workflow is a straight list of action, approval and wait steps. Arguments are fixed by the person who starts the run; no
+  branching, no compensation, no timers beyond waits and deadlines.
+- Suggestions can be stored and turned into requests by a person. **No agent produces them yet.** Wiring: a runtime tool
+  (no send permission) whose port calls `suggestOperation` of the execution module with the run's task and message ids.
+
+**Open:** arguments may hold personal data and are not reached by customer erasure or retention (a person with
+`policy.manage` can erase them once settled; suggestions are erased with their message). Approvers who lose their role after
+approving still count. No duplicate detection across requests. No independent review.

@@ -222,10 +222,16 @@ function manualForms(customer, sources, id) {
 async function download(id) {
   if (!window.confirm("Download everything held about this customer, unmasked? The export is recorded.")) return;
   const data = await api(`/api/customers/${id}/export`);
+  for (let next = data.nextPage; next !== null;) {
+    const more = await api(`/api/customers/${id}/export?page=${next}`);
+    for (const key of ["messages", "proposals", "interpretations", "summaries", "suggestions"]) data[key].push(...more[key]);
+    next = more.nextPage;
+  }
+  delete data.nextPage;
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
   h("a", { href: url, download: `customer-${id}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  say(data.messagesTruncated ? "Exported. Only the newest 200 messages are included." : "Exported");
+  say("Exported");
 }
 
 // ---- messages ------------------------------------------------------------------------------------------------------------------
@@ -463,6 +469,13 @@ async function openAi() {
   });
   const cancel = (id) => run(async () => { await api(`/api/agent/runs/${id}/cancel`, {}); say("Asked to stop"); await openAi(); });
   const going = ["received", "planning", "executing", "composing"];
+  const [pauseRow, pauseInput] = (() => {
+    const input = h("input", { type: "checkbox", checked: !!limits.pauseAllowed });
+    return [h("label", { class: "choice" }, input, " Allow a run to be paused and resumed"), input];
+  })();
+  const act = (id, what, done) => h("button", { type: "button",
+    onclick: run(async () => { await api(`/api/agent/runs/${id}/${what}`, {}); say(done); await openAi(); }) },
+    what === "pause" ? "Pause" : what === "resume" ? "Resume" : "Stop");
   const p = a.policy || { enabled: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
     monthlyBudgetMicros: 0, maxRequestMicros: 100000, automaticTriage: false };
   const box = (label, checked) => {
@@ -479,6 +492,9 @@ async function openAi() {
   const interpretInput = h("input", { type: "checkbox" });
   interpretInput.checked = !!p.automaticInterpretation;
   citedInput.checked = !!p.automaticCitedReply;
+  const [mediaRow, mediaInput] = box("Send pictures and recordings (needs sensitive data and a model that takes them)", !!p.mediaInput);
+  const [cacheRow, cacheInput] = box("Keep answers and reuse them for identical input", !!p.responseCache);
+  const [summaryRow, summaryInput] = box("Allow a model to summarise a conversation", !!p.conversationSummaries);
   const retention = h("input", { id: "keep", type: "number", min: "0", value: p.maxRetentionDays ?? "" });
   const data = h("select", { id: "data" }, ["public", "personal", "sensitive"].map((v) =>
     h("option", { value: v, selected: v === p.maxClassification }, v)));
@@ -505,7 +521,9 @@ async function openAi() {
     h("h3", null, "Agent runs"),
     table(["Message", "State", "Why", "Tools used", "When", ""], runs.map((r) => [short(r.receiptId), r.state, r.reason,
       r.steps.map((s) => `${s.tool}: ${s.outcome ?? "running"}`).join(", "), when(r.createdAt),
-      going.includes(r.state) && !r.cancelRequested ? h("button", { type: "button", onclick: cancel(r.id) }, "Stop") : ""]),
+      going.includes(r.state) && !r.cancelRequested ? [h("button", { type: "button", onclick: cancel(r.id) }, "Stop"),
+        limits.pauseAllowed && !r.pauseRequested ? [" ", act(r.id, "pause", "Asked to pause")] : null]
+        : r.state === "paused" ? [act(r.id, "resume", "Queued again. It reads and drafts afresh."), " ", act(r.id, "cancel", "Stopped")] : ""]),
       "No agent runs yet."),
     h("h3", null, "Handed to a person"),
     table(["Message", "Why", "Run ended as", "Since", "Due", ""], handoffs.map((x) => [short(x.receiptId), x.reason, x.runState, when(x.createdAt),
@@ -517,7 +535,7 @@ async function openAi() {
       await api("/api/agent/policy", { enabled: agentOn.checked,
         disabledTools: toolBoxes.filter(([, input]) => input.checked).map(([id]) => id),
         maxConcurrent: Number(atOnce.value), maxRunsPerHour: Number(perHour.value),
-        handoffDueMinutes: dueIn.value === "" ? null : Number(dueIn.value) });
+        handoffDueMinutes: dueIn.value === "" ? null : Number(dueIn.value), pauseAllowed: pauseInput.checked });
       say("Agent limits saved");
       await openAi();
     }) },
@@ -525,7 +543,7 @@ async function openAi() {
       toolBoxes.map(([id, input]) => h("label", { class: "choice" }, input, ` Switch off ${id}`)),
       h("label", { for: "at-once" }, "Runs at the same time"), atOnce,
       h("label", { for: "per-hour" }, "Runs started per hour"), perHour,
-      h("label", { for: "due-in" }, "Minutes to work a handoff (blank: no due time)"), dueIn,
+      h("label", { for: "due-in" }, "Minutes to work a handoff (blank: no due time)"), dueIn, pauseRow,
       h("p", null, h("button", null, "Save agent limits"))),
     h("h3", null, "Spend this month"),
     table(["Model", "Requests", "Failed", "Calculated cost", "Estimated", "Average ms"],
@@ -543,7 +561,8 @@ async function openAi() {
         providers: providers.filter(([, , input]) => input.checked).map(([id]) => id), maxClassification: data.value,
         maxRetentionDays: retention.value === "" ? null : Number(retention.value),
         monthlyBudgetMicros: Math.round(Number(budget.value) * 1e6), maxRequestMicros: Math.round(Number(perRequest.value) * 1e6),
-        maxRequestsPerDay: perDayInput.value === "" ? null : Number(perDayInput.value) });
+        maxRequestsPerDay: perDayInput.value === "" ? null : Number(perDayInput.value), mediaInput: mediaInput.checked,
+        responseCache: cacheInput.checked, conversationSummaries: summaryInput.checked });
       say("AI settings saved");
       await openAi();
     }) },
@@ -553,6 +572,7 @@ async function openAi() {
       h("label", { for: "per-request" }, "Most one request may cost (US dollars)"), perRequest,
       h("label", { for: "data" }, "Most sensitive data a model may receive"), data,
       h("label", { for: "keep" }, "Longest a provider may keep content, in days (empty for no limit)"), retention,
+      mediaRow, cacheRow, summaryRow,
       h("p", null, h("button", null, "Save AI settings"))),
   );
 }
@@ -785,6 +805,10 @@ const categoryOptions = () => CATEGORIES.map(([v, label]) => h("option", { value
 
 async function openKnowledge() {
   const { sources, documents } = await api("/api/knowledge");
+  const lang = await api("/api/knowledge/languages");
+  const chosen = h("select", { id: "languages", multiple: true, size: "6" },
+    lang.available.map((name) => h("option", { value: name }, name)));
+  for (const option of chosen.options) option.selected = lang.languages.includes(option.value);
   const versions = documents.flatMap((d) => d.versions.map((v) => ({ d, v })));
   const waiting = versions.filter(({ v }) => v.state === "draft");
   const open = ({ d, v }) => act(`Version ${v.number}`, () => openVersion(d.title, v));
@@ -839,6 +863,13 @@ async function openKnowledge() {
       await openKnowledge();
       say("Source registered");
     }) }, h("label", { for: "source-label" }, "New source name"), label, " ", h("button", null, "Register source")),
+    h("h3", null, "Languages"),
+    h("p", { class: "empty" }, "With languages chosen, search also matches other forms of a word. None chosen matches words as written."),
+    h("form", { onsubmit: run(async () => {
+      await api("/api/knowledge/languages", { languages: [...chosen.selectedOptions].map((o) => o.value) });
+      await openKnowledge();
+      say("Languages saved");
+    }) }, h("label", { for: "languages" }, "Languages of your documents (up to five)"), chosen, h("p", null, h("button", null, "Save languages"))),
   );
 }
 

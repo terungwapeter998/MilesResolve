@@ -71,13 +71,25 @@
   }
 
   async function openConversation(id) {
-    const { conversation, findings } = await api(`/api/conversations/${id}`);
+    const [{ conversation, findings }, written] = await Promise.all([api(`/api/conversations/${id}`),
+      api(`/api/conversations/${id}/summary`)]);
     const rows = (items) => items.map((f) => [f.code, list(f.evidence.map((e) => e.start === null
       ? `${short(e.receiptId)} (corrected)` : `${short(e.receiptId)} (${e.start}-${e.end})`))]);
     show(
       h("h2", null, `Conversation on ${conversation.connection}`),
       h("p", { class: "tag" }, `${conversation.messages} messages, ${when(conversation.firstAt)} to ${when(conversation.lastAt)}`),
-      h("p", { class: "empty" }, "Counted from the stored interpretations. It is not a written summary."),
+      h("h3", null, "Summary written by a model"),
+      written.summary
+        ? [h("p", { class: "tag" }, `${written.summary.model}, ${when(written.summary.createdAt)}. Check it against the messages.${
+          written.current ? "" : " Messages have arrived since it was written."}`),
+        table(["Point", "Shown by"], written.summary.points.map((p) => [p.text, list(p.receiptIds.map((r) => short(r)))]), "")]
+        : h("p", { class: "empty" }, "None."),
+      h("p", null, button("Ask for a summary", async () => {
+        await api(`/api/conversations/${id}/summary`, {});
+        say("Summary requested. Open the conversation again in a moment.");
+      })),
+      h("h3", null, "What was found in the messages"),
+      h("p", { class: "empty" }, "Counted from the stored interpretations."),
       h("h3", null, "Intents"), table(["Code", "Shown by"], rows(findings.intents), "None found."),
       h("h3", null, "Topics"), table(["Code", "Shown by"], rows(findings.topics), "None found."),
       h("h3", null, "Urgency signals"), table(["Signal", "Shown by"], rows(findings.urgency), "None found."),

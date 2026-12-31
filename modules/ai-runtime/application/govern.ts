@@ -7,6 +7,9 @@ export interface PolicyInput {
   automaticInterpretation?: boolean; // left as it was when not given
   automaticCitedReply?: boolean;     // likewise
   maxRequestsPerDay?: number | null; // likewise; null removes the quota
+  mediaInput?: boolean;              // likewise: images and audio
+  responseCache?: boolean;           // likewise; switching it off removes what was kept
+  conversationSummaries?: boolean;   // likewise
 }
 const read = (tx: Tx) => tx.query("SELECT app.require('ai.read')");
 
@@ -17,7 +20,8 @@ export async function overview(tx: Tx) {
        monthly_budget_micros::float8 AS "monthlyBudgetMicros", max_request_micros::float8 AS "maxRequestMicros",
        automatic_triage AS "automaticTriage", automatic_interpretation AS "automaticInterpretation",
        automatic_cited_reply AS "automaticCitedReply",
-       max_requests_per_day AS "maxRequestsPerDay", version FROM app.ai_policy`))[0] ?? null;
+       max_requests_per_day AS "maxRequestsPerDay", media_input AS "mediaInput", response_cache AS "responseCache",
+       conversation_summaries AS "conversationSummaries", version FROM app.ai_policy`))[0] ?? null;
   const usage = rows(await tx.query(
     `SELECT model, count(*)::int AS requests, count(*) FILTER (WHERE outcome <> 'ok')::int AS failed,
        sum(coalesce(cost_micros, reserved_micros))::float8 AS "costMicros", sum(input_tokens)::float8 AS "inputTokens",
@@ -43,6 +47,11 @@ export async function setPolicy(tx: Tx, p: PolicyInput): Promise<void> {
       p.automaticCitedReply ?? null]);
   // Left alone unless the caller says; null removes the quota.
   if (p.maxRequestsPerDay !== undefined) await tx.query("UPDATE app.ai_policy SET max_requests_per_day = $1", [p.maxRequestsPerDay]);
+  if (p.mediaInput !== undefined) await tx.query("UPDATE app.ai_policy SET media_input = $1", [p.mediaInput]);
+  if (p.responseCache !== undefined) await tx.query("UPDATE app.ai_policy SET response_cache = $1", [p.responseCache]);
+  if (p.conversationSummaries !== undefined) {
+    await tx.query("UPDATE app.ai_policy SET conversation_summaries = $1", [p.conversationSummaries]);
+  }
 }
 
 export async function pendingProposals(tx: Tx) {

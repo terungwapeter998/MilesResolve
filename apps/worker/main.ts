@@ -1,6 +1,7 @@
 // The background process: delivers events, erases expired content and inactive customers, reports backlog and identity counts.
 import { setTimeout as sleep } from "node:timers/promises";
 import { relayOnce } from "../../libs/events/src/relay.ts";
+import { purgeByRetention } from "../../libs/retention/src/purge.ts";
 import { expireCustomers, identityStats, tenantsWithRetention } from "../../modules/customer/api/index.ts";
 import { purgeExpiredContent } from "../../modules/interaction/api/index.ts";
 import { interpretationStats } from "../../modules/interpretation/api/index.ts";
@@ -9,6 +10,7 @@ import { withTenant } from "../../libs/tenant-context/src/with-tenant.ts";
 import { adminServer, checkConfig, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
 import { fileSecrets } from "../shared/secrets.ts";
 import { createActionRunner } from "./actions.ts";
+import { createOperationRunner, createWorkflowRunner } from "./operations.ts";
 import { configuredProviders, createAiRunner } from "./ai.ts";
 import { consumers } from "./consumers.ts";
 
@@ -47,6 +49,22 @@ async function runActions() {
       log("action.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       return 0;
     });
+    if (done === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Further actions are sent only with the same directory of destination secrets. Workflows move without it (a wait or an
+// approval sends nothing) and stay still until an operator switches them on.
+async function runOperations() {
+  const dir = process.env.MR_ACTION_SECRETS_DIR;
+  const send = dir ? createOperationRunner({ appPool, maintenance, mintToken, secrets: fileSecrets(dir), log }) : async () => 0;
+  const advance = createWorkflowRunner({ appPool, maintenance, mintToken, log });
+  const safely = (pass: () => Promise<number>, failed: string) => pass().catch((error) => {
+    log(failed, { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+    return 0;
+  });
+  while (!stopping.signal.aborted) {
+    const done = await safely(advance, "workflow.run_failed") + await safely(send, "operation.run_failed");
     if (done === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
   }
 }
@@ -92,6 +110,8 @@ async function housekeep() {
   const jobs = [expire, async () => { // expiry first, so that the same sweep erases the messages
     const erased = await purgeExpiredContent(maintenance);
     if (erased > 0) log("content.expired", { count: erased });
+  }, async () => { // nothing until an operator sets a period
+    for (const [name, count] of Object.entries(await purgeByRetention(maintenance))) log("retention.purged", { class: name, count });
   }, report];
   for (const job of jobs) {
     await job().catch((error) => log("worker.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) }));
@@ -101,6 +121,7 @@ async function housekeep() {
 log("process.started", { consumers: consumers.length, aiProviders: providers.size });
 const ai = runAi();
 const actions = runActions();
+const operations = runOperations();
 let nextHousekeeping = 0;
 while (!stopping.signal.aborted) {
   let claimed = 0;
@@ -118,4 +139,5 @@ while (!stopping.signal.aborted) {
 admin.close();
 await ai;
 await actions;
+await operations;
 await Promise.all([relayPool.end(), appPool.end(), maintenance.end(), contentPool?.end()]);

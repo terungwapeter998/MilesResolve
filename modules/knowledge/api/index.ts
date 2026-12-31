@@ -7,3 +7,4 @@ export { passages, type Passage } from "../domain/passages.ts";
 export { extractText } from "../domain/extract.ts";
 export { setReviewBy, reminders, retrievals, retrieval, noLongerCitable, knowledgeStats, REMINDER_DAYS } from "../application/upkeep.ts";
 export { pdfText } from "../infrastructure/pdf.ts";
+export { knowledgeLanguages, setKnowledgeLanguages } from "../application/language.ts";

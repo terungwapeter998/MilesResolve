@@ -136,17 +136,19 @@ export async function search(tx: Tx, input: { query: string; purpose: Purpose; c
   await tx.query("SELECT app.require('knowledge.read')");
   const query = input.query.slice(0, 500);
   const found = rows<Omit<Hit, "digest">>(await tx.query(
-    `WITH words AS (SELECT DISTINCT plainto_tsquery('simple', w) AS q FROM unnest(tsvector_to_array(to_tsvector('simple', $1))) AS w),
-          asked AS (SELECT count(*)::int AS n, string_agg(q::text, ' | ')::tsquery AS any FROM words WHERE numnode(q) > 0)
+    `WITH lang AS (SELECT coalesce((SELECT languages FROM app.knowledge_language), '{}') AS l),
+          words AS (SELECT DISTINCT app.knowledge_word_query(w, lang.l, false) AS q
+                    FROM lang, unnest(tsvector_to_array(to_tsvector('simple', $1))) AS w),
+          asked AS (SELECT count(*)::int AS n, string_agg(q::text, ' | ')::tsquery AS any FROM words WHERE q IS NOT NULL)
      SELECT p.id AS "passageId", v.id AS "versionId", d.id AS "documentId", v.number, d.title, d.category, s.id AS "sourceId",
             s.label AS "sourceLabel", v.audience, v.effective_from AS "effectiveFrom", v.effective_until AS "effectiveUntil",
-            p.heading, p.start_at AS start, p.end_at AS "end", p.body AS text, m.matched, ts_rank_cd(p.search, a.any) AS rank
+            p.heading, p.start_at AS start, p.end_at AS "end", p.body AS text, m.matched, ts_rank_cd(p.search || p.search_lang, a.any) AS rank
      FROM asked a
-     JOIN app.knowledge_passage p ON p.search @@ a.any
+     JOIN app.knowledge_passage p ON p.search @@ a.any OR p.search_lang @@ a.any
      JOIN app.knowledge_version v ON v.tenant_id = p.tenant_id AND v.id = p.version_id
      JOIN app.knowledge_document d ON d.tenant_id = v.tenant_id AND d.id = v.document_id
      JOIN app.knowledge_source s ON s.tenant_id = d.tenant_id AND s.id = d.source_id
-     CROSS JOIN LATERAL (SELECT count(*)::int AS matched FROM words w WHERE p.search @@ w.q) m
+     CROSS JOIN LATERAL (SELECT count(*)::int AS matched FROM words w WHERE p.search @@ w.q OR p.search_lang @@ w.q) m
      WHERE app.knowledge_is_current(v) AND ($2 = 'support' OR v.audience = 'customer') AND m.matched >= (a.n + 1) / 2
        AND ($4::text IS NULL OR d.category = $4)
      ORDER BY m.matched DESC, rank DESC, d.id, p.ordinal
@@ -170,17 +172,19 @@ export interface Citable { passageId: string; versionId: string; documentId: str
  */
 export async function citable(tx: Tx, message: string): Promise<Citable[]> {
   const found = rows<Omit<Citable, "digest">>(await tx.query(
-    `WITH words AS (SELECT to_tsquery('simple', w || ':*') AS q FROM unnest(tsvector_to_array(to_tsvector('simple', $1))) AS w
+    `WITH lang AS (SELECT coalesce((SELECT languages FROM app.knowledge_language), '{}') AS l),
+          words AS (SELECT app.knowledge_word_query(w, lang.l, true) AS q
+                    FROM lang, unnest(tsvector_to_array(to_tsvector('simple', $1))) AS w
                     WHERE length(w) >= 4 AND w ~ '^[[:alnum:]]+$' LIMIT 50),
-          asked AS (SELECT count(*)::int AS n, string_agg(q::text, ' | ')::tsquery AS any FROM words)
+          asked AS (SELECT count(*)::int AS n, string_agg(q::text, ' | ')::tsquery AS any FROM words WHERE q IS NOT NULL)
      SELECT p.id AS "passageId", v.id AS "versionId", d.id AS "documentId", d.title, v.number, p.body AS text
      FROM asked a
-     JOIN app.knowledge_passage p ON p.search @@ a.any
+     JOIN app.knowledge_passage p ON p.search @@ a.any OR p.search_lang @@ a.any
      JOIN app.knowledge_version v ON v.tenant_id = p.tenant_id AND v.id = p.version_id
      JOIN app.knowledge_document d ON d.tenant_id = v.tenant_id AND d.id = v.document_id
-     CROSS JOIN LATERAL (SELECT count(*)::int AS matched FROM words w WHERE p.search @@ w.q) m
+     CROSS JOIN LATERAL (SELECT count(*)::int AS matched FROM words w WHERE p.search @@ w.q OR p.search_lang @@ w.q) m
      WHERE app.knowledge_is_current(v) AND v.audience = 'customer' AND m.matched >= least(2, a.n)
-     ORDER BY m.matched DESC, ts_rank_cd(p.search, a.any) DESC, d.id, p.ordinal
+     ORDER BY m.matched DESC, ts_rank_cd(p.search || p.search_lang, a.any) DESC, d.id, p.ordinal
      LIMIT 5`, [message.slice(0, 4000)]));
   return found.map((h) => ({ ...h, digest: sha256(h.text) }));
 }

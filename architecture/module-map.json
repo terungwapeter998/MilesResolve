@@ -10,7 +10,8 @@
     "agent-runtime": { "allow": [] },
     "policy": { "allow": [] },
     "approval": { "allow": [] },
-    "execution": { "allow": [] }
+    "execution": { "allow": [] },
+    "workflow": { "allow": [] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],

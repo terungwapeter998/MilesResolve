@@ -5,4 +5,5 @@ export { execute, type Ports, type Outcome, type Result } from "../application/e
 export {
   createRun, moveRun, cancelRequested, blockedTools, beginStep, endStep, addSources, listRuns, cancelRun, listHandoffs, claimHandoff,
   assignHandoff, resolveHandoff, agentPolicy, setAgentPolicy, operations, runTrace, type AgentPolicy,
+  pauseRequested, pauseRun, resumeRun, stepsRecorded,
 } from "../infrastructure/store.ts";

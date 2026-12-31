@@ -16,6 +16,8 @@ export interface Ports {
   /** Tools switched off. Read before every use, so switching one off stops a plan already made. */
   disabled(): Promise<ReadonlySet<string>>;
   cancelled(): Promise<boolean>;
+  /** True when a person asked the run to pause. Read between steps only: a call in progress is not interrupted. */
+  paused?(): Promise<boolean>;
   /** Records the intent before the tool runs. False: this step was already started, so it is not run again. */
   begin(step: number, tool: Tool, args: Record<string, string>): Promise<boolean>;
   end(step: number, outcome: "succeeded" | "denied" | "failed" | "unknown", reason?: string): Promise<void>;
@@ -57,6 +59,8 @@ export async function execute(purpose: string, ports: Ports,
   const halted = async (): Promise<Outcome | null> =>
     now() >= deadline ? finish("timed_out", "deadline")
       : (await ports.cancelled()) ? finish("cancelled", "cancelled") : null;
+  /** Stops here if a person asked for a pause. Not asked once there is a reply: that draft is kept, not thrown away. */
+  const held = async (): Promise<Outcome | null> => (await ports.paused?.()) ? finish("paused", "paused") : null;
 
   /** One model call. The signal aborts at the run's deadline, or soon after a person asks the run to stop. */
   const think = async (kind: "plan" | "replan" | "compose", input: Parameters<Ports["model"]>[1]): Promise<string> => {
@@ -115,7 +119,7 @@ export async function execute(purpose: string, ports: Ports,
 
   try {
     if (!(await move("planning"))) return { state, reason: "state_conflict", completed };
-    const early = await halted();
+    const early = await halted() ?? await held();
     if (early) return early;
     const offered = eligible(registry, purpose, await ports.disabled()).filter((t) => definition.tools.includes(t.id))
       .map(({ id, description, input }) => ({ id, description, input }));
@@ -131,7 +135,7 @@ export async function execute(purpose: string, ports: Ports,
     let replanned = false;
     for (let index = 0; index < steps.length; index++) {
       const step = steps[index]!;
-      const halt = await halted();
+      const halt = await halted() ?? await held();
       if (halt) return halt;
       const done = await invoke(index, step);
       if ("stop" in done) return await finish(done.stop, done.reason);
@@ -161,7 +165,7 @@ export async function execute(purpose: string, ports: Ports,
     }
 
     if (!(await move("composing"))) return { state, reason: "state_conflict", completed };
-    const halt = await halted();
+    const halt = await halted() ?? await held();
     if (halt) return halt;
     const reply = await think("compose", { offered: [], results });
     if (reply.trim() === "") return await finish("handed_off", "no_reply");

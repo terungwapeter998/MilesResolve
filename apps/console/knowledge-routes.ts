@@ -3,7 +3,7 @@
 import { pendingProposals } from "../../modules/ai-runtime/api/index.ts";
 import { conversations } from "../../modules/interaction/api/index.ts";
 import { correct, correctionChoices, findingsFor, reviewQueue } from "../../modules/interpretation/api/index.ts";
-import { library, noLongerCitable, reminders, retrieval, retrievals, setReviewBy } from "../../modules/knowledge/api/index.ts";
+import { knowledgeLanguages, library, noLongerCitable, reminders, retrieval, retrievals, setKnowledgeLanguages, setReviewBy } from "../../modules/knowledge/api/index.ts";
 import { BadRequest } from "./api.ts"; // used only inside handlers, so the two files may import each other
 
 type Tx = { query(text: string, params?: unknown[]): Promise<unknown> };
@@ -55,6 +55,8 @@ export const knowledgeRoutes: [method: string, path: RegExp, run: (tx: Tx, input
     if (!conversation) throw new Error("no such conversation");
     return { conversation, findings: await findingsFor(tx, conversation.receiptIds) };
   }],
+  ["GET", /^\/api\/knowledge\/languages$/, (tx) => knowledgeLanguages(tx)],
+  ["POST", /^\/api\/knowledge\/languages$/, (tx, i) => setKnowledgeLanguages(tx, codes(i.body.languages))],
   ["GET", /^\/api\/knowledge\/library$/, (tx, i) => library(tx, page(i.query))],
   ["GET", /^\/api\/knowledge\/reminders$/, (tx) => reminders(tx)],
   ["GET", /^\/api\/knowledge\/retrievals$/, (tx) => retrievals(tx)],

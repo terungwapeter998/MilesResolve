@@ -14,13 +14,14 @@ import {
   createConnection, listConnections, listMessages, messageMeta, openMessage, revokeConnection, textFor, updateConnection,
 } from "../../modules/interaction/api/index.ts";
 import { traceEvents } from "../../libs/events/src/trace.ts";
-import { cancelTask, decide, overview, pendingProposals, request, requestAgain, setPolicy, taskTrace } from "../../modules/ai-runtime/api/index.ts";
+import { cancelTask, decide, overview, pendingProposals, proposalsFor, summariesFor, request, requestAgain, setPolicy, taskTrace } from "../../modules/ai-runtime/api/index.ts";
 
-import { agentPolicy, assignHandoff, cancelRun, claimHandoff, listHandoffs, listRuns, operations, resolveHandoff, runTrace, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
+import { agentPolicy, assignHandoff, claimHandoff, listHandoffs, listRuns, operations, resolveHandoff, runTrace, setAgentPolicy } from "../../modules/agent-runtime/api/index.ts";
 import { sendPolicy, setSendPolicy, decisionsFor } from "../../modules/policy/api/index.ts";
 import { approve, approvalsFor, reject, revoke } from "../../modules/approval/api/index.ts";
+import { suggestionsFor } from "../../modules/execution/api/index.ts";
 import { cancelSend, listActions, reconcile, requestSend, sendable } from "../../modules/execution/api/index.ts";
-import { interpretationsFor } from "../../modules/interpretation/api/index.ts";
+import { interpretationsFor, interpretationsOf } from "../../modules/interpretation/api/index.ts";
 import {
   CATEGORIES, createDocument, extractText, pdfText, library, publishVersion, purgeVersion, registerSource as registerKnowledgeSource, rejectVersion, revokeSource,
   search, submitVersion, versionText, withdrawVersion,
@@ -28,6 +29,8 @@ import {
 import { recordDenial } from "../../modules/identity-access/api/index.ts";
 
 import { knowledgeRoutes } from "./knowledge-routes.ts";
+import { operationRoutes } from "./operation-routes.ts";
+import { aiOptionRoutes } from "./ai-option-routes.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_BODY = 16_384;
@@ -72,6 +75,9 @@ const aiPolicy = (b: Record<string, unknown>) => {
     enabled: b.enabled === true, automaticTriage: b.automaticTriage === true,
     ...(typeof b.automaticInterpretation === "boolean" ? { automaticInterpretation: b.automaticInterpretation } : {}),
     ...(typeof b.automaticCitedReply === "boolean" ? { automaticCitedReply: b.automaticCitedReply } : {}),
+    ...(typeof b.mediaInput === "boolean" ? { mediaInput: b.mediaInput } : {}),
+    ...(typeof b.responseCache === "boolean" ? { responseCache: b.responseCache } : {}),
+    ...(typeof b.conversationSummaries === "boolean" ? { conversationSummaries: b.conversationSummaries } : {}),
     providers: b.providers.map((p) => oneOf(p, ["openai", "anthropic", "gemini"] as const)),
     maxClassification: oneOf(b.maxClassification, ["public", "personal", "sensitive"] as const),
     maxRetentionDays: b.maxRetentionDays === null ? null : whole(b.maxRetentionDays, 3650),
@@ -132,16 +138,22 @@ async function message(tx: Tx, i: Input) {
   return { message: found.message, sender: masked(found.sender), customerId: (await linksFor(tx, [id])).get(id) ?? null,
     text: found.message.status === "accepted" && found.message.hasBody ? await i.content(id) : null };
 }
-/** One customer's data with the words of their newest 200 messages. Each message read is recorded like any other. */
+const EXPORT_PAGE = 200;
+/** One customer's data. The messages, with what a model wrote about them, come a page at a time, oldest first, so that
+ * ones arriving meanwhile do not move the pages; `nextPage` is null on the last. Each message read is recorded like any other. */
 async function exported(tx: Tx, i: Input) {
+  const page = whole(Number(i.query.get("page") ?? "0"), 100_000);
   const data = await exportCustomer(tx, uuid(i.ids[0]));
+  const ids = [...data.interactions].reverse().slice(page * EXPORT_PAGE, (page + 1) * EXPORT_PAGE).map((x) => x.receiptId);
   const words = [];
-  for (const { receiptId } of data.interactions.slice(0, 200)) {
+  for (const receiptId of ids) {
     const found = await openMessage(tx, receiptId);
     words.push({ receiptId, receivedAt: found.message.receivedAt, sender: found.sender,
       text: found.message.hasBody ? await i.content(receiptId) : null });
   }
-  return { ...data, messages: words, messagesTruncated: data.interactions.length > words.length };
+  return { ...data, messages: words, proposals: await proposalsFor(tx, ids), interpretations: await interpretationsOf(tx, ids),
+    summaries: await summariesFor(tx, ids), suggestions: await suggestionsFor(tx, ids),
+    nextPage: (page + 1) * EXPORT_PAGE < data.interactions.length ? page + 1 : null };
 }
 
 const chosen = (v: unknown) => {
@@ -152,6 +164,8 @@ const chosen = (v: unknown) => {
 
 const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Promise<unknown>][] = [
   ...knowledgeRoutes,
+  ...operationRoutes,
+  ...aiOptionRoutes,
   ["GET", /^\/api\/messages$/, messages],
   ["GET", /^\/api\/messages\/([^/]+)$/, message],
   ["POST", /^\/api\/messages\/([^/]+)\/link$/, async (tx, i) => {
@@ -259,9 +273,9 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
       maxConcurrent: Math.max(1, whole(i.body.maxConcurrent, 10)), maxRunsPerHour: whole(i.body.maxRunsPerHour, 500),
       // Not given leaves it as it was; null means handoffs get no due time.
       ...(i.body.handoffDueMinutes === undefined ? {}
-        : { handoffDueMinutes: i.body.handoffDueMinutes === null ? null : Math.max(1, whole(i.body.handoffDueMinutes, 100_000)) }) });
+        : { handoffDueMinutes: i.body.handoffDueMinutes === null ? null : Math.max(1, whole(i.body.handoffDueMinutes, 100_000)) }),
+      ...(typeof i.body.pauseAllowed === "boolean" ? { pauseAllowed: i.body.pauseAllowed } : {}) });
   }],
-  ["POST", /^\/api\/agent\/runs\/([^/]+)\/cancel$/, (tx, i) => cancelRun(tx, uuid(i.ids[0]))],
   ["GET", /^\/api\/retention$/, async (tx) => ({ days: await retentionDays(tx) })],
   ["POST", /^\/api\/merge$/, async (tx, i) => ({ id: await merge(tx, uuid(i.body.sourceId), uuid(i.body.survivorId), reason(i.body.reason)) })],
   ["POST", /^\/api\/duplicates\/reject$/, (tx, i) => rejectCandidate(tx, uuid(i.body.a), uuid(i.body.b), reason(i.body.reason))],
@@ -301,6 +315,7 @@ const STATIC: Record<string, readonly [string, Buffer]> = {
   "/": file("index.html", "text/html; charset=utf-8"),
   "/app.js": file("app.js", "text/javascript; charset=utf-8"),
   "/knowledge-views.js": file("knowledge-views.js", "text/javascript; charset=utf-8"),
+  "/operation-views.js": file("operation-views.js", "text/javascript; charset=utf-8"),
   "/app.css": file("app.css", "text/css; charset=utf-8"),
 };
 const HEADERS = {

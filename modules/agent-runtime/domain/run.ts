@@ -2,14 +2,15 @@
 import { badArguments, eligible, type Registry, type Tool } from "./tools.ts";
 
 export type RunState =
-  | "received" | "planning" | "executing" | "composing"
+  | "received" | "planning" | "executing" | "composing" | "paused"
   | "completed" | "handed_off" | "failed" | "cancelled" | "timed_out" | "requires_review";
 
 const NEXT: Record<RunState, readonly RunState[]> = {
-  received: ["planning", "failed", "cancelled", "timed_out"],
-  planning: ["executing", "handed_off", "failed", "cancelled", "timed_out", "requires_review"],
-  executing: ["composing", "handed_off", "failed", "cancelled", "timed_out", "requires_review"],
-  composing: ["completed", "handed_off", "failed", "cancelled", "timed_out", "requires_review"],
+  received: ["planning", "paused", "failed", "cancelled", "timed_out"],
+  planning: ["executing", "paused", "handed_off", "failed", "cancelled", "timed_out", "requires_review"],
+  executing: ["composing", "paused", "handed_off", "failed", "cancelled", "timed_out", "requires_review"],
+  composing: ["completed", "paused", "handed_off", "failed", "cancelled", "timed_out", "requires_review"],
+  paused: ["received", "cancelled"], // by a person; a worker that resumes it starts again from "received"
   completed: [], handed_off: [], failed: [], cancelled: [], timed_out: [], requires_review: [],
 };
 

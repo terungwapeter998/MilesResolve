@@ -206,6 +206,27 @@ report shows what it really cost, record the difference (negative if it cost les
 The attempt is not rewritten. Running the same reference again changes nothing. Corrections move the operator's totals
 (`spend`, `reconcile` and the limits), not the workspace's own monthly budget.
 
+### Options that are off until switched on
+
+Two-person approval (platform). One operator switches it on; from then on publishing a prompt, a route, an agent version,
+or putting a model into use or changing one in use, needs a proposal by another operator with exactly the same content.
+Writing it with the ordinary command (`add-prompt`, `set-route`, `publish`, `set-state`, ...) or with `approve` is the
+approval. Switching it off takes two operators as well. Disabling and revoking never do.
+
+    node apps/ai-admin/cli.ts require-two-person on "why"
+    node apps/ai-admin/cli.ts propose route triage 2 "why" openai:gpt-6-luna
+    node apps/ai-admin/cli.ts propose model openai:gpt-6-luna ACTIVE "why" [changes.json]
+    node apps/ai-admin/cli.ts proposals
+    node apps/ai-admin/cli.ts approve <id>                 # a different operator
+
+Streaming: `MR_AI_STREAMING=on` for the worker. Pictures and recordings, kept answers and conversation summaries: each a
+workspace setting in the console. Pausing runs: an agent limit. A picture or recording also needs a model that declares
+`image_input` or `audio_input` and a workspace that allows sensitive data; the worker does not yet take attachments out of
+messages, so only `probe` sends one today. The streaming and attachment wire formats have not been checked against a
+provider: run `MR_AI_STREAMING=on node apps/ai-admin/cli.ts probe <model> [file]` first. Summaries need the
+`conversation_summary` prompt (`modules/ai-runtime/config/conversation_summary.prompt.txt`), a dataset you write, an
+evaluation and a route, like any other task.
+
 ## Agent replies
 
 "Prepare with agent" on a customer's record runs a bounded plan: read verified customer facts, search published knowledge,
@@ -264,3 +285,72 @@ Needs the same `MR_OPERATOR_*` variables and `mr_platform` password as the AI co
 
 `backfill` gives a consumer the earlier events it subscribes to and never received; a delivery that exists is not repeated.
 The console's Connections page lets a tenant administrator create connections; its secret file must still be placed by you.
+
+## Further actions and workflows
+
+Off by default. An action type is used only when all of these are true: an operator enabled the type, set the workspace's
+endpoint, the workspace saved a rule (console, Actions), and the worker has `MR_ACTION_SECRETS_DIR`.
+
+    ai-admin set-operation refund.request ACTIVE "why"
+    ai-admin set-operation-endpoint <tenant id> refund.request https://billing.example.com/requests <tenant>/<name> once 1 ACTIVE "why"
+    ai-admin set-workflows ACTIVE "why"
+
+Say `idempotent` (with up to 10 attempts) only when the receiver acts once per `idempotency-key` header. The request body is
+`{"id","type","arguments"}`, signed like inbound webhooks. Stop: set the type, or workflows, `DISABLED`.
+
+## Retention (off until set)
+
+Per class, across all workspaces, by a platform operator (same `MR_OPERATOR_*` variables as above):
+
+    node apps/operator/cli.ts set-retention <class> <days|off> "why, at least 20 characters"
+    node apps/operator/cli.ts retention
+
+| Class | Removed once older than the period |
+|---|---|
+| `ai_content` | the words of model proposals, interpretations and corrections are emptied; a draft with a send still open is kept |
+| `audit` | security events, identity log and admin changes, records of who read customer data or searched knowledge |
+| `events` | events whose deliveries have all finished, with those deliveries |
+| `sessions` | sign-in sessions, counted from the latest they could have been valid |
+| `idempotency` | finished idempotency records |
+
+No period is chosen for you. A message on legal hold keeps its model output; a workspace with any hold keeps its audit records
+and events. The AI ledger (`app.ai_event`, a hash chain) and AI cost records are never removed. Customer records and message
+content have their own periods, set on the console. Purged rows are gone, but remain in earlier backups.
+
+## Knowledge languages
+
+On the Knowledge page, someone with `knowledge.publish` may choose up to five of PostgreSQL's built-in languages. Search then also
+matches other forms of a word. With none chosen, words match as written.
+
+## Identity provider and TLS (optional)
+
+Not yet run. Create in `deploy/secrets/`: `keycloak_db` and `keycloak_admin` (random), `oidc_client` (`openssl rand -hex 32`), and
+`tls/fullchain.pem` with `tls/privkey.pem` covering your three host names. Set in `deploy/.env`: `MR_CONSOLE_HOST`,
+`MR_IDP_HOST`, `MR_INGEST_HOST`, `MR_IDP_ADMIN_USER`, `MR_TRUST_PROXY=1`, `MR_PUBLIC_URL=https://<console host>`,
+`MR_OIDC_PROVIDER=keycloak`, `MR_OIDC_CLIENT_ID=milesresolve-web`, `MR_OIDC_ISSUER=https://<idp host>/realms/milesresolve`, and
+the authorization, token and JWKS URLs under `<issuer>/protocol/openid-connect/` (`auth`, `token`, `certs`). Then:
+
+    python3 deploy/idp/render_realm.py https://<console host>
+    docker compose -f deploy/compose.yaml --profile console --profile idp --profile tls up -d --build
+
+The realm has no users: add them in the administration console at `http://127.0.0.1:8180` (the proxy does not expose it), then
+link the first one with `bootstrap.py`. The images are named by tag, not digest: pin them with `MR_KEYCLOAK_IMAGE` and
+`MR_PROXY_IMAGE` once you have checked a digest.
+
+## Backup and restore
+
+    deploy/backup.sh <directory>                         # MR_BACKUP_KEEP_DAYS removes older ones, only when set
+    deploy/restore.sh <backup directory> --replace-database
+
+Backups are not encrypted and do not include `deploy/secrets/`. Practise a restore on a spare host before relying on them.
+
+## Releases and branch protection
+
+A `v<major>.<minor>.<patch>` tag on a commit of `main` builds an archive, SBOM, checksums and an unsigned provenance record
+(`.github/workflows/release.yml`; the signed attestation step needs a commit SHA you pin). `tools/github/protect-main.sh
+<owner/repo>` shows the branch protection it would set, and sets it with `--apply`.
+
+## Trying every model
+
+`tools/ai/evaluate-all.sh modules/ai-runtime/config/models.example.json <prompt version> [--register]` probes and evaluates each
+model that has a key file, on every task. Real, billed requests; it activates nothing.

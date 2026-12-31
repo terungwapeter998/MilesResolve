@@ -1,0 +1,66 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # For the attestation step below, once it is switched on, add: id-token: write and attestations: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24.19.0
+      - name: Only a version tag on a commit that is on main
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version tag"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm run verify
+      - run: python3 security/tools/scan_secrets.py
+      - run: python3 tools/migrations/check_migrations.py
+      - name: Build the artifact, its inventory and the record of how it was built
+        run: |
+          mkdir dist
+          git archive --format=tar --prefix="milesresolve-$GITHUB_REF_NAME/" "$GITHUB_SHA" | gzip -n > "dist/milesresolve-$GITHUB_REF_NAME.tar.gz"
+          npm sbom --sbom-format cyclonedx --omit dev > dist/sbom.cdx.json
+          python3 - <<'PY'
+          import hashlib, json, os
+          def digest(path):
+              with open(path, "rb") as f:
+                  return hashlib.sha256(f.read()).hexdigest()
+          tag = os.environ["GITHUB_REF_NAME"]
+          record = {
+              "repository": os.environ["GITHUB_REPOSITORY"], "commit": os.environ["GITHUB_SHA"], "tag": tag,
+              "workflow": os.environ["GITHUB_WORKFLOW_REF"], "runId": os.environ["GITHUB_RUN_ID"],
+              "runner": os.environ.get("ImageOS", "") + " " + os.environ.get("ImageVersion", ""),
+              "lockfileSha256": digest("package-lock.json"),
+              "artifacts": [{"name": n, "sha256": digest("dist/" + n)}
+                            for n in (f"milesresolve-{tag}.tar.gz", "sbom.cdx.json")],
+              # unsigned: a record, not proof. See the attestation step below.
+              "signed": False,
+          }
+          with open("dist/provenance.json", "w", encoding="utf-8") as f:
+              json.dump(record, f, indent=2)
+          PY
+          (cd dist && sha256sum ./* > SHA256SUMS)
+      # Signed provenance: the repository owner pins the action to a full commit SHA that they have checked, removes the
+      # comment marks and adds the two permissions above. It is left off so that no unverified SHA is written here.
+      # - uses: actions/attest-build-provenance@<full commit SHA>
+      #   with:
+      #     subject-path: dist/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.ref_name }}
+          path: dist/
+          retention-days: 90
+          if-no-files-found: error

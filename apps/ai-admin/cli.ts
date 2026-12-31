@@ -2,7 +2,7 @@
 // which the database checks; there is no other way to change what models are used.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { costMicros, createProvider, evaluate, type Dataset, type Provider } from "../../modules/ai-runtime/api/index.ts";
+import { costMicros, createProvider, evaluate, mediaProblem, type Dataset, type Media, type Provider } from "../../modules/ai-runtime/api/index.ts";
 import { TOOLS, validatePlan } from "../../modules/agent-runtime/api/index.ts";
 import { scoreForEvaluation } from "../../modules/interpretation/api/index.ts";
 import type { Answer } from "../../libs/interpretation/src/contract.ts";
@@ -61,6 +61,88 @@ function metered(inner: Provider) {
   } };
 }
 const need = (n: number) => { if (args.length < n) throw new Error(`${command} needs ${n} arguments (see deploy/README.md)`); };
+const MODEL_COLUMNS: Record<string, string> = { capabilities: "capabilities", maxOutputTokens: "max_output_tokens", timeoutMs: "timeout_ms",
+  inputMicrosPerMtok: "input_micros_per_mtok", outputMicrosPerMtok: "output_micros_per_mtok", pricingVersion: "pricing_version",
+  retentionDays: "retention_days", region: "region", maxClassification: "max_classification", maxInputTokens: "max_input_tokens" };
+/** A file of changes as column names and values. */
+function modelChanges(file: string): [column: string, value: unknown][] {
+  const changes = Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>);
+  if (changes.length === 0 || changes.some(([k]) => !Object.hasOwn(MODEL_COLUMNS, k))) {
+    throw new Error(`fields that can change: ${Object.keys(MODEL_COLUMNS).join(", ")}`);
+  }
+  return changes.map(([k, v]) => [MODEL_COLUMNS[k]!, v]);
+}
+type Query = (text: string, v?: unknown[]) => Promise<Record<string, any>[]>;
+/** What one operator proposes and another later writes. The database compares the two key for key. */
+async function proposed(q: Query): Promise<{ kind: string; content: unknown; reason: string }> {
+  const [what, ...rest] = args;
+  const give = (n: number, usage: string) => { if (rest.length < n) throw new Error(`propose ${usage}`); };
+  if (what === "prompt") {
+    give(4, "prompt <task> <version> <file> <reason>");
+    return { kind: "prompt", reason: rest[3]!,
+      content: { task: rest[0], version: Number(rest[1]), system: readFileSync(rest[2]!, "utf8").trim() } };
+  }
+  if (what === "route") {
+    give(4, "route <task> <prompt version> <reason> <model>...");
+    return { kind: "route", reason: rest[2]!, content: { task: rest[0], prompt_version: Number(rest[1]), models: rest.slice(3) } };
+  }
+  if (what === "agent-version") {
+    give(5, "agent-version <agent> <max steps> <duration ms> <reason> <tool>...");
+    return { kind: "agent_version", reason: rest[3]!, content: { agent: rest[0], purpose: "support_reply", tools: rest.slice(4),
+      max_steps: Number(rest[1]), max_duration_ms: Number(rest[2]) } };
+  }
+  if (what === "model") {
+    give(3, "model <id> <state> <reason> [changes.json]");
+    const changes = { ...(rest[3] ? Object.fromEntries(modelChanges(rest[3])) : {}), state: rest[1] };
+    const [made] = await q("SELECT ai.model_config(jsonb_populate_record(m, $2::jsonb)) AS content FROM ai.model m WHERE m.id = $1",
+      [rest[0], JSON.stringify(changes)]);
+    if (!made) throw new Error("no such model");
+    return { kind: "model", reason: rest[2]!, content: made.content };
+  }
+  if (what === "two-person-off") {
+    give(1, "two-person-off <reason>");
+    return { kind: "two_person", reason: rest[0]!, content: { required: false } };
+  }
+  throw new Error("propose: prompt, route, agent-version, model or two-person-off");
+}
+/** Writes what was proposed, as the approving operator. The database refuses the proposer. */
+async function publishProposal(q: Query, kind: string, c: any, reason: string): Promise<void> {
+  if (kind === "prompt") {
+    await q("INSERT INTO ai.prompt (task, version, system, operator) VALUES ($1, $2, $3, $4)", [c.task, c.version, c.system, operator]);
+  } else if (kind === "route") {
+    for (const model of c.models as string[]) {
+      const proven = await q("SELECT 1 FROM ai.evaluation WHERE model = $1 AND task = $2 AND prompt_version = $3 AND passed",
+        [model, c.task, c.prompt_version]);
+      if (proven.length === 0) throw new Error(`${model} has no passed evaluation for ${c.task} prompt ${c.prompt_version}`);
+    }
+    await q(`INSERT INTO ai.route (task, version, prompt_version, models, operator, reason)
+      VALUES ($1, (SELECT coalesce(max(version), 0) + 1 FROM ai.route WHERE task = $1), $2, $3, $4, $5)`,
+    [c.task, c.prompt_version, c.models, operator, reason]);
+  } else if (kind === "agent_version") {
+    const [made] = await q(`INSERT INTO ai.agent_version (agent, version, purpose, tools, max_steps, max_duration_ms, operator, reason)
+      VALUES ($1, (SELECT coalesce(max(version), 0) + 1 FROM ai.agent_version WHERE agent = $1), $2, $3, $4, $5, $6, $7)
+      RETURNING version`, [c.agent, c.purpose, c.tools, c.max_steps, c.max_duration_ms, operator, reason]);
+    console.log(`version ${made!.version}`);
+  } else if (kind === "model") {
+    const set = [...Object.values(MODEL_COLUMNS), "state"].map((column) => `${column} = c.${column}`).join(", ");
+    const done = await q(`UPDATE ai.model m SET ${set}, reason = $3, operator = $4
+      FROM jsonb_populate_record(NULL::ai.model, $2::jsonb) c WHERE m.id = $1 RETURNING m.id`,
+    [c.id, JSON.stringify(c), reason, operator]);
+    if (done.length === 0) throw new Error("no such model");
+  } else {
+    await q("UPDATE ai.two_person SET required = false, reason = $1, operator = $2", [reason, operator]);
+  }
+}
+const MEDIA_BY_EXTENSION: Record<string, Media["mediaType"]> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  webp: "image/webp", wav: "audio/wav", mp3: "audio/mpeg" };
+function mediaFile(file: string): Media {
+  const mediaType = MEDIA_BY_EXTENSION[file.split(".").at(-1)!.toLowerCase()];
+  if (!mediaType) throw new Error(`media files: ${Object.keys(MEDIA_BY_EXTENSION).join(", ")}`);
+  const media = { mediaType, data: readFileSync(file) };
+  const problem = mediaProblem([media]);
+  if (problem) throw new Error(`the file cannot be sent: ${problem}`);
+  return media;
+}
 
 const commands: Record<string, () => Promise<unknown>> = {
   "add-model": async () => {
@@ -78,16 +160,36 @@ const commands: Record<string, () => Promise<unknown>> = {
   },
   // update-model <id> <changes.json> <reason>. A new price needs a new pricingVersion; the database checks that too.
   "update-model": () => (need(3), write(async (q) => {
-    const columns: Record<string, string> = { capabilities: "capabilities", maxOutputTokens: "max_output_tokens", timeoutMs: "timeout_ms",
-      inputMicrosPerMtok: "input_micros_per_mtok", outputMicrosPerMtok: "output_micros_per_mtok", pricingVersion: "pricing_version",
-      retentionDays: "retention_days", region: "region", maxClassification: "max_classification", maxInputTokens: "max_input_tokens" };
-    const changes = Object.entries(JSON.parse(readFileSync(args[1]!, "utf8")) as Record<string, unknown>);
-    const unknown = changes.filter(([k]) => !Object.hasOwn(columns, k)).map(([k]) => k);
-    if (unknown.length > 0 || changes.length === 0) throw new Error(`fields that can change: ${Object.keys(columns).join(", ")}`);
-    const set = changes.map(([k], i) => `${columns[k]} = $${i + 4}, `).join("");
+    const changes = modelChanges(args[1]!);
+    const set = changes.map(([column], i) => `${column} = $${i + 4}, `).join("");
     const done = await q(`UPDATE ai.model SET ${set}reason = $2, operator = $3 WHERE id = $1 RETURNING id`,
       [args[0], args[2], operator, ...changes.map(([, v]) => v)]);
     if (done.length === 0) throw new Error("no such model");
+  })),
+  // Two-person approval, off until switched on. Switching it on takes one operator; off takes two.
+  "require-two-person": () => (need(2), write(async (q) => {
+    if (args[0] !== "on" && args[0] !== "off") throw new Error("say on or off");
+    await q("UPDATE ai.two_person SET required = $1, reason = $2, operator = $3", [args[0] === "on", args[1], operator]);
+  })),
+  propose: () => (need(2), write(async (q) => {
+    const p = await proposed(q);
+    const [made] = await q(`INSERT INTO ai.publication_proposal (kind, content, reason, proposed_by) VALUES ($1, $2, $3, $4)
+      RETURNING id`, [p.kind, JSON.stringify(p.content), p.reason, operator]);
+    console.log(`proposal ${made!.id}: another operator approves it with \`approve ${made!.id}\``);
+  })),
+  proposals: () => write(async (q) => console.log(JSON.stringify(await q(
+    `SELECT id::text, kind, content, reason, proposed_by, proposed_at FROM ai.publication_proposal WHERE state = 'pending' ORDER BY id`),
+  null, 2))),
+  // approve <proposal id>: the approval is the publishing, in one transaction.
+  approve: () => (need(1), write(async (q) => {
+    const [p] = await q("SELECT kind, content, reason FROM ai.publication_proposal WHERE id = $1 AND state = 'pending'", [args[0]]);
+    if (!p) throw new Error("no such pending proposal");
+    await publishProposal(q, p.kind, p.content, p.reason);
+  })),
+  reject: () => (need(1), write(async (q) => {
+    const done = await q(`UPDATE ai.publication_proposal SET state = 'rejected', decided_by = $2 WHERE id = $1 AND state = 'pending'
+      RETURNING id`, [args[0], operator]);
+    if (done.length === 0) throw new Error("no such pending proposal");
   })),
   // correct <tenant-id> <attempt-id> <model-id> <YYYY-MM> <+/-dollars> <reference> <note>
   correct: () => (need(7), write(async (q) => {
@@ -111,6 +213,18 @@ const commands: Record<string, () => Promise<unknown>> = {
   "set-endpoint": () => (need(6), write((q) => q(`INSERT INTO app.delivery_endpoint (tenant_id, connection_id, url, secret_ref, state, reason, operator)
     VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (tenant_id, connection_id)
     DO UPDATE SET url = $3, secret_ref = $4, state = $5, reason = $6, operator = $7, updated_at = now()`, [...args.slice(0, 6), operator]))),
+  "set-operation": () => (need(3), write((q) => q("UPDATE ai.operation_type SET state = $2, reason = $3, operator = $4, updated_at = now() WHERE operation = $1 RETURNING operation",
+    [args[0], args[1], args[2], operator]).then((r) => { if (r.length === 0) throw new Error("no such action type"); }))),
+  // set-operation-endpoint <tenant> <type> <url> <secret ref> <idempotent|once> <max attempts> <state> <reason>
+  "set-operation-endpoint": () => (need(8), write((q) => {
+    if (args[4] !== "idempotent" && args[4] !== "once") throw new Error("say idempotent or once");
+    return q(`INSERT INTO app.operation_endpoint (tenant_id, operation, url, secret_ref, idempotent, max_attempts, state, reason, operator)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (tenant_id, operation)
+      DO UPDATE SET url = $3, secret_ref = $4, idempotent = $5, max_attempts = $6, state = $7, reason = $8, operator = $9, updated_at = now()`,
+    [args[0], args[1], args[2], args[3], args[4] === "idempotent", Number(args[5]), args[6], args[7], operator]);
+  })),
+  "set-workflows": () => (need(2), write((q) => q("UPDATE ai.workflow_switch SET state = $1, reason = $2, operator = $3, updated_at = now() RETURNING state",
+    [args[0], args[1], operator]))),
   "set-tool": () => (need(3), write(async (q) => {
     if (args[1] !== "on" && args[1] !== "off") throw new Error("say on or off");
     await q(`INSERT INTO ai.tool_block (tool, blocked, reason, operator) VALUES ($1, $2, $3, $4)
@@ -234,8 +348,12 @@ const commands: Record<string, () => Promise<unknown>> = {
     const state = await write(async (q) => (await q("SELECT state FROM ai.provider WHERE id = $1", [m.provider]))[0]?.state);
     if (state === "DISABLED" || state === "RETIRED") throw new Error(`the ${m.provider} provider is ${state.toLowerCase()}`);
     const meter = metered(createProvider(m.provider, readFileSync(env(`MR_AI_${String(m.provider).toUpperCase()}_KEY_FILE`), "utf8").trim()));
+    // A second argument sends a picture or a recording with it; MR_AI_STREAMING=on reads the answer as a stream. Run both
+    // before switching either on: their wire formats have never been checked against a provider.
+    const media = args[1] ? [mediaFile(args[1])] : [];
     try {
       const r = await meter.provider.generate({ model: m.modelId, system: "Answer with the requested JSON only.", input: "Set ok to true.",
+        ...(media.length ? { media } : {}), ...(process.env.MR_AI_STREAMING === "on" ? { stream: true } : {}),
         maxOutputTokens: 200, schema: { name: "probe", schema: { type: "object", properties: { ok: { type: "boolean" } },
           required: ["ok"], additionalProperties: false } } }, AbortSignal.timeout(m.timeoutMs));
       let shaped = false;
@@ -247,6 +365,7 @@ const commands: Record<string, () => Promise<unknown>> = {
     }
   },
   show: async () => write(async (q) => console.log(JSON.stringify({
+    twoPersonApproval: (await q("SELECT required, reason FROM ai.two_person"))[0],
     providers: await q("SELECT id, state, reason FROM ai.provider ORDER BY id"),
     agents: await q("SELECT a.agent, a.version, a.state, v.tools, v.max_steps, v.max_duration_ms FROM ai.agent a JOIN ai.agent_version v USING (agent, version)"),
     blockedTools: await q("SELECT tool, retired, reason FROM ai.tool_block WHERE blocked"),

@@ -11,6 +11,13 @@ const rows = <T = Record<string, unknown>>(r: unknown) => (r as { rows: T[] }).r
  * is not started again). Throws 55000 with a short code when the database does not admit it.
  */
 export async function createRun(tx: Tx, taskId: string, receiptId: string, requestedBy: string): Promise<Definition | null> {
+  // A run a person resumed goes on under the definition it started with. Looked for first: inserting again would be admitted
+  // again, and counted twice.
+  const resumed = rows<Definition>(await tx.query(
+    `SELECT v.tools, v.max_steps AS "maxSteps", v.max_duration_ms AS "durationMs" FROM app.agent_run r
+     JOIN ai.agent_version v ON v.agent = r.agent AND v.version = r.agent_version
+     WHERE r.task_id = $1 AND r.state = 'received' AND r.resumed`, [taskId]))[0];
+  if (resumed) return resumed;
   const made = rows<{ agent: string; version: number }>(await tx.query(
     `INSERT INTO app.agent_run (tenant_id, task_id, receipt_id, requested_by) VALUES (app.current_tenant(), $1, $2, $3)
      ON CONFLICT (tenant_id, task_id) DO NOTHING RETURNING agent, agent_version AS version`, [taskId, receiptId, requestedBy]))[0];
@@ -28,6 +35,33 @@ export async function moveRun(tx: Tx, taskId: string, from: RunState, to: RunSta
 export async function cancelRequested(tx: Tx, taskId: string): Promise<boolean> {
   return rows<{ cancel: boolean }>(await tx.query(
     "SELECT cancel_requested AS cancel FROM app.agent_run WHERE task_id = $1", [taskId]))[0]?.cancel !== false; // unknown stops
+}
+
+export async function pauseRequested(tx: Tx, taskId: string): Promise<boolean> {
+  return rows<{ pause: boolean }>(await tx.query(
+    "SELECT pause_requested AS pause FROM app.agent_run WHERE task_id = $1", [taskId]))[0]?.pause === true;
+}
+
+/** How many steps earlier passes of this run recorded, so that a resumed run numbers its own after them. */
+export async function stepsRecorded(tx: Tx, taskId: string): Promise<number> {
+  return rows<{ next: number }>(await tx.query(
+    "SELECT coalesce(max(step) + 1, 0)::int AS next FROM app.agent_step WHERE task_id = $1", [taskId]))[0]?.next ?? 0;
+}
+
+/** For a signed-in person. The database refuses unless the workspace allows pausing. */
+export async function pauseRun(tx: Tx, taskId: string): Promise<void> {
+  const done = rows(await tx.query(
+    `UPDATE app.agent_run SET pause_requested = true
+     WHERE task_id = $1 AND state IN ('received', 'planning', 'executing', 'composing') AND NOT cancel_requested RETURNING 1`, [taskId]));
+  if (done.length === 0) throw new Error("no such running agent run");
+}
+
+/** The run is queued again. It plans and reads afresh, with what is allowed and published now. */
+export async function resumeRun(tx: Tx, taskId: string): Promise<void> {
+  const done = rows(await tx.query(
+    "UPDATE app.agent_run SET state = 'received', pause_requested = false WHERE task_id = $1 AND state = 'paused' RETURNING 1",
+    [taskId]));
+  if (done.length === 0) throw new Error("no such paused agent run");
 }
 
 export async function blockedTools(tx: Tx): Promise<Set<string>> {
@@ -54,17 +88,23 @@ export async function listRuns(tx: Tx) {
   await tx.query("SELECT app.require('ai.read')");
   return rows(await tx.query(
     `SELECT r.task_id AS id, r.receipt_id AS "receiptId", r.state, r.reason, r.cancel_requested AS "cancelRequested",
-       r.created_at AS "createdAt",
+       r.pause_requested AS "pauseRequested", r.created_at AS "createdAt",
        coalesce((SELECT json_agg(json_build_object('tool', s.tool, 'outcome', s.outcome) ORDER BY s.step)
                  FROM app.agent_step s WHERE s.tenant_id = r.tenant_id AND s.task_id = r.task_id), '[]') AS steps
      FROM app.agent_run r ORDER BY r.created_at DESC LIMIT 30`));
 }
 
-export async function cancelRun(tx: Tx, taskId: string): Promise<void> {
+/** "stopped" when a paused run was ended here and now; "asked" when a worker will stop it. */
+export async function cancelRun(tx: Tx, taskId: string): Promise<"asked" | "stopped"> {
+  const paused = rows(await tx.query(
+    "UPDATE app.agent_run SET state = 'cancelled', cancel_requested = true WHERE task_id = $1 AND state = 'paused' RETURNING 1",
+    [taskId]));
+  if (paused.length > 0) return "stopped";
   const done = rows(await tx.query(
     `UPDATE app.agent_run SET cancel_requested = true
      WHERE task_id = $1 AND state IN ('received', 'planning', 'executing', 'composing') RETURNING 1`, [taskId]));
   if (done.length === 0) throw new Error("no such running agent run");
+  return "asked";
 }
 
 /** What a draft drew on. It cannot be approved once any of these is withdrawn or replaced. */
@@ -110,14 +150,15 @@ export async function resolveHandoff(tx: Tx, taskId: string, resolution: string)
 export interface AgentPolicy {
   enabled: boolean; disabledTools: string[]; maxConcurrent: number; maxRunsPerHour: number;
   handoffDueMinutes?: number | null; // left as it was when not given; null: handoffs get no due time
+  pauseAllowed?: boolean;            // likewise; off until a workspace turns it on
 }
 
 export async function agentPolicy(tx: Tx): Promise<AgentPolicy> {
   await tx.query("SELECT app.require('ai.read')");
   return rows<AgentPolicy>(await tx.query(
     `SELECT enabled, disabled_tools AS "disabledTools", max_concurrent AS "maxConcurrent", max_runs_per_hour AS "maxRunsPerHour",
-       handoff_due_minutes AS "handoffDueMinutes" FROM app.agent_policy`))[0]
-    ?? { enabled: true, disabledTools: [], maxConcurrent: 2, maxRunsPerHour: 30, handoffDueMinutes: null };
+       handoff_due_minutes AS "handoffDueMinutes", pause_allowed AS "pauseAllowed" FROM app.agent_policy`))[0]
+    ?? { enabled: true, disabledTools: [], maxConcurrent: 2, maxRunsPerHour: 30, handoffDueMinutes: null, pauseAllowed: false };
 }
 
 export async function setAgentPolicy(tx: Tx, p: AgentPolicy): Promise<void> {
@@ -127,6 +168,7 @@ export async function setAgentPolicy(tx: Tx, p: AgentPolicy): Promise<void> {
      ON CONFLICT (tenant_id) DO UPDATE SET enabled = $1, disabled_tools = $2, max_concurrent = $3, max_runs_per_hour = $4`,
     [p.enabled, p.disabledTools, p.maxConcurrent, p.maxRunsPerHour]);
   if (p.handoffDueMinutes !== undefined) await tx.query("UPDATE app.agent_policy SET handoff_due_minutes = $1", [p.handoffDueMinutes]);
+  if (p.pauseAllowed !== undefined) await tx.query("UPDATE app.agent_policy SET pause_allowed = $1", [p.pauseAllowed]);
 }
 
 /** What an operator of one workspace needs to see. Read from the records themselves, never kept separately. */

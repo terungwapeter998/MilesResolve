@@ -32,6 +32,17 @@ const resolveParked = (action: "redrive" | "skip") => () => {
 };
 
 const commands: Record<string, () => Promise<unknown>> = {
+  // retention: the periods in force
+  retention: () => write(async (q) => console.table(await q("SELECT class, days, operator, reason, updated_at FROM retention.setting ORDER BY class"))),
+  // set-retention <ai_content|audit|events|sessions|idempotency> <days|off> <reason>. Rows older than this are removed for good.
+  "set-retention": () => {
+    need(3);
+    const days = args[1] === "off" ? null : Number(args[1]);
+    if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 36500)) throw new Error("days must be a whole number from 1 to 36500, or off");
+    return write((q) => q(`INSERT INTO retention.setting (class, days, operator, reason) VALUES ($1, $2, $3, $4)
+      ON CONFLICT (class) DO UPDATE SET days = EXCLUDED.days, operator = EXCLUDED.operator, reason = EXCLUDED.reason`,
+      [args[0], days, operator(), args[2]]));
+  },
   // parked [tenant]
   parked: () => write(async (q) => console.table(await q(
     `SELECT tenant_id, consumer, event_id, attempts, last_error, first_failed_at, last_failed_at FROM app.event_delivery

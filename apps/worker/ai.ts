@@ -54,6 +54,7 @@ export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; mainten
           inTenant: (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),
           content: (receiptId) => withTenant(deps.contentPool, deps.mintToken(tenant), (tx) => textFor(tx, receiptId)),
           providers: deps.providers, breaker, log: deps.log, sinks: { interpret: record }, references: { cited_reply: citable },
+          streaming: process.env.MR_AI_STREAMING === "on", // off unless set; see deploy/README.md
           agent: (run) => runAgent(run, (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),
             (work) => withTenant(deps.appPool, deps.mintToken(tenant, run.requestedBy), work), deps.log),
           agentEnded: (tx, end) => announceEnd(tx, end, deps.log),
