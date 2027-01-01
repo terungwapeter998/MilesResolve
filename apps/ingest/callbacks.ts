@@ -44,7 +44,9 @@ export function createCallbackHandler(deps: {
          WHERE operation = $1 AND verify IN ('callback', 'lookup_or_callback')`, [operation])) as { rows: { ref: string }[] }).rows[0]?.ref)
         .catch(() => undefined);
       const secrets = ref ? await deps.secrets(ref) : [];
-      const checked = verifyWebhook({ secrets, headers: req.headers, body, now: Math.floor((deps.now ?? Date.now)() / 1000) });
+      const headers = { "x-mr-message-id": req.headers["x-mr-message-id"], "x-mr-timestamp": req.headers["x-mr-timestamp"],
+        "x-mr-signature": req.headers["x-mr-signature"] };
+      const checked = verifyWebhook({ secrets, headers, body, now: Math.floor((deps.now ?? Date.now)() / 1000) });
       if (!checked.ok) {
         deps.log("callback.rejected", { reason: checked.reason });
         return reply(401, "unauthenticated");

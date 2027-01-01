@@ -160,6 +160,18 @@ async function prepare(deps: Deps, tx: Tx): Promise<Plan | { agent: Omit<AgentRu
     return { id: t.id, task: t.task, receiptId: t.receiptId, input, raw, sent: input, spans: [], references: [], sources,
       generation: t.generation, correlationId: t.correlationId, ...chosen };
   }
+  if (t.task === "translate") {
+    const asked = rows<{ language: string; draft: string | null }>(await tx.query(
+      `SELECT target_language AS language, source_text AS draft FROM app.ai_translation_request WHERE task_id = $1`, [t.id]))[0];
+    const original = asked?.draft ?? (asked ? await deps.content(t.receiptId) : null);
+    if (!asked || original === null) return deny("no_content");
+    const found = redact(original);
+    const input = `${frame(found.text)}\nTranslate into: ${asked.language}`;
+    const chosen = await choose(deps, tx, t.id, t.task, policy, original, found.found, input);
+    if (typeof chosen === "string") return deny(chosen);
+    return { id: t.id, task: t.task, receiptId: t.receiptId, input, raw: original, sent: found.text, spans: found.spans, references: [],
+      generation: t.generation, correlationId: t.correlationId, ...chosen };
+  }
   const content = await deps.content(t.receiptId);
   if (content === null) return deny("no_content");
   if (t.task === "agent_reply") {
@@ -209,8 +221,11 @@ async function choose(deps: Deps, tx: Tx, taskId: string, name: TaskName, policy
      FROM ai.model m WHERE m.id = ANY ($1) ORDER BY array_position($1, m.id)`, [route.models, name, route.promptVersion]));
   const configured = new Set(deps.providers.keys());
   const inputTokens = reservedTokens(route.system + input + JSON.stringify(TASKS[name].schema)) + mediaTokens(media);
+  // the workspace's residency profile (Phase 29); the database refuses an attempt outside it as well
+  const resident = rows<{ regions: string[] }>(await tx.query("SELECT ai_regions AS regions FROM app.residency()"))[0]?.regions ?? [];
   const why = records.map((m) => {
     const reasons = ineligible(m, policy, { classification, configured, inputTokens, media: needed });
+    if (resident.length && !resident.includes(m.region ?? "")) reasons.push("residency" as (typeof reasons)[number]);
     // What the operator declared for the model, the adapter must also be able to send.
     if (needed.some((c) => !deps.providers.get(m.provider)?.capabilities.has(c))) reasons.push("no_media_input");
     return [m.id, reasons] as const;
@@ -410,6 +425,16 @@ async function conclude(deps: Deps, plan: Plan, model: ModelRecord, text: string
         `INSERT INTO app.ai_summary (tenant_id, task_id, conversation_id, points, model, prompt_version)
          VALUES (app.current_tenant(), $1, $2, $3, $4, $5)`,
         [plan.id, plan.receiptId, JSON.stringify(points), model.id, plan.promptVersion]);
+      await finish(tx, plan.id, "succeeded", "recorded");
+      return DONE;
+    }
+    if (plan.task === "translate") {
+      await tx.query(
+        `INSERT INTO app.ai_translation (tenant_id, task_id, receipt_id, target_language, from_draft, source_language, translation,
+           model, prompt_version)
+         SELECT tenant_id, task_id, receipt_id, target_language, source_text IS NOT NULL, $2, $3, $4, $5
+         FROM app.ai_translation_request WHERE task_id = $1`,
+        [plan.id, checked.value.language, checked.value.translation, model.id, plan.promptVersion]);
       await finish(tx, plan.id, "succeeded", "recorded");
       return DONE;
     }

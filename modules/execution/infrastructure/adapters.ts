@@ -7,7 +7,7 @@ import { parseStatus, type Status } from "../domain/verification.ts";
 export interface AdapterDeps {
   sign(o: { secret: string; messageId: string; timestamp: number; body: Uint8Array }): object;
   send(d: Delivery): Promise<Delivered>;
-  now?: () => number;
+  now?: (() => number) | undefined;
 }
 export interface Outgoing { id: string; operation: string; args: Record<string, unknown>; url: string }
 

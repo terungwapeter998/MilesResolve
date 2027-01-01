@@ -20,7 +20,7 @@ CREATE TABLE app.customer (
   UNIQUE (tenant_id, email)
 );
 
-CREATE TABLE app.support_case (
+CREATE TABLE app.demo_case (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
   customer_id uuid NOT NULL,
@@ -56,7 +56,7 @@ CREATE TABLE app.outbox (
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['customer', 'support_case', 'business_intent', 'ledger', 'outbox'] LOOP
+  FOREACH t IN ARRAY ARRAY['customer', 'demo_case', 'business_intent', 'ledger', 'outbox'] LOOP
     EXECUTE format('ALTER TABLE app.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE app.%I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON app.%I TO mr_app '
@@ -64,7 +64,7 @@ BEGIN
   END LOOP;
 END $$;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON app.customer, app.support_case, app.business_intent TO mr_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON app.customer, app.demo_case, app.business_intent TO mr_app;
 GRANT SELECT, INSERT ON app.ledger TO mr_app;
 GRANT SELECT, INSERT ON app.outbox TO mr_app;
 

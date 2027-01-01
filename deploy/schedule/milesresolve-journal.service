@@ -1,0 +1,10 @@
+[Unit]
+Description=MilesResolve lifecycle journal export
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# MR_JOURNAL_COPY_TO
+EnvironmentFile=/etc/milesresolve/backup.env
+ExecStart=/opt/milesresolve/deploy/journal.sh /var/backups/milesresolve/journal

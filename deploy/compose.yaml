@@ -7,22 +7,42 @@ x-app: &app
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
+  # generous starting limits, not measured ones: they stop one process taking the host
+  mem_limit: ${MR_APP_MEMORY:-1g}
+  pids_limit: 512
   depends_on:
     setup: { condition: service_completed_successfully }
+  # every application process serves /healthz on its admin port; it fails when a worker loop has stopped coming round
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9090/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 30s
 services:
   database:
     image: postgres:16
     environment: { POSTGRES_DB: mr, POSTGRES_PASSWORD_FILE: /run/secrets/postgres }
     secrets: [postgres]
-    volumes: [data:/var/lib/postgresql/data]
+    # TLS only over the network (pg_hba.conf). Make the certificate first: deploy/certs.sh
+    volumes: [data:/var/lib/postgresql/data, "./secrets/pg:/certs:ro", "./pg_hba.conf:/etc/mr/pg_hba.conf:ro"]
+    # the key has to belong to the server's own user, which a mounted file does not
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -o postgres -g postgres -m 600 /certs/server.key /var/lib/postgresql/server.key
+        && install -o postgres -g postgres -m 644 /certs/server.crt /var/lib/postgresql/server.crt
+        && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/var/lib/postgresql/server.crt
+        -c ssl_key_file=/var/lib/postgresql/server.key -c hba_file=/etc/mr/pg_hba.conf
     healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres", "-d", "mr"], interval: 3s, retries: 30 }
     restart: unless-stopped
   setup:
     build: { context: .., dockerfile: deploy/Dockerfile, target: setup }
     depends_on:
       database: { condition: service_healthy }
-    environment: { PGHOST: database, PGDATABASE: mr, PGUSER: postgres }
-    secrets: [postgres, mr_ingress, mr_relay, mr_app, mr_maintenance, mr_platform, mr_identity, mr_content, token.key, token.kid]
+    environment: { PGHOST: database, PGDATABASE: mr, PGUSER: postgres, PGSSLMODE: verify-full, PGSSLROOTCERT: /run/secrets/pg_ca }
+    secrets: [pg_ca, postgres, mr_ingress,mr_relay, mr_app, mr_maintenance, mr_platform, mr_identity, mr_content, token.key, token.kid]
     entrypoint: ["sh", "-c", "export PGPASSWORD=$$(cat /run/secrets/postgres) && python3 tools/db/migrate.py && python3 tools/db/provision.py /run/secrets"]
   ingest:
     <<: *app
@@ -30,15 +50,19 @@ services:
     environment:
       PGHOST: database
       PGDATABASE: mr
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/pg_ca
       MR_HOST: 0.0.0.0
       MR_PORT: "8080"
       MR_ADMIN_HOST: 0.0.0.0
       MR_ADMIN_PORT: "9090"
+      MR_ENVIRONMENT: ${MR_ENVIRONMENT:-evaluation}
+      MR_VERSION: ${MR_VERSION:-unversioned}
       MR_SECRETS_DIR: /srv/connection-secrets
       MR_TOKEN_KEY_FILE: /run/secrets/token.key
       MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_INGRESS: /run/secrets/mr_ingress
-    secrets: [mr_ingress, token.key]
+    secrets: [pg_ca, mr_ingress, token.key]
     volumes: ["./secrets/connections:/srv/connection-secrets:ro"]
     # Only the loopback interface: put a TLS-terminating proxy in front, or set MR_TLS_CERT_FILE and MR_TLS_KEY_FILE.
     ports: ["127.0.0.1:8080:8080"]
@@ -48,8 +72,12 @@ services:
     environment:
       PGHOST: database
       PGDATABASE: mr
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/pg_ca
       MR_ADMIN_HOST: 0.0.0.0
       MR_ADMIN_PORT: "9090"
+      MR_ENVIRONMENT: ${MR_ENVIRONMENT:-evaluation}
+      MR_VERSION: ${MR_VERSION:-unversioned}
       MR_TOKEN_KEY_FILE: /run/secrets/token.key
       MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_RELAY: /run/secrets/mr_relay
@@ -64,8 +92,69 @@ services:
       MR_AI_STREAMING: ${MR_AI_STREAMING:-}
       # Sending stays off unless this names a directory of destination secrets, for example /srv/action-secrets
       MR_ACTION_SECRETS_DIR: ${MR_ACTION_SECRETS_DIR:-}
-    secrets: [mr_relay, mr_app, mr_maintenance, mr_content, token.key]
-    volumes: ["./secrets/ai:/srv/ai-keys:ro", "./secrets/actions:/srv/action-secrets:ro"]
+      # Connectors stay off unless this names a directory of provider credentials, for example /srv/connector-secrets.
+      # Their webhook secrets go under ./secrets/connections, which the intake reads; it never sees these credentials.
+      MR_CONNECTOR_SECRETS_DIR: ${MR_CONNECTOR_SECRETS_DIR:-}
+      # certificates whose time left is reported (mr_certificate_expiry_seconds)
+      MR_WATCH_CERTS: /run/secrets/pg_cert
+      # Payments stay off unless this names a directory holding paystack, stripe and stripe-webhook key files, for example
+      # /srv/payment-secrets. Subscriptions, invoices and manual payments work without it. The intake never sees these.
+      MR_PAYMENT_SECRETS_DIR: ${MR_PAYMENT_SECRETS_DIR:-}
+      # Billing notices are posted here (your mail gateway), signed with the key in ./secrets/payments/notice-key. Unset: they
+      # are shown on the Subscription screen only.
+      MR_NOTICE_URL: ${MR_NOTICE_URL:-}
+      # where a payer is sent back to after paying
+      MR_PUBLIC_URL: ${MR_PUBLIC_URL:-http://localhost:8081}
+      # Webhooks stay off unless this names the master signing key, for example /srv/webhook-keys/master
+      # (openssl rand -hex 32 > deploy/secrets/webhooks/master). The console needs the same file.
+      MR_WEBHOOK_KEY_FILE: ${MR_WEBHOOK_KEY_FILE:-}
+    secrets: [pg_ca, pg_cert, mr_relay, mr_app, mr_maintenance, mr_content, token.key]
+    volumes: ["./secrets/ai:/srv/ai-keys:ro", "./secrets/actions:/srv/action-secrets:ro", "./secrets/connectors:/srv/connector-secrets:ro", "./secrets/payments:/srv/payment-secrets:ro", "./secrets/webhooks:/srv/webhook-keys:ro"]
+  # The public API (Phase 29): docker compose -f deploy/compose.yaml --profile api up
+  api:
+    <<: *app
+    profiles: ["api"]
+    command: ["node", "apps/api/main.ts"]
+    environment:
+      PGHOST: database
+      PGDATABASE: mr
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/pg_ca
+      MR_HOST: 0.0.0.0
+      MR_PORT: "8090"
+      MR_ADMIN_HOST: 0.0.0.0
+      MR_ADMIN_PORT: "9090"
+      MR_ENVIRONMENT: ${MR_ENVIRONMENT:-evaluation}
+      MR_VERSION: ${MR_VERSION:-unversioned}
+      MR_TOKEN_KEY_FILE: /run/secrets/token.key
+      MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
+      MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
+      MR_PASSWORD_FILE_MR_INGRESS: /run/secrets/mr_ingress
+    secrets: [pg_ca, mr_app, mr_ingress, token.key]
+    # Only the loopback interface: put a TLS-terminating proxy in front, or set MR_TLS_CERT_FILE and MR_TLS_KEY_FILE.
+    ports: ["127.0.0.1:8090:8090"]
+  # Seals, signs and verifies the evidence ledger. Make a key first: node apps/ledger/keygen.ts deploy/secrets/ledger-keys k1
+  ledger:
+    <<: *app
+    command: ["node", "apps/ledger/main.ts"]
+    environment:
+      PGHOST: database
+      PGDATABASE: mr
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/pg_ca
+      MR_ADMIN_HOST: 0.0.0.0
+      MR_ADMIN_PORT: "9090"
+      MR_ENVIRONMENT: ${MR_ENVIRONMENT:-evaluation}
+      MR_VERSION: ${MR_VERSION:-unversioned}
+      MR_TOKEN_KEY_FILE: /run/secrets/token.key
+      MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
+      MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
+      MR_PASSWORD_FILE_MR_MAINTENANCE: /run/secrets/mr_maintenance
+      MR_LEDGER_KEY_DIR: /srv/ledger-keys
+      MR_LEDGER_ANCHOR_DIR: /srv/anchors
+    secrets: [pg_ca, mr_app, mr_maintenance, token.key]
+    # anchors protect against a database administrator only if that person cannot also write this volume
+    volumes: ["./secrets/ledger-keys:/srv/ledger-keys:ro", "anchors:/srv/anchors"]
   # Review and context interface. Needs an OpenID Connect provider: docker compose -f deploy/compose.yaml --profile console up
   console:
     <<: *app
@@ -74,10 +163,14 @@ services:
     environment:
       PGHOST: database
       PGDATABASE: mr
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/pg_ca
       MR_HOST: 0.0.0.0
       MR_PORT: "8081"
       MR_ADMIN_HOST: 0.0.0.0
       MR_ADMIN_PORT: "9090"
+      MR_ENVIRONMENT: ${MR_ENVIRONMENT:-evaluation}
+      MR_VERSION: ${MR_VERSION:-unversioned}
       MR_TOKEN_KEY_FILE: /run/secrets/token.key
       MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_APP: /run/secrets/mr_app
@@ -88,6 +181,8 @@ services:
       MR_TRUST_PROXY: ${MR_TRUST_PROXY:-0}
       # 1 lets service principals exchange their credential for a tenant token (POST /auth/service-token)
       MR_SERVICE_CREDENTIALS: ${MR_SERVICE_CREDENTIALS:-0}
+      # 1 lets people in while a recovery hold stands, to revoke access after a restore
+      MR_CONSOLE_DURING_HOLD: ${MR_CONSOLE_DURING_HOLD:-0}
       MR_OIDC_PROVIDER: ${MR_OIDC_PROVIDER:-}
       MR_OIDC_ISSUER: ${MR_OIDC_ISSUER:-}
       MR_OIDC_CLIENT_ID: ${MR_OIDC_CLIENT_ID:-}
@@ -97,8 +192,10 @@ services:
       # for a provider whose certificate comes from a private authority: put it at deploy/secrets/ca/ca.pem and set
       # MR_EXTRA_CA_CERTS=/srv/tls/ca.pem
       NODE_EXTRA_CA_CERTS: ${MR_EXTRA_CA_CERTS:-}
-    secrets: [mr_app, mr_identity, mr_content, oidc_client, token.key]
-    volumes: ["./secrets/ca:/srv/tls:ro"]
+      # the webhook master key the worker signs with, so a new address or secret can be shown once
+      MR_WEBHOOK_KEY_FILE: ${MR_WEBHOOK_KEY_FILE:-}
+    secrets: [pg_ca, mr_app, mr_identity, mr_content, oidc_client, token.key]
+    volumes: ["./secrets/ca:/srv/tls:ro", "./secrets/webhooks:/srv/webhook-keys:ro"]
     ports: ["127.0.0.1:8081:8081"]
   # Identity provider and TLS in front, both off unless asked for: --profile console --profile idp --profile tls
   # See "Identity provider and TLS" in deploy/README.md. No image here is pinned by digest; set the variables to pin them.
@@ -142,6 +239,7 @@ services:
       MR_CONSOLE_HOST: ${MR_CONSOLE_HOST:-console.invalid}
       MR_IDP_HOST: ${MR_IDP_HOST:-idp.invalid}
       MR_INGEST_HOST: ${MR_INGEST_HOST:-ingest.invalid}
+      MR_API_HOST: ${MR_API_HOST:-api.invalid}
     volumes: ["./proxy/Caddyfile:/etc/caddy/Caddyfile:ro", "./secrets/tls:/certs:ro"]
     ports: ["443:443"]
     # the other containers reach these names here too, so that the issuer the console checks is the one browsers see
@@ -152,7 +250,40 @@ services:
     cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
+  # Collects the metrics, evaluates alerts.yml and sends alerts on: --profile monitoring. Put the address to send to in
+  # deploy/secrets/alert_webhook_url (and a dead-man's-switch address in deploy/secrets/watchdog_url). Pin the images with the
+  # variables once you have checked a digest.
+  prometheus:
+    image: ${MR_PROMETHEUS_IMAGE:-prom/prometheus:latest}
+    profiles: [monitoring]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=35d"]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "./alerts.yml:/etc/prometheus/alerts.yml:ro", "metrics:/prometheus"]
+    ports: ["127.0.0.1:9095:9090"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  alertmanager:
+    image: ${MR_ALERTMANAGER_IMAGE:-prom/alertmanager:latest}
+    profiles: [monitoring]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./secrets/alert_webhook_url:/run/secrets/alert_webhook_url:ro
+      - ./secrets/watchdog_url:/run/secrets/watchdog_url:ro
+    ports: ["127.0.0.1:9093:9093"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  # the host's own disk and clock
+  node-exporter:
+    image: ${MR_NODE_EXPORTER_IMAGE:-prom/node-exporter:latest}
+    profiles: [monitoring]
+    command: ["--path.rootfs=/host"]
+    volumes: ["/:/host:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 secrets:
+  pg_ca: { file: ./secrets/pg/ca.pem }
+  pg_cert: { file: ./secrets/pg/server.crt }
   keycloak_db: { file: ./secrets/keycloak_db }
   keycloak_admin: { file: ./secrets/keycloak_admin }
   postgres: { file: ./secrets/postgres }
@@ -169,3 +300,5 @@ secrets:
 volumes:
   data:
   idp-data:
+  anchors:
+  metrics:

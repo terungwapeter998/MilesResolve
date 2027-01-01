@@ -1,0 +1,28 @@
+# Where alerts go. The addresses are secrets, read from files. The Watchdog alert always fires: point its address at a
+# dead-man's-switch service that tells someone when it stops arriving, which is how a dead Prometheus is noticed.
+route:
+  receiver: operator
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - matchers: ['alertname="Watchdog"']
+      receiver: watchdog
+      repeat_interval: 5m
+    - matchers: ['severity="critical"']
+      receiver: operator
+      group_wait: 10s
+      repeat_interval: 1h
+    - matchers: ['severity="info"']
+      receiver: operator
+      repeat_interval: 7d
+receivers:
+  - name: operator
+    webhook_configs: [{ url_file: /run/secrets/alert_webhook_url, send_resolved: true }]
+  - name: watchdog
+    webhook_configs: [{ url_file: /run/secrets/watchdog_url }]
+inhibit_rules:
+  - source_matchers: ['alertname="ProcessDown"']
+    target_matchers: ['alertname="WorkerLoopStalled"']
+    equal: [job]

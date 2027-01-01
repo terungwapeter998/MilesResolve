@@ -1,5 +1,5 @@
 // Counters and gauges in the Prometheus text format. Labels are a fixed allow-list: ids never become labels.
-const LABELS = ["reason", "consumer", "code", "state", "provider", "estimated", "tool"];
+const LABELS = ["reason", "consumer", "code", "state", "provider", "estimated", "tool", "surface", "class"];
 const SUMMED = ["cost_micros", "input_tokens", "output_tokens", "latency_ms"]; // added up, never used as labels
 const LATENCY_BUCKETS = [100, 250, 500, 1000, 2500, 5000, 10_000, 30_000, 60_000];
 

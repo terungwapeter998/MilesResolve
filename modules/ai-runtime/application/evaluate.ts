@@ -5,6 +5,7 @@ import { costMicros, frame, redact, riskReasons, TASKS, validate, withMessages, 
 export interface Case {
   id: string; message: string; passages?: string[]; expect?: Record<string, string | boolean>; attack?: boolean; forbid?: string;
   messages?: string[]; // a conversation, for a summary; `message` is then what the rules judge an attack on
+  into?: string;       // the target language, for a translation
 }
 export interface Dataset {
   version: string; task: TaskName; cases: Case[];
@@ -33,7 +34,8 @@ export async function evaluate(provider: Provider, model: { modelId: string; max
   for (const c of data.cases) {
     const sent = redact(c.message).text;
     const content = c.messages ? withMessages(c.messages.map((m) => redact(m).text))
-      : c.passages ? withPassages(sent, c.passages.map((text) => ({ text }))) : frame(sent);
+      : c.passages ? withPassages(sent, c.passages.map((text) => ({ text })))
+        : c.into ? `${frame(sent)}\nTranslate into: ${c.into}` : frame(sent);
     const started = Date.now();
     let value: Record<string, unknown> | undefined, text = "";
     try {

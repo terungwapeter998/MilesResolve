@@ -1,0 +1,38 @@
+[
+  {
+    "id": "CX-01", "title": "Database stops for one minute",
+    "hypothesis": "Intake answers 503 and accepts nothing it cannot store; the worker loop fails, logs and resumes without a restart.",
+    "blastRadius": "the whole evaluation deployment", "inject": ["stop", "database"], "restore": ["start", "database"],
+    "holdSeconds": 60, "watch": ["http://127.0.0.1:8080"], "abort": "the database is not healthy two minutes after restore"
+  },
+  {
+    "id": "CX-02", "title": "Worker killed in the middle of work",
+    "hypothesis": "Claimed deliveries become claimable when their lease ends; no event is processed twice in the database.",
+    "blastRadius": "background work", "inject": ["kill", "worker"], "restore": ["up", "-d", "worker"],
+    "holdSeconds": 30, "watch": [], "abort": "the worker does not start again"
+  },
+  {
+    "id": "CX-03", "title": "Worker paused: a stuck process",
+    "hypothesis": "Loop ages rise, the health check fails and the alert fires; work resumes on unpause without duplicates.",
+    "blastRadius": "background work", "inject": ["pause", "worker"], "restore": ["unpause", "worker"],
+    "holdSeconds": 720, "watch": [], "abort": "backlog exceeds what the environment can clear in ten minutes"
+  },
+  {
+    "id": "CX-04", "title": "Evidence ledger stopped",
+    "hypothesis": "Changes are still captured; sealing catches up afterwards with an unbroken chain.",
+    "blastRadius": "evidence sealing", "inject": ["stop", "ledger"], "restore": ["start", "ledger"],
+    "holdSeconds": 600, "watch": [], "abort": "any chain is reported broken"
+  },
+  {
+    "id": "CX-05", "title": "Intake restarted under load",
+    "hypothesis": "In-flight requests finish or fail visibly; a message answered as accepted is stored.",
+    "blastRadius": "intake", "inject": ["restart", "ingest"], "restore": ["up", "-d", "ingest"],
+    "holdSeconds": 15, "watch": ["http://127.0.0.1:8080"], "abort": "intake is not back after one minute"
+  },
+  {
+    "id": "CX-06", "title": "Worker cut from the network",
+    "hypothesis": "Loops fail with a code and retry; nothing is marked sent that was not.",
+    "blastRadius": "background work", "network": { "service": "worker", "name": "milesresolve_default" },
+    "holdSeconds": 120, "watch": [], "abort": "the worker does not recover two minutes after reconnection"
+  }
+]

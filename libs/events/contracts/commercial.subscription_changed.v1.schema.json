@@ -1,0 +1,12 @@
+{
+  "$comment": "A subscription changed state or plan. No amounts, names or addresses.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subscriptionId", "state", "planKey", "planVersion"],
+  "properties": {
+    "subscriptionId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "state": { "type": "string", "enum": ["pending_payment", "trialing", "active", "past_due", "suspended", "cancelled", "expired"] },
+    "planKey": { "type": "string", "maxLength": 41 },
+    "planVersion": { "type": "string", "pattern": "^[0-9]{1,9}$" }
+  }
+}

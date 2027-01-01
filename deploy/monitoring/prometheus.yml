@@ -1,0 +1,19 @@
+# Job names start with "milesresolve": ProcessDown matches on that. Remove the console job if that profile is not used.
+global: { scrape_interval: 15s, evaluation_interval: 30s }
+rule_files: [/etc/prometheus/alerts.yml]
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+scrape_configs:
+  - job_name: milesresolve-ingest
+    static_configs: [{ targets: ["ingest:9090"] }]
+  - job_name: milesresolve-worker
+    static_configs: [{ targets: ["worker:9090"] }]
+  - job_name: api # only with --profile api; its absence is not a fault otherwise
+    static_configs: [{ targets: ["api:9090"] }]
+  - job_name: milesresolve-ledger
+    static_configs: [{ targets: ["ledger:9090"] }]
+  - job_name: milesresolve-console
+    static_configs: [{ targets: ["console:9090"] }]
+  - job_name: host
+    static_configs: [{ targets: ["node-exporter:9100"] }]

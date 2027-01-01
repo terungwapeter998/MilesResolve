@@ -1,6 +1,7 @@
 // ADR-030: carry the signed tenant token in a transaction-local setting. The runtime guard below is a
 // convenience that catches mistakes early. It is NOT the security boundary: the database verifies the
 // token on every policy evaluation, so injected SQL cannot select a tenant without a valid signature.
+import { currentTrace } from "../../foundation/src/trace.ts";
 
 export interface Client {
   query(text: string, params?: unknown[]): Promise<unknown>;
@@ -41,6 +42,8 @@ export async function withTenant<T>(pool: Pool, token: string, work: (tx: Tx) =>
     await client.query("BEGIN");
     try {
       await client.query("SELECT set_config('app.tenant_token', $1, true)", [token]);
+      const trace = currentTrace(); // events written here remember what caused them
+      if (trace) await client.query("SELECT set_config('app.trace_id', $1, true)", [trace.traceId]);
       const result = await work(tx);
       await client.query("COMMIT");
       return result;

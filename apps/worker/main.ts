@@ -20,6 +20,25 @@ import { executionStats } from "../../modules/execution/api/index.ts";
 import { observations, windowOf } from "../shared/quality.ts";
 import { configuredProviders, createAiRunner } from "./ai.ts";
 import { consumers } from "./consumers.ts";
+import { createSupportRunner } from "./support.ts";
+import { supportStats } from "../../modules/support/api/index.ts";
+import { createIntegrationRunner } from "./integration.ts";
+import { createContinuityRunner } from "./continuity.ts";
+import { createScanner } from "./scanner.ts";
+import { createAnalyticsRunner } from "./analytics.ts";
+import { statSync } from "node:fs";
+import { createHeartbeats } from "../shared/telemetry.ts";
+import { certificateExpiry } from "../shared/certificates.ts";
+import { createRecoveryGate, reliabilityStats } from "../../modules/reliability/api/index.ts";
+import { checkDatabase, checkHost, DATABASE_FACTS, governanceStats } from "../../modules/governance/api/index.ts";
+import { commercialStats } from "../../modules/commercial/api/index.ts";
+import { createCommercialRunner } from "./commercial.ts";
+import { developerStats } from "../../modules/developer/api/index.ts";
+import { createDeveloperRunner } from "./developer.ts";
+import { analyticsStats, purgeFacts, purgeReportRuns } from "../../modules/analytics/api/index.ts";
+import { continuityStats, purgeChatReplies } from "../../modules/continuity/api/index.ts";
+import { integrationStats } from "../../modules/integration/api/index.ts";
+import { configurationStats } from "../../modules/configuration/api/index.ts";
 
 checkConfig({ required: ["PGHOST", "PGDATABASE"], tokenKey: true, numbers: ["PGPORT", "MR_POOL_SIZE", "MR_POLL_MS", "MR_HOUSEKEEPING_MS"] });
 const { metrics, log } = observability("worker");
@@ -27,7 +46,12 @@ const relayPool = pool("mr_relay"), appPool = pool("mr_app"), maintenance = pool
 const mintToken = tokenMinter();
 const idle = num("MR_POLL_MS", 1000), housekeeping = num("MR_HOUSEKEEPING_MS", 60_000);
 const stopping = new AbortController();
-const admin = adminServer(metrics.render, () => relayPool.query("SELECT 1"));
+const beats = createHeartbeats();
+// after a restore, nothing leaves and nothing is deleted until an operator has reconciled (Phase 27)
+const held = createRecoveryGate(maintenance, { onError: () => log("recovery.gate_failed") });
+const admin = adminServer(() => metrics.render() + beats.render(),
+  () => maintenance.query("SELECT 1 FROM platform.recovery_hold LIMIT 1"), // the database answers and has this schema
+  beats.stalled);
 process.on("SIGTERM", () => stopping.abort());
 process.on("SIGINT", () => stopping.abort());
 
@@ -37,8 +61,10 @@ const contentPool = providers.size > 0 ? pool("mr_content") : undefined;
 async function runAi() {
   if (!contentPool) return;
   const pass = createAiRunner({ appPool, contentPool, maintenance, mintToken, providers, log });
+  beats.register("ai", 900_000);
   while (!stopping.signal.aborted) {
-    const done = await pass().catch((error) => {
+    beats.beat("ai");
+    const done = await (await held() ? Promise.resolve(0) : pass()).catch((error) => {
       log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       return 0;
     });
@@ -51,8 +77,10 @@ async function runActions() {
   const dir = process.env.MR_ACTION_SECRETS_DIR;
   if (!dir) return;
   const pass = createActionRunner({ appPool, maintenance, mintToken, secrets: fileSecrets(dir), log });
+  beats.register("replies", 600_000);
   while (!stopping.signal.aborted) {
-    const done = await pass().catch((error) => {
+    beats.beat("replies");
+    const done = await (await held() ? Promise.resolve(0) : pass()).catch((error) => {
       log("action.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       return 0;
     });
@@ -71,10 +99,109 @@ async function runOperations() {
     log(failed, { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
     return 0;
   });
+  beats.register("operations", 600_000);
   while (!stopping.signal.aborted) {
-    const done = await safely(advance, "workflow.run_failed") + await safely(send, "operation.run_failed")
+    beats.beat("operations");
+    const done = await held() ? 0 : await safely(advance, "workflow.run_failed") + await safely(send, "operation.run_failed")
       + await safely(check, "operation.check_failed");
     if (done === 0) await sleep(idle, undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Support intake and service-level sweep. Minute-level targets do not need sub-second polling.
+async function runSupport() {
+  const pass = createSupportRunner({ appPool, maintenance, mintToken, log });
+  beats.register("support", 600_000);
+  while (!stopping.signal.aborted) {
+    beats.beat("support");
+    const done = await pass().catch((error) => {
+      log("support.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(Math.max(idle, 5000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Rebuilds the analytical facts of workspaces that turned measurement on.
+async function runAnalytics() {
+  const pass = createAnalyticsRunner({ appPool, maintenance, mintToken, log });
+  while (!stopping.signal.aborted) {
+    const done = await pass().catch((error) => {
+      log("analytics.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(Math.max(idle, 30_000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Places arrived messages into conversations, after identity resolution has had a minute with them.
+async function runContinuity() {
+  const pass = createContinuityRunner({ appPool, maintenance, mintToken, log });
+  while (!stopping.signal.aborted) {
+    const done = await pass().catch((error) => {
+      log("continuity.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(Math.max(idle, 5000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Subscriptions, periods, invoices and payment checks (Phase 28). Held after a restore like everything that sends.
+async function runCommercial() {
+  const pass = createCommercialRunner({ maintenance, appPool, mintToken, noticeUrl: process.env.MR_NOTICE_URL, secretsDir: process.env.MR_PAYMENT_SECRETS_DIR,
+    returnUrl: process.env.MR_PUBLIC_URL ?? "http://localhost:8081", log });
+  beats.register("commercial", 900_000);
+  while (!stopping.signal.aborted) {
+    beats.beat("commercial");
+    const done = await (await held() ? Promise.resolve(0) : pass()).catch((error) => {
+      log("commercial.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(Math.max(idle, 5000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Webhooks to addresses workspaces registered (Phase 29). Held after a restore like everything that sends.
+async function runDeveloper() {
+  const pass = createDeveloperRunner({ maintenance, keyFile: process.env.MR_WEBHOOK_KEY_FILE || undefined, log });
+  beats.register("webhooks", 600_000);
+  while (!stopping.signal.aborted) {
+    beats.beat("webhooks");
+    const done = await (await held() ? Promise.resolve(0) : pass()).catch((error) => {
+      log("webhook.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(Math.max(idle, 2000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Chat files, only when a scanner is configured.
+async function runScanner() {
+  const command = process.env.MR_SCAN_COMMAND;
+  if (!command) return;
+  const pass = createScanner({ appPool, maintenance, mintToken, command, log });
+  while (!stopping.signal.aborted) {
+    const done = await pass().catch((error) => {
+      log("attachment.scan_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(Math.max(idle, 5000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Connectors, only when a directory of their credentials is configured. Its own directory: the intake never sees these.
+async function runIntegrations() {
+  const dir = process.env.MR_CONNECTOR_SECRETS_DIR;
+  if (!dir) return;
+  const pass = createIntegrationRunner({ appPool, maintenance, mintToken, secrets: fileSecrets(dir), log });
+  beats.register("connectors", 900_000);
+  while (!stopping.signal.aborted) {
+    beats.beat("connectors");
+    const done = await (await held() ? Promise.resolve(0) : pass()).catch((error) => {
+      log("integration.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+      return 0;
+    });
+    if (done === 0) await sleep(Math.max(idle, 5000), undefined, { signal: stopping.signal }).catch(() => {});
   }
 }
 
@@ -171,6 +298,34 @@ async function report() {
   metrics.gauge("mr_operations_contradicted", {}, actions.get("contradicted:") ?? 0);
   metrics.gauge("mr_operation_callbacks_waiting", {}, actions.get("callbacks_waiting:") ?? 0);
   metrics.gauge("mr_operation_destinations_paused", {}, actions.get("paused_destinations:") ?? 0);
+  for (const s of await supportStats(maintenance)) metrics.gauge(`mr_support_${s.metric}`, {}, s.n);
+  for (const s of await continuityStats(maintenance)) metrics.gauge(`mr_continuity_${s.metric}`, {}, s.n);
+  for (const f of await governanceStats(maintenance)) metrics.gauge("mr_governance_findings", { finding: f.finding }, f.n);
+  for (const c of certificateExpiry(process.env.MR_WATCH_CERTS)) metrics.gauge("mr_certificate_expiry_seconds", { file: c.file }, c.seconds);
+  for (const s of await reliabilityStats(maintenance)) {
+    metrics.gauge(`mr_${s.metric}`, s.label ? { [s.metric === "incidents_open" ? "severity" : "kind"]: s.label } : {}, s.n);
+  }
+  // what this process can see of its own secrets and connection
+  const [facts] = (await maintenance.query(DATABASE_FACTS)).rows as { ssl: boolean | null; passwords: string }[];
+  for (const c of [...checkHost({ env: process.env, platform: process.platform,
+    file: (path) => { try { const s = statSync(path); return { size: s.size, mode: s.mode }; } catch { return undefined; } } }),
+  ...checkDatabase(facts!, process.env.PGHOST)]) {
+    metrics.gauge("mr_security_check_failing", { check: c.check }, c.outcome === "failed" ? 1 : 0);
+  }
+  for (const s of await commercialStats(maintenance)) metrics.gauge("mr_commercial", { kind: s.metric }, s.n);
+  const hooks = await developerStats(maintenance);
+  metrics.gauge("mr_webhooks", { kind: "overdue" }, hooks.due);
+  metrics.gauge("mr_webhooks", { kind: "exhausted_last_day" }, hooks.exhausted);
+  const analytical = new Map((await analyticsStats(maintenance)).map((s) => [s.status, s.n]));
+  for (const status of ["ok", "failed", "discrepancy"]) metrics.gauge("mr_analytics_sources", { status }, analytical.get(status) ?? 0);
+  for (const s of await integrationStats(maintenance)) metrics.gauge(`mr_integration_${s.metric}`, s.label ? { state: s.label } : {}, s.n);
+  const configured = new Map((await configurationStats(maintenance)).map((s) => [`${s.metric}:${s.label}`, s.n]));
+  for (const state of ["draft", "submitted", "withdrawn"]) metrics.gauge("mr_config_versions", { state }, configured.get(`versions:${state}`) ?? 0);
+  for (const environment of ["testing", "staging", "production"]) {
+    for (const action of ["publish", "rollback", "suspend"]) {
+      metrics.gauge("mr_config_deployments_last_hour", { environment, action }, configured.get(`deployments_last_hour:${environment}:${action}`) ?? 0);
+    }
+  }
 }
 
 async function expire() {
@@ -186,11 +341,25 @@ async function expire() {
 
 // Each job on its own: a failed sweep must not also silence the backlog figures that alerts are raised from.
 async function housekeep() {
+  // under a recovery hold only the figures are reported: holds placed since the backup may be missing, so nothing is removed
+  if (await held()) {
+    log("worker.held");
+    await report().catch((error) => log("worker.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) }));
+    return;
+  }
   const jobs = [expire, async () => { // expiry first, so that the same sweep erases the messages
     const erased = await purgeExpiredContent(maintenance);
     if (erased > 0) log("content.expired", { count: erased });
   }, async () => { // nothing until an operator sets a period
     for (const [name, count] of Object.entries(await purgeByRetention(maintenance))) log("retention.purged", { class: name, count });
+  }, async () => {
+    const removed = await purgeChatReplies(maintenance);
+    if (removed > 0) log("retention.purged", { class: "chat_replies", count: removed });
+  }, async () => {
+    const removed = await purgeFacts(maintenance);
+    if (removed > 0) log("retention.purged", { class: "analytics_facts", count: removed });
+    const old = await purgeReportRuns(maintenance);
+    if (old > 0) log("retention.purged", { class: "analytics_report_runs", count: old });
   }, watchQuality, report];
   for (const job of jobs) {
     await job().catch((error) => log("worker.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) }));
@@ -201,8 +370,25 @@ log("process.started", { consumers: consumers.length, aiProviders: providers.siz
 const ai = runAi();
 const actions = runActions();
 const operations = runOperations();
+const support = runSupport();
+const integrations = runIntegrations();
+const continuity = runContinuity();
+const scanner = runScanner();
+const analytics = runAnalytics();
+const commercial = runCommercial();
+const webhooks = runDeveloper();
 let nextHousekeeping = 0;
+beats.register("events", 600_000);
+// An await that never returns cannot be interrupted, and Docker restarts only what exits. Leases and states make redo safe.
+const watchdog = setInterval(() => {
+  const stuck = beats.stalled();
+  if (stuck.length === 0) return;
+  log("worker.failed", { code: "loop_stalled", loop: stuck.join(",") });
+  process.exit(1);
+}, 60_000);
+watchdog.unref();
 while (!stopping.signal.aborted) {
+  beats.beat("events");
   let claimed = 0;
   try {
     claimed = (await relayOnce({ relayPool, appPool, mintToken, consumers, log })).claimed;
@@ -219,4 +405,11 @@ admin.close();
 await ai;
 await actions;
 await operations;
+await support;
+await integrations;
+await continuity;
+await scanner;
+await analytics;
+await commercial;
+await webhooks;
 await Promise.all([relayPool.end(), appPool.end(), maintenance.end(), contentPool?.end()]);

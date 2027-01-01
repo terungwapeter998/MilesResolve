@@ -4,11 +4,11 @@ type Tx = { query(text: string, params?: unknown[]): Promise<unknown> };
 const rows = <T>(r: unknown) => (r as { rows: T[] }).rows;
 
 export interface Connection {
-  id: string; channel: "webhook" | "email"; label: string; maxPerMinute: number; retentionDays: number;
+  id: string; channel: "webhook" | "email" | "webchat" | "sms" | "voice" | "social"; label: string; maxPerMinute: number; retentionDays: number;
   state: "active" | "revoked"; createdAt: Date; revokedAt: Date | null;
 }
 export interface NewConnection {
-  channel: "webhook" | "email"; label: string; secretName: string; maxPerMinute: number; retentionDays: number;
+  channel: Connection["channel"]; label: string; secretName: string; maxPerMinute: number; retentionDays: number;
 }
 
 export async function listConnections(tx: Tx): Promise<Connection[]> {

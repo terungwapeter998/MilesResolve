@@ -15,6 +15,13 @@ __pycache__/
 # dependencies
 node_modules/
 
+# Terraform working files and state, which can hold sensitive values
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.backend.hcl
+
 # local deployment secrets
 deploy/secrets/
 

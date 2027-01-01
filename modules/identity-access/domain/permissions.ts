@@ -1,6 +1,6 @@
 // Permission and role catalogue. This MUST equal the catalogue seeded by libs/identity/sql/001_identity_foundation.sql;
 // and the migrations that add to it (libs/customer/sql/001, libs/ai-runtime/sql/001, libs/knowledge/sql/001,
-// libs/policy/sql/001 and 003, libs/evaluation/sql/001 and 002, libs/authorization/sql/001, libs/workflow/sql/002); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
+// libs/policy/sql/001 and 003, libs/evaluation/sql/001 and 002, libs/authorization/sql/001, libs/workflow/sql/002, libs/ledger/sql/001, libs/support/sql/001, libs/workspace/sql/001, libs/integration/sql/001, libs/analytics/sql/001); test/catalogue-parity.test.ts fails on any difference. The database is the authority at run time.
 export const PERMISSIONS = [
   "membership.read",
   "membership.invite",
@@ -45,6 +45,31 @@ export const PERMISSIONS = [
   "authorization.approve",
   "authorization.administer",
   "workflow.operate",
+  "evidence.read",
+  "evidence.export",
+  "evidence.reconcile",
+  "evidence.govern",
+  "support.read",
+  "support.work",
+  "support.manage",
+  "support.configure",
+  "support.review",
+  "integration.read",
+  "integration.manage",
+  "config.read",
+  "config.author",
+  "config.publish",
+  "analytics.read",
+  "analytics.export",
+  "analytics.manage",
+  "privacy.read",
+  "privacy.manage",
+  "privacy.approve",
+  "privacy.export",
+  "commercial.read",
+  "commercial.manage",
+  "developer.read",
+  "developer.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -52,10 +77,18 @@ export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
   tenant_admin: PERMISSIONS,
   membership_manager: ["membership.read", "membership.invite", "membership.change_status", "role.assign"],
   member: ["membership.read"],
+  api_case_reader: ["support.read"], // what an API client's scope gives its service account (Phase 29)
+  api_case_writer: ["support.read", "support.work"],
   support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review", "knowledge.read", "action.read", "action.request",
-    "decision.evaluate", "authorization.request", "workflow.operate"],
-  authorization_approver: ["authorization.read", "authorization.approve"],
+    "decision.evaluate", "authorization.request", "workflow.operate", "support.read", "support.work"],
+  support_manager: ["support.read", "support.work", "support.manage", "support.configure", "support.review", "analytics.read",
+    "analytics.export"],
+  authorization_approver: ["authorization.read", "authorization.approve", "config.read"], // sees what is to be approved
+  config_author: ["config.read", "config.author"],
+  config_publisher: ["config.read", "config.publish", "authorization.request"],
   authorization_admin: ["authorization.read", "authorization.administer"],
+  evidence_auditor: ["evidence.read", "evidence.export"],
+  evidence_officer: ["evidence.read", "evidence.reconcile", "evidence.govern"],
   identity_steward: ["customer.read", "customer.read_sensitive", "customer.write", "customer.verify", "customer.merge"],
   knowledge_editor: ["knowledge.read", "knowledge.write"],
   knowledge_publisher: ["knowledge.read", "knowledge.publish"],

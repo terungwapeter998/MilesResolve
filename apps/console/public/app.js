@@ -14,6 +14,9 @@ const show = (...nodes) => { $("view").replaceChildren(...nodes.filter(Boolean))
 const say = (text, problem) => { $("notice").textContent = text; $("notice").classList.toggle("problem", !!problem); };
 const when = (d) => new Date(d).toLocaleString();
 const short = (id) => id.slice(0, 8);
+// Names people chose for themselves, loaded by the workspace screens. The short ID always follows, since a name is not proof.
+const names = new Map();
+const who = (id) => (!id ? "" : names.has(id) ? `${names.get(id)} (${short(id)})` : short(id));
 
 // ---- access: a tenant token lasts one minute, so a fresh one is fetched as needed ------------------------------------------
 let token = null, tokenAt = 0;
@@ -317,7 +320,9 @@ async function listUncertain() {
 async function openConnections() {
   const found = await api("/api/connections");
   const number = (value, max, label) => h("input", { type: "number", required: true, min: "1", max, value, "aria-label": label });
-  const channel = h("select", null, h("option", { value: "webhook" }, "Webhook"), h("option", { value: "email" }, "Email"));
+  const channel = h("select", null, h("option", { value: "webhook" }, "Webhook"), h("option", { value: "email" }, "Email"),
+    h("option", { value: "webchat" }, "Web chat (the secret name is not used)"), h("option", { value: "sms" }, "SMS gateway"),
+    h("option", { value: "voice" }, "Voice (call transcripts)"), h("option", { value: "social" }, "Social gateway"));
   const label = h("input", { id: "conn-label", required: true, maxlength: "80", autocomplete: "off" });
   const secret = h("input", { id: "conn-secret", required: true, maxlength: "64", pattern: "[A-Za-z0-9_\\-]+", autocomplete: "off" });
   const rate = number("", "60000", "Messages per minute"), keep = number("", "3650", "Days content is kept");

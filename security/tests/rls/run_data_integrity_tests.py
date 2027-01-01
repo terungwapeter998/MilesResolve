@@ -452,7 +452,7 @@ def tests(db, seeded):
         owners = json.loads((ROOT / "architecture" / "data-ownership.json").read_text(encoding="utf-8"))
         listed = {k for k in owners if not k.startswith("_")}
         # reference_schema.sql is a test fixture, not product schema
-        fixtures = {"app.customer", "app.support_case", "app.business_intent", "app.ledger", "app.outbox"}
+        fixtures = {"app.customer", "app.demo_case", "app.business_intent", "app.ledger", "app.outbox"}
         actual = set(run("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                          "WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution', 'ai')")) - fixtures
         assert actual == listed, f"unowned: {sorted(actual - listed)}; listed but absent: {sorted(listed - actual)}"

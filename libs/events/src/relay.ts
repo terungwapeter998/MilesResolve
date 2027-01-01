@@ -2,6 +2,7 @@
 // then runs in one tenant transaction with the "processed" mark, so its database effect happens once. Handlers must not call
 // other systems: nothing outside the database is covered by that guarantee.
 import { withTenant, type Pool } from "../../tenant-context/src/with-tenant.ts";
+import { withTrace } from "../../foundation/src/trace.ts";
 import { validateData } from "./contracts.ts";
 import { PermanentError, classify, retryDelaySeconds } from "./retry.ts";
 import type { EventTx } from "./publish.ts";
@@ -74,7 +75,8 @@ export async function relayOnce(deps: RelayDeps): Promise<RelayResult> {
         const type = found.type as string, version = found.version as number;
         if (!consumer.accepts[type]?.includes(version)) throw new PermanentError("unsupported_version");
         if (validateData(type, version, found.data).length > 0) throw new PermanentError("contract_violation");
-        await consumer.handle({
+        const traced = rows<{ id: string }>(await tx.query("SELECT app.adopt_trace($1) AS id", [c.event_id]))[0]?.id;
+        await withTrace(traced || undefined, () => consumer.handle({
           id: found.id as string, tenantId: found.tenant_id as string, type, version,
           category: found.category as string, producer: found.producer as string,
           aggregate: { type: found.aggregate_type as string, id: found.aggregate_id as string,
@@ -82,7 +84,7 @@ export async function relayOnce(deps: RelayDeps): Promise<RelayResult> {
           correlationId: found.correlation_id as string, causationId: found.causation_id as string | null,
           occurredAt: found.occurred_at as Date, recordedAt: found.recorded_at as Date,
           data: found.data as Record<string, unknown>,
-        }, tx);
+        }, tx));
         await tx.query(`UPDATE app.event_delivery SET state = 'processed'
                         WHERE tenant_id = app.current_tenant() AND consumer = $1 AND event_id = $2`, [c.consumer, c.event_id]);
         return true;

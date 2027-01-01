@@ -34,6 +34,16 @@ import { aiOptionRoutes } from "./ai-option-routes.ts";
 import { evaluationRoutes } from "./evaluation-routes.ts";
 import { decisionRoutes } from "./decision-routes.ts";
 import { authorizationRoutes } from "./authorization-routes.ts";
+import { evidenceRoutes } from "./evidence-routes.ts";
+import { supportRoutes } from "./support-routes.ts";
+import { workspaceRoutes } from "./workspace-routes.ts";
+import { integrationRoutes } from "./integration-routes.ts";
+import { configurationRoutes } from "./configuration-routes.ts";
+import { continuityRoutes } from "./continuity-routes.ts";
+import { analyticsRoutes } from "./analytics-routes.ts";
+import { governanceRoutes } from "./governance-routes.ts";
+import { commercialRoutes } from "./commercial-routes.ts";
+import { developerRoutes } from "./developer-routes.ts";
 import { IdempotencyConflict, InvalidParameters } from "../../modules/authorization/api/index.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -44,6 +54,9 @@ const DOCUMENT_ROUTE = /^\/api\/knowledge\/documents\/[^/]+\/versions$/;
 // A decision policy is up to 32,000 characters, and a decision or simulation may carry up to 100 facts.
 const POLICY_ROUTE = /^\/api\/(policies(\/[^/]+\/\d+(\/simulate)?)?|decisions)$/;
 const MAX_POLICY_BODY = 256_000;
+// A configuration is at most 64 KiB of JSON; the database holds it to that.
+const CONFIGURATION_ROUTE = /^\/api\/configurations(\/[^/]+\/versions\/\d+)?$/;
+const MAX_CONFIGURATION_BODY = 100_000;
 type Tx = Parameters<Parameters<typeof withTenant>[2]>[0];
 type Input = { ids: string[]; query: URLSearchParams; body: Record<string, unknown>;
   content: (receiptId: string) => Promise<string | null> }; // message words, through the content login
@@ -176,6 +189,16 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ...evaluationRoutes,
   ...decisionRoutes,
   ...authorizationRoutes,
+  ...evidenceRoutes,
+  ...supportRoutes,
+  ...workspaceRoutes,
+  ...integrationRoutes,
+  ...configurationRoutes,
+  ...continuityRoutes,
+  ...analyticsRoutes,
+  ...governanceRoutes,
+  ...commercialRoutes,
+  ...developerRoutes,
   ["GET", /^\/api\/messages$/, messages],
   ["GET", /^\/api\/messages\/([^/]+)$/, message],
   ["POST", /^\/api\/messages\/([^/]+)\/link$/, async (tx, i) => {
@@ -195,7 +218,7 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   }],
   ["GET", /^\/api\/connections$/, (tx) => listConnections(tx)],
   ["POST", /^\/api\/connections$/, (tx, i) => createConnection(tx, {
-    channel: oneOf(i.body.channel, ["webhook", "email"] as const), secretName: secretName(i.body.secretName), ...connectionSettings(i.body) })],
+    channel: oneOf(i.body.channel, ["webhook", "email", "webchat", "sms", "voice", "social"] as const), secretName: secretName(i.body.secretName), ...connectionSettings(i.body) })],
   ["POST", /^\/api\/connections\/([^/]+)$/, (tx, i) => updateConnection(tx, uuid(i.ids[0]), connectionSettings(i.body))],
   ["POST", /^\/api\/connections\/([^/]+)\/revoke$/, (tx, i) => revokeConnection(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/sources\/([^/]+)\/revoke$/, (tx, i) => revokeIdentitySource(tx, uuid(i.ids[0]))],
@@ -318,6 +341,7 @@ export function failure(error: unknown): [status: number, message: string] {
   if (code === "42501") return [403, /step-up/.test(message ?? "") ? "sign in again with a second factor to do this" : "you do not have permission to do this"];
   if (code === "55000") return [409, message ?? "not allowed in the current state"];
   if (code === "23505") return [409, "that already belongs to another record"];
+  if (code === "53400") return [409, "the subscription does not allow any more of these: see Subscription"];
   if (code === "23514" || code === "23503") return [409, "the request breaks a data rule"];
   if (/^no such /.test(message ?? "")) return [404, message!];
   return [500, "something went wrong; nothing was changed"];
@@ -332,6 +356,19 @@ const STATIC: Record<string, readonly [string, Buffer]> = {
   "/evaluation-views.js": file("evaluation-views.js", "text/javascript; charset=utf-8"),
   "/policy-views.js": file("policy-views.js", "text/javascript; charset=utf-8"),
   "/authorization-views.js": file("authorization-views.js", "text/javascript; charset=utf-8"),
+  "/evidence-views.js": file("evidence-views.js", "text/javascript; charset=utf-8"),
+  "/support-views.js": file("support-views.js", "text/javascript; charset=utf-8"),
+  "/workspace-views.js": file("workspace-views.js", "text/javascript; charset=utf-8"),
+  "/integration-views.js": file("integration-views.js", "text/javascript; charset=utf-8"),
+  "/configuration-views.js": file("configuration-views.js", "text/javascript; charset=utf-8"),
+  "/continuity-views.js": file("continuity-views.js", "text/javascript; charset=utf-8"),
+  "/analytics-views.js": file("analytics-views.js", "text/javascript; charset=utf-8"),
+  "/analytics-charts.js": file("analytics-charts.js", "text/javascript; charset=utf-8"),
+  "/analytics-studies.js": file("analytics-studies.js", "text/javascript; charset=utf-8"),
+  "/governance-views.js": file("governance-views.js", "text/javascript; charset=utf-8"),
+  "/commercial-views.js": file("commercial-views.js", "text/javascript; charset=utf-8"),
+  "/developer-views.js": file("developer-views.js", "text/javascript; charset=utf-8"),
+  "/marketplace-views.js": file("marketplace-views.js", "text/javascript; charset=utf-8"),
   "/app.css": file("app.css", "text/css; charset=utf-8"),
 };
 const HEADERS = {
@@ -363,7 +400,8 @@ export function createConsoleHandler(deps: {
     try {
       let body: Record<string, unknown> = {};
       if (req.method === "POST") body = await readJson(req, DOCUMENT_ROUTE.test(url.pathname) ? MAX_DOCUMENT_BODY
-        : POLICY_ROUTE.test(url.pathname) ? MAX_POLICY_BODY : MAX_BODY);
+        : POLICY_ROUTE.test(url.pathname) ? MAX_POLICY_BODY
+          : CONFIGURATION_ROUTE.test(url.pathname) ? MAX_CONFIGURATION_BODY : MAX_BODY);
       // A PDF is read before the work's transaction opens, because it can take seconds, and only for someone who may add it.
       if (body.format === "pdf" && DOCUMENT_ROUTE.test(url.pathname)) {
         await withTenant(deps.appPool, token, (tx) => tx.query("SELECT app.require('knowledge.write')"));
@@ -375,12 +413,16 @@ export function createConsoleHandler(deps: {
         return withTenant(deps.contentPool, token, (tx) => textFor(tx, receiptId));
       };
       const input: Input = { ids: route[1].exec(url.pathname)!.slice(1), query: url.searchParams, body, content: words };
+      const began = Date.now();
       const result = await withTenant(deps.appPool, token, async (tx) => {
         // The console acts only for people: a token without one is the system's and is refused here.
         const who = (await tx.query("SELECT app.current_principal() AS who")) as { rows: { who: string | null }[] };
         if (!who.rows[0]?.who) throw Object.assign(new Error("no person"), { code: "42501" });
         return route[2](tx, input);
       });
+      // only that it was slow, and roughly where: no identifiers and nothing from the request
+      const took = Date.now() - began;
+      if (took > 1000) deps.log("console.slow", { ms: took, area: url.pathname.split("/")[2]!.slice(0, 20) });
       send(200, result);
     } catch (error) {
       const [status, message] = failure(error);

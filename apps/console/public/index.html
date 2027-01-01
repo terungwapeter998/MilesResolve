@@ -11,8 +11,22 @@
 <script src="/evaluation-views.js" defer></script>
 <script src="/policy-views.js" defer></script>
 <script src="/authorization-views.js" defer></script>
+<script src="/evidence-views.js" defer></script>
+<script src="/support-views.js" defer></script>
+<script src="/workspace-views.js" defer></script>
+<script src="/integration-views.js" defer></script>
+<script src="/configuration-views.js" defer></script>
+<script src="/continuity-views.js" defer></script>
+<script src="/analytics-charts.js" defer></script>
+<script src="/analytics-studies.js" defer></script>
+<script src="/analytics-views.js" defer></script>
+<script src="/governance-views.js" defer></script>
+<script src="/commercial-views.js" defer></script>
+<script src="/developer-views.js" defer></script>
+<script src="/marketplace-views.js" defer></script>
 </head>
 <body>
+<a class="skip" href="#view">Skip to content</a>
 <header>
   <h1>Customer records</h1>
   <form id="workspace">
@@ -33,6 +47,11 @@
       <button>Find</button>
     </form>
     <div class="switch">
+      <button type="button" id="show-home">My work</button>
+      <button type="button" id="show-support">Support</button>
+      <button type="button" id="show-team">Team</button>
+      <button type="button" id="show-command">Command centre</button>
+      <button type="button" id="show-integrations">Connectors</button>
       <button type="button" id="show-records">Records</button>
       <button type="button" id="show-messages">Messages</button>
       <button type="button" id="show-identity">Identity queue</button>
@@ -44,6 +63,13 @@
       <button type="button" id="show-sending">Sending</button>
       <button type="button" id="show-actions">Actions</button>
       <button type="button" id="show-workflows">Workflows</button>
+      <button type="button" id="show-configuration">Configuration</button>
+<button type="button" id="show-continuity">Continuity</button>
+<button type="button" id="show-analytics">Measures</button>
+<button type="button" id="show-governance">Governance</button>
+<button type="button" id="show-commercial">Subscription</button>
+<button type="button" id="show-developer">Developers</button>
+<button type="button" id="show-marketplace">Marketplace</button>
       <button type="button" id="show-sources">Sources</button>
       <button type="button" id="show-knowledge">Knowledge</button>
       <button type="button" id="show-evaluation">Evaluation</button>
@@ -51,6 +77,7 @@
       <button type="button" id="show-policies">Policies</button>
       <button type="button" id="show-decisions">Decisions</button>
       <button type="button" id="show-authorization">Authorization</button>
+      <button type="button" id="show-evidence">Evidence</button>
     </div>
     <ul id="list"></ul>
   </nav>

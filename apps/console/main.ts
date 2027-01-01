@@ -8,6 +8,8 @@ import { createAuthHandler, createJwksSource, createPgDirectory, createPgService
   createPgSignInPorts, validateClient, type OidcClient } from "../../modules/identity-access/api/index.ts";
 import { adminServer, checkConfig, env, observability, pool } from "../shared/runtime.ts";
 import { createConsoleHandler } from "./api.ts";
+import { instrument } from "../shared/telemetry.ts";
+import { createRecoveryGate } from "../../modules/reliability/api/index.ts";
 import { withIdentityRoutes } from "./identity-routes.ts";
 
 checkConfig({
@@ -54,8 +56,19 @@ const auth = createAuthHandler({
   },
 });
 
-const server = createServer(withIdentityRoutes(createConsoleHandler({ appPool, contentPool, auth, log }),
-  { appPool, directory: createPgDirectory(identity), provider: client.provider, log }));
+const routes = withIdentityRoutes(createConsoleHandler({ appPool, contentPool, auth, log }),
+  { appPool, directory: createPgDirectory(identity), provider: client.provider, log });
+// After a restore, access revoked since the backup is back. Nobody is let in until the hold is released, unless the operator
+// starts the console for that work with MR_CONSOLE_DURING_HOLD=1.
+const held = env("MR_CONSOLE_DURING_HOLD", "0") === "1" ? async () => false : createRecoveryGate(appPool);
+const gated: typeof routes = async (req, res) => {
+  if (await held()) return void res.writeHead(503, { "retry-after": "300" }).end("recovering\n");
+  return routes(req, res);
+};
+const pages = instrument("console", gated, { metrics, log }, Number(env("MR_MAX_IN_FLIGHT", "200")));
+// sign-in calls the identity provider: a slow one fills its own allowance, not the console's
+const signIn = instrument("signin", gated, { metrics, log }, Number(env("MR_MAX_SIGNIN_IN_FLIGHT", "50")));
+const server = createServer((req, res) => void (req.url?.startsWith("/auth/") ? signIn(req, res) : pages(req, res)));
 
 // Emergency access and token replay, for the alert rules. Counted here because this process holds the identity role.
 async function watchIdentity() {
@@ -72,7 +85,7 @@ watch();
 setInterval(watch, 60_000).unref();
 server.requestTimeout = 15_000;
 server.headersTimeout = 5_000;
-const admin = adminServer(metrics.render, () => appPool.query("SELECT 1"));
+const admin = adminServer(metrics.render, () => appPool.query("SELECT 1 FROM platform.recovery_hold LIMIT 1"));
 server.listen(Number(env("MR_PORT", "8081")), env("MR_HOST", "127.0.0.1"), () => {
   log("process.started", { port: (server.address() as { port: number }).port });
 });

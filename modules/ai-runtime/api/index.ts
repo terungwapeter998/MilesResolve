@@ -2,6 +2,7 @@
 export type { Provider, ProviderName, ModelRequest, ModelResponse, Media, MediaType } from "../domain/contract.ts";
 export { MEDIA_LIMITS, mediaProblem } from "../domain/media.ts";
 export { requestSummary, summaryFor, type Summary } from "../application/summaries.ts";
+export { requestTranslation, translationsFor, type Translation } from "../application/translations.ts";
 export { ProviderError } from "../domain/contract.ts";
 export { createProvider } from "../adapters/providers.ts";
 export { createBreaker, validate, redact, riskReasons, classify, frame, withPassages, withMessages,ineligible, costMicros, reservedTokens, backoffMs, TASKS,

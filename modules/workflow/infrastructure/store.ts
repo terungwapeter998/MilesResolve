@@ -196,6 +196,15 @@ export async function releaseVersion(tx: Tx, name: string, version: number, stat
      ON CONFLICT (tenant_id, name, version) DO UPDATE SET state = EXCLUDED.state`, [name, version, state]);
 }
 
+/** No new run of this name can start; runs already started keep their own steps (Phase 23 suspension). */
+export async function retireWorkflow(tx: Tx, name: string): Promise<number> {
+  return rows(await tx.query(
+    `INSERT INTO app.workflow_version_state (tenant_id, name, version, state, changed_by)
+     SELECT d.tenant_id, d.name, d.version, 'retired', app.current_principal() FROM app.workflow_definition d WHERE d.name = $1
+     ON CONFLICT (tenant_id, name, version) DO UPDATE SET state = 'retired' WHERE app.workflow_version_state.state <> 'retired'
+     RETURNING version`, [name])).length;
+}
+
 /** What needs a person: open tasks, runs set aside or suspended, and runs that wait for something. */
 export async function workflowWork(tx: Tx) {
   await tx.query("SELECT app.require('action.read')");

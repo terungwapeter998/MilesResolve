@@ -7,8 +7,11 @@ import { senderFor } from "../../modules/interaction/api/index.ts";
 
 export const consumers: Consumer[] = [{
   name: "customer.resolve",
-  accepts: { "interaction.received": [1] },
+  accepts: { "interaction.received": [1, 2] },
   async handle(event, tx) {
+    // A web chat names only its own session. Resolving that would make a new customer per chat, which would then conflict
+    // with the one the conversation it was invited from already belongs to.
+    if ((event.data as { channel: string }).channel === "webchat") return;
     const { receiptId, connectionId } = event.data as { receiptId: string; connectionId: string };
     const sender = await senderFor(tx, receiptId);
     if (!sender) return; // nobody is named: the interaction stays without a customer
@@ -18,7 +21,7 @@ export const consumers: Consumer[] = [{
 }, {
   // Only queues. The model is called later, outside any delivery transaction.
   name: "ai.enqueue",
-  accepts: { "interaction.received": [1] },
+  accepts: { "interaction.received": [1, 2] },
   async handle(event, tx) {
     const { rows } = (await tx.query("SELECT automatic_triage AS triage, automatic_interpretation AS interpret, automatic_cited_reply AS cited FROM app.ai_policy WHERE enabled")) as
       { rows: { triage: boolean; interpret: boolean; cited: boolean }[] };

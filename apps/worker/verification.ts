@@ -11,7 +11,7 @@ const code = (error: unknown) => String((error as { code?: unknown }).code ?? "e
 
 export function createVerificationRunner(deps: OperationDeps & {
   /** Absent: no lookups are made, only callbacks applied and windows closed. */
-  secrets?: (ref: string) => Promise<string[]>; send?: (d: Delivery) => Promise<Sent>; now?: () => number }) {
+  secrets?: ((ref: string) => Promise<string[]>) | undefined; send?: (d: Delivery) => Promise<Sent>; now?: () => number }) {
   const send = deps.send ?? deliver;
   async function one(tenant: string): Promise<number> {
     const inTenant = <T>(work: Work<T>) => withTenant(deps.appPool, deps.mintToken(tenant), work);

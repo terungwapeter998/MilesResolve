@@ -11,7 +11,7 @@ from run_rls_tests import Cluster
 
 OUT = ROOT / "docs" / "engineering" / "phase-7" / "03-data-dictionary.md"
 SCHEMAS = "('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution', 'ai')"
-FIXTURES = "('customer', 'support_case', 'business_intent', 'ledger', 'outbox')"
+FIXTURES = "('customer', 'demo_case', 'business_intent', 'ledger', 'outbox')"
 COLUMNS = f"""SELECT n.nspname || '.' || c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
   CASE WHEN a.attnotnull THEN 'no' ELSE 'yes' END,
   coalesce(CASE WHEN a.attidentity <> '' THEN 'identity' ELSE pg_get_expr(d.adbin, d.adrelid) END, '')

@@ -6,7 +6,7 @@ import { TRANSIENT, type Capability, type ErrorCategory, type ProviderName, type
 export type Classification = "public" | "personal" | "sensitive";
 const RANK: Record<Classification, number> = { public: 0, personal: 1, sensitive: 2 };
 export type TaskName = "triage" | "reply_draft" | "interpret" | "cited_reply" | "agent_plan" | "agent_compose"
-  | "conversation_summary";
+  | "conversation_summary" | "translate";
 /** What can be queued. An agent_reply task is run by the agent runtime, which asks for agent_plan and agent_compose. */
 export type QueueTask = Exclude<TaskName, "agent_plan" | "agent_compose"> | "agent_reply";
 
@@ -85,6 +85,10 @@ export const TASKS: Record<TaskName, { schema: Schema; maxLength: Record<string,
   agent_compose: { schema: object({ reply: { type: "string" }, needsHuman: { type: "boolean" },
     asksCustomer: { type: "boolean" } }), maxLength: { reply: 4000 },
     maxOutputTokens: 4000 },
+  translate: {
+    schema: object({ language: { type: "string" }, translation: { type: "string" } }),
+    maxLength: { language: 3, translation: 6000 }, maxOutputTokens: 6000,
+  },
   conversation_summary: {
     schema: object({ points: { type: "array", items: object({ text: { type: "string" },
       messages: { type: "array", items: { type: "string" } } }) } }),
@@ -123,6 +127,12 @@ export function validate(task: TaskName, text: string, sent: string): { ok: true
   if (mismatch(TASKS[task].schema, value)) return { ok: false, problem: "schema" };
   for (const [field, max] of Object.entries(TASKS[task].maxLength)) {
     if ((value[field] as string).length > max) return { ok: false, problem: "too_long" };
+  }
+  if (task === "translate") {
+    if (!/^[a-z]{2,3}$/.test(value.language as string) || (value.translation as string).trim() === "") return { ok: false, problem: "empty" };
+    // a translation may carry a link over, never introduce one
+    if (LINK.test(value.translation as string) && !LINK.test(sent)) return { ok: false, problem: "added_link" };
+    return { ok: true, value };
   }
   if (task === "conversation_summary") {
     const points = value.points as { text: string; messages: string[] }[];

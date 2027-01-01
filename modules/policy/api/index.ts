@@ -6,5 +6,5 @@ export { evaluate, runPolicyTests, ENGINE_VERSION, InvalidFact, type Fact as Dec
 export { createDraft, editDraft, validatePolicy, testPolicy, submitPolicy, returnPolicy, approvePolicy, publishPolicy, suspendPolicy,
   resumePolicy, retirePolicy, policies, policyDetail, decide, decisions, decisionRecord, replayDecision, simulate, impact, coverage,
   decisionStats, type DecisionRequest, type Decision, type Scenario } from "../infrastructure/decisions.ts";
-export { sendPolicy, setSendPolicy, decisionsFor, type SendPolicy } from "../infrastructure/store.ts";
+export { sendPolicy, setSendPolicy, decisionsFor, dependencyCatalog, type SendPolicy } from "../infrastructure/store.ts";
 export { operationTypes, setOperationRule, operationDecisions, type OperationRule } from "../infrastructure/operations.ts";

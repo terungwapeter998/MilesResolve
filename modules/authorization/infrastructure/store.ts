@@ -8,7 +8,7 @@ import type { Registered, Rule } from "../domain/risk.ts";
 type Tx = { query(text: string, params?: unknown[]): Promise<unknown> };
 const rows = <T>(result: unknown) => (result as { rows: T[] }).rows;
 const one = async <T>(tx: Tx, text: string, params?: unknown[]) => rows<T>(await tx.query(text, params))[0];
-const require = (tx: Tx, permission: string) => tx.query("SELECT app.require($1)", [permission]);
+const requirePermission = (tx: Tx, permission: string) => tx.query("SELECT app.require($1)", [permission]);
 
 export class IdempotencyConflict extends Error {}
 
@@ -68,7 +68,7 @@ async function facts(tx: Tx, request: AuthorizationRequest): Promise<Facts> {
 /** Decides and records. Asking again with the same key returns the same record; a different request under it is refused. */
 export async function authorize(tx: Tx, request: AuthorizationRequest) {
   const digest = fingerprint(request);
-  await require(tx, "authorization.request");
+  await requirePermission(tx, "authorization.request");
   const earlier = await one<Record<string, unknown> & { fingerprint: string; operation: string; resourceId: string; expired: boolean }>(tx,
     `SELECT ${DECISION} FROM app.authz_decision WHERE principal_id = app.current_principal() AND idempotency_key = $1`,
     [request.idempotencyKey]);
@@ -120,7 +120,7 @@ export async function requestApproval(tx: Tx, decisionId: string, reason: string
 }
 
 export async function approvalRequests(tx: Tx) {
-  await require(tx, "authorization.read");
+  await requirePermission(tx, "authorization.read");
   return rows(await tx.query(
     `SELECT r.id, r.decision_id AS "decisionId", r.requester, r.required,
        CASE WHEN r.state = 'pending' AND r.expires_at <= now() THEN 'expired' ELSE r.state END AS state,
@@ -162,7 +162,7 @@ export async function consumeGrant(tx: Tx, grantId: string, op: Operation & { fi
 }
 
 export async function grants(tx: Tx) {
-  await require(tx, "authorization.read");
+  await requirePermission(tx, "authorization.read");
   return rows(await tx.query(
     `SELECT id, decision_id AS "decisionId", principal_id AS "principalId", operation, resource_id AS "resourceId", audience,
        issued_at AS "issuedAt", expires_at AS "expiresAt", consumed_at AS "consumedAt", revoked_at AS "revokedAt",
@@ -177,7 +177,7 @@ export async function revokeGrant(tx: Tx, id: string, reason: string) {
 }
 
 export async function rules(tx: Tx) {
-  await require(tx, "authorization.read");
+  await requirePermission(tx, "authorization.read");
   return rows(await tx.query(`SELECT DISTINCT ON (operation) operation, ${RULE}, reason, created_at AS "createdAt"
     FROM app.authz_rule ORDER BY operation, version DESC`));
 }

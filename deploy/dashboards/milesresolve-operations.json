@@ -1,0 +1,19 @@
+{
+  "title": "MilesResolve operations",
+  "uid": "mr-operations",
+  "schemaVersion": 39,
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    { "id": 1, "type": "timeseries", "title": "Service: server error ratio by surface", "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 }, "targets": [{ "expr": "mr:http_error_ratio:rate5m", "legendFormat": "{{surface}}" }] },
+    { "id": 2, "type": "timeseries", "title": "Service: requests per second", "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 }, "targets": [{ "expr": "sum by (surface, class) (rate(mr_events_total{name=\"http.request\"}[5m]))", "legendFormat": "{{surface}} {{class}}" }] },
+    { "id": 3, "type": "timeseries", "title": "Events: waiting and parked", "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 }, "targets": [{ "expr": "sum by (consumer, state) (mr_backlog)", "legendFormat": "{{consumer}} {{state}}" }] },
+    { "id": 4, "type": "timeseries", "title": "Workers: seconds since each loop came round", "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 }, "targets": [{ "expr": "mr_loop_age_seconds", "legendFormat": "{{loop}}" }] },
+    { "id": 5, "type": "timeseries", "title": "Database: connections and limit", "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 }, "targets": [{ "expr": "mr_db_connections", "legendFormat": "in use" }, { "expr": "mr_db_connection_limit", "legendFormat": "limit" }] },
+    { "id": 6, "type": "timeseries", "title": "AI: oldest task by state (seconds)", "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 }, "targets": [{ "expr": "mr_ai_oldest_seconds", "legendFormat": "{{state}}" }] },
+    { "id": 7, "type": "timeseries", "title": "Actions: open by state", "gridPos": { "x": 0, "y": 24, "w": 12, "h": 8 }, "targets": [{ "expr": "mr_operations_open", "legendFormat": "{{state}}" }] },
+    { "id": 8, "type": "stat", "title": "Security checks failing", "gridPos": { "x": 12, "y": 24, "w": 6, "h": 8 }, "targets": [{ "expr": "sum(mr_security_check_failing)" }] },
+    { "id": 9, "type": "stat", "title": "Open incidents", "gridPos": { "x": 18, "y": 24, "w": 6, "h": 8 }, "targets": [{ "expr": "sum(mr_incidents_open) or vector(0)" }] },
+    { "id": 10, "type": "stat", "title": "Recovery: seconds since last passed exercise", "gridPos": { "x": 0, "y": 32, "w": 12, "h": 8 }, "targets": [{ "expr": "mr_exercise_age_seconds", "legendFormat": "{{kind}}" }] },
+    { "id": 11, "type": "stat", "title": "Recovery hold", "gridPos": { "x": 12, "y": 32, "w": 12, "h": 8 }, "targets": [{ "expr": "mr_recovery_hold" }] }
+  ]
+}

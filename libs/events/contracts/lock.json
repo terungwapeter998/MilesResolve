@@ -1,8 +1,13 @@
 {
+  "commercial.entitlement_exhausted.v1.schema.json": "02fa01ed7260a5e57bc7108b388d1321904583c26899511ab9a8fee8471be81b",
+  "commercial.invoice_changed.v1.schema.json": "464d62b20bbe2764b34d5b6d81cff62f9cdaa599b4299799bb926150d44af2f9",
+  "commercial.subscription_changed.v1.schema.json": "6a4dd5572f70362eff568dea42c4b80d6842f02697c223fc03dcd799cc6f71ee",
   "agent.run_finished.v1.schema.json": "1000f3f3dec4d886296578268d4cd1a067c41a007913c26956fe5466ab532483",
   "customer.link_changed.v1.schema.json": "b5a401d0862a2bb225c57863a78bdb38544811d6a6177c227ba36290acf19994",
   "customer.resolved.v1.schema.json": "2b67a05836b5eb569060677084698f05ef24fa120abd30671867fe3159c74c28",
+  "integration.record_changed.v1.schema.json": "a7c1ddc75720f7fe2721f1a2cbb1c75814ccc58f4a51be9dd3ec1a0a7db73f68",
   "interaction.received.v1.schema.json": "e413080c623184b40672ab65165f526da90e2b5acd00d098ba0da370f48cf39b",
+  "interaction.received.v2.schema.json": "d024b0814213983d51e7c469c039749856b1032778029b68d2bb58be61288fba",
   "interpretation.completed.v1.schema.json": "a779a1078c7385091a9a772890c5d71aaf0577857d4e7cce0e4a449dff3ccf2c",
   "knowledge.published.v1.schema.json": "83193d55eeeb0fc9bc5734cddac7ed854286c0491000c2989a9a8549ca1d80a3",
   "knowledge.withdrawn.v1.schema.json": "1424c4d14cca638444437f701e39cf71d12b847db418b5640dee52dc9ba5cf63",

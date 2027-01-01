@@ -148,7 +148,7 @@ def tests(db):
     yield "TEST", "A cannot move its row into B", lambda: refused(as_tenant(A,
         f"UPDATE app.customer SET tenant_id = '{B}'"), "row-level security")
     yield "TEST", "A's case cannot reference B's customer", lambda: refused(as_tenant(A,
-        f"INSERT INTO app.support_case VALUES ('{A}', gen_random_uuid(), '{B_CUSTOMER}')"), "foreign key")
+        f"INSERT INTO app.demo_case VALUES ('{A}', gen_random_uuid(), '{B_CUSTOMER}')"), "foreign key")
     yield "TEST", "same value in two tenants does not collide", lambda: sees(as_tenant(A,
         f"INSERT INTO app.customer VALUES ('{A}', gen_random_uuid(), 'one@b.example') RETURNING 'ok'; ROLLBACK"),
         ["ok"])

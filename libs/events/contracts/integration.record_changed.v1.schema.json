@@ -1,0 +1,12 @@
+{
+  "$comment": "A record at a connected system was seen as new, changed or gone. Identifiers only: no names, addresses or provider text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["installationId", "connector", "externalId", "change"],
+  "properties": {
+    "installationId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "connector": { "type": "string", "maxLength": 40 },
+    "externalId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$" },
+    "change": { "type": "string", "enum": ["created", "updated", "missing"] }
+  }
+}

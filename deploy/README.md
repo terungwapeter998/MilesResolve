@@ -342,7 +342,35 @@ link the first one with `bootstrap.py`. The images are named by tag, not digest:
     deploy/backup.sh <directory>                         # MR_BACKUP_KEEP_DAYS removes older ones, only when set
     deploy/restore.sh <backup directory> --replace-database
 
-Backups are not encrypted and do not include `deploy/secrets/`. Practise a restore on a spare host before relying on them.
+Set `MR_BACKUP_AGE_RECIPIENT` to an age public key and the files are encrypted; restore then needs the private key file in
+`MR_BACKUP_AGE_IDENTITY`. Without a recipient the script refuses unless `MR_BACKUP_UNENCRYPTED=1`. Backups do not include
+`deploy/secrets/`. Practise a restore on a spare host before relying on them.
+
+## Operating and recovering (Phase 27)
+
+- **Before the first start**, and once on an existing deployment: `deploy/certs.sh`. The database accepts TLS connections
+  only; the certificate lasts 397 days and `ca.key` should be moved off the host.
+- **Alerts**: put the destination in `deploy/secrets/alert_webhook_url` and a dead-man's-switch address in
+  `deploy/secrets/watchdog_url` (one URL per file, readable by the container), then add `--profile monitoring`.
+- **Schedule**: units in `deploy/schedule/` run the backup daily and the journal export every 15 minutes. Set in
+  `/etc/milesresolve/backup.env`: `MR_BACKUP_AGE_RECIPIENT`, `MR_BACKUP_SIGNING_KEY` (an SSH key used for nothing else),
+  `MR_BACKUP_COPY_TO` and `MR_JOURNAL_COPY_TO` (rsync destinations on another machine). Restore checks the signature when
+  `MR_BACKUP_ALLOWED_SIGNERS` names a file with the line `backup <public key>`.
+- While a recovery hold stands the console refuses everyone; start it with `MR_CONSOLE_DURING_HOLD=1` to revoke access.
+
+- A restore leaves a **recovery hold**: the worker sends and deletes nothing. Reconcile, then `operator recovery-release
+  <id> <what was reconciled>`. `operator recovery-status` shows it.
+- Record what was actually run: `operator recovery-record <backup|restore_drill|restore|chaos|load> <passed|failed>
+  <started> <finished> <restore point or -> <reference>`. The backup and restore alerts read these records.
+- Incidents: `operator incident-open|incident-note|incident-state|action-add|action-done`.
+- After a deployment: `node tools/reliability/smoke.ts http://127.0.0.1:9090 --intake http://127.0.0.1:8080/` (admin ports
+  are not published by the compose file; run it inside the network or publish them on loopback).
+- Load: `node tools/reliability/load.ts baseline http://127.0.0.1:8080/`. Faults, on a test deployment only:
+  `MR_CHAOS_NOT_PRODUCTION=yes node tools/reliability/chaos.ts CX-01`.
+- Set `MR_ENVIRONMENT` and `MR_VERSION` so that log lines say where they came from.
+- Alerts are in `alerts.yml`, a dashboard in `dashboards/`. No Prometheus, Alertmanager or Grafana is run by this
+  deployment, so nobody is paged until you connect them.
+- An unhealthy container is reported but not restarted by Docker: watch the alert.
 
 ## Releases and branch protection
 
@@ -367,6 +395,18 @@ runs started with `apps/eval-admin/cli.ts`; labelling, results, gate decisions a
 - To let a gate decision count for publication: `eval-admin trust-workspace yes "<reason>"`, then
   `eval-admin publish-evidence <gate-decision-id>`, then publish with `ai-admin` as usual.
 
+## Configuration platform (Phase 23)
+
+Nothing to switch on: the screen is under **Configuration** in the console once `libs/configuration/sql/001_configuration.sql`
+is applied. Who can do what:
+
+- `config_author` writes, checks, simulates and submits drafts.
+- `config_publisher` promotes and publishes, and also needs the right over the thing published: `policy.manage` for
+  workflows (today only `tenant_admin`), `support.configure` for service levels, `decision_policy.author` for policy
+  parameters.
+- `authorization_approver` approves a production publication under **Authorization**. Critical versions need two.
+- To stop all publication, remove `config.publish` from the roles. To stop one workflow, **Suspend** it.
+
 ## Decision policies (Phase 15)
 
 A decision says what policy finds; it permits nothing, and no approval or execution rule reads it. Nothing is decided until
@@ -383,3 +423,32 @@ a policy is published.
 - Ask with `POST /api/decisions`. `/api/decisions/<id>/replay` compares it with today's policies.
 - The files in `modules/policy/config/` are synthetic examples. Replace every threshold before any use.
 - Each policy document fits in 32,000 characters.
+
+## Conversations across channels (Phase 24)
+
+- Uses the Support roles: `support.read` to look, `support.work` to take over, offer a code and record preferences,
+  `support.manage` to release another person's takeover.
+- The worker places arriving messages after one minute. The console has a Continuity screen.
+- Replies are refused after a recorded withdrawal, and while someone else holds the conversation.
+- Figures: `mr_continuity_waiting`, `_waiting_oldest_seconds`, `_held_by_people`, `_doubtful_last_day`.
+- Web chat: add a "Web chat" connection, then invite from a conversation. Give the customer
+  `https://<your intake name>/chat#…`. The link works once (1 hour from the console), the session ends after 30 minutes
+  away or 8 hours. Whoever holds an unused link can use it. Staff words are removed after 30 days; customer messages
+  follow the connection's retention. A chat is answered in the chat, not by a sent reply.
+- SMS, voice and social: add a connection of that kind. Your gateway posts to the webhook intake, signed as a webhook, with
+  `{"sender": {"phone" or "id": …}, "text": …}`; for voice, `text` is the call transcript. Replies go to the
+  `support.message_send` endpoint; the gateway picks the channel from `inReplyTo`.
+- Delivery reports: POST `/receipts/v1/<connection id>`, signed the same way, `{"operationId": <idempotency key>,
+  "status": "delivered"|"read"|"failed"}`.
+- Fallback: ask for both replies, mark the second "send only if another fails", then have both approved. It is released
+  only on a definite failure, never on an unknown outcome, and expires with its approval.
+- Chat files: set `MR_SCAN_COMMAND` on the worker (for example `clamdscan -`). Without a scanner no file can be opened.
+- Translation: add a `translate` prompt (`modules/ai-runtime/config/translate.prompt.txt`) and route as for other tasks,
+  after evaluating the model for it. A translation is never sent by itself.
+
+## Measures (Phase 25)
+- Off until a person with `analytics.manage` turns it on for their workspace (Measures screen). Turning it off stops the
+  rebuilding; the facts stay until they age out (400 days).
+- The worker rebuilds every ten minutes; the first pass reads 400 days, later passes 35 days plus anything changed.
+- A source that fails keeps its last figures, marked old. Facts hold no message text, names or customer identifiers and can
+  be deleted and rebuilt.

@@ -75,6 +75,7 @@ export async function claimOperation(tx: Tx): Promise<ClaimedOperation | "refuse
     // One still waiting for its authorization grant (Phase 16) is passed over, so that it does not hold up the others.
     `SELECT id FROM app.operation WHERE (state = 'approved' OR (state = 'retrying' AND next_attempt_at <= now()))
        AND app.authz_action_ready(tenant_id, id) AND NOT app.workflow_action_held(tenant_id, id)
+       AND NOT app.fallback_held(tenant_id, id) -- Phase 24: a second reply waits until the first has definitely failed
        -- a destination that keeps failing is left alone for a while; its actions wait
        AND NOT EXISTS (SELECT 1 FROM app.operation_health h WHERE h.tenant_id = app.operation.tenant_id
                        AND h.operation = app.operation.operation AND h.open_until > now())

@@ -17,7 +17,7 @@ from run_signed_context_tests import KEY1, MIGRATION as MIGRATION_001, mint, wit
 # MR_MIGRATION_002 lets the mutation checks run a deliberately broken copy; CI never sets it.
 MIGRATION_002 = __import__("pathlib").Path(os.environ.get("MR_MIGRATION_002") or HERE.parents[2] / "libs" / "tenant-context" / "sql" / "002_tenant_registry.sql")
 EMAILS = "SELECT email FROM app.customer ORDER BY email"
-REFERENCE_TABLES = ["business_intent", "customer", "ledger", "outbox", "support_case"]
+REFERENCE_TABLES = ["business_intent", "customer", "demo_case", "ledger", "outbox"]
 CATALOGUE_CHECKS = [n for n in CATALOGUE if n != "no security definer function"]
 
 

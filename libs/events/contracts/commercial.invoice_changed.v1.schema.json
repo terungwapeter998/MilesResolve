@@ -1,0 +1,13 @@
+{
+  "$comment": "An invoice was finalised, paid or voided. Amounts are whole numbers of the currency's smallest unit, as text.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["invoiceId", "number", "state", "currency", "totalMinor"],
+  "properties": {
+    "invoiceId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "number": { "type": "string", "maxLength": 20 },
+    "state": { "type": "string", "enum": ["open", "paid", "void"] },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "totalMinor": { "type": "string", "pattern": "^[0-9]{1,19}$" }
+  }
+}

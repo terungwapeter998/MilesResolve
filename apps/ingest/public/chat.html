@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat with support</title>
+<link rel="stylesheet" href="/chat/chat.css">
+</head>
+<body>
+<main>
+  <h1>Chat with support</h1>
+  <p>Only what is written in this chat is shown here. The link works once, and the chat closes after 30 minutes away.</p>
+  <p id="status" role="status">Connecting…</p>
+  <ol id="messages" aria-live="polite" aria-label="Messages"></ol>
+  <form id="send" hidden>
+    <label for="text">Your message</label>
+    <textarea id="text" maxlength="2000" rows="3" required></textarea>
+    <div><button type="submit">Send</button> <button type="button" id="end">End chat</button></div>
+    <label for="file">Attach a picture, PDF or text file (1 MB at most)</label>
+    <input id="file" type="file" accept="image/png,image/jpeg,application/pdf,text/plain">
+  </form>
+</main>
+<script src="/chat/chat.js"></script>
+</body>
+</html>

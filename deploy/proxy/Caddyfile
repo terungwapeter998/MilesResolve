@@ -20,6 +20,13 @@ https://{$MR_IDP_HOST} {
 	reverse_proxy keycloak:8080
 }
 
+# the public API and its OAuth token endpoint; needs the api profile. Its certificate name must be covered too.
+https://{$MR_API_HOST} {
+	tls /certs/fullchain.pem /certs/privkey.pem
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy api:8090
+}
+
 https://{$MR_INGEST_HOST} {
 	tls /certs/fullchain.pem /certs/privkey.pem
 	reverse_proxy ingest:8080

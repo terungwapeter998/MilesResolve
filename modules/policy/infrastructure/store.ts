@@ -20,6 +20,17 @@ export async function setSendPolicy(tx: Tx, p: SendPolicy) {
     [p.enabled, p.allowHighRisk, p.maxPerDay, p.reason]);
 }
 
+/** What a workflow may refer to right now (Phase 23). Names only: no rules, facts or payloads, so no permission is asked. */
+export async function dependencyCatalog(tx: Tx) {
+  return {
+    operations: rows<{ operation: string; active: boolean }>(await tx.query(
+      "SELECT operation, state = 'ACTIVE' AS active FROM ai.operation_type ORDER BY operation")),
+    decisionTypes: rows<{ type: string }>(await tx.query(
+      `SELECT decision_type AS type FROM app.decision_policy_version WHERE state = 'published'
+       UNION SELECT decision_type FROM ai.platform_policy_version WHERE state = 'published' ORDER BY 1`)).map((r) => r.type),
+  };
+}
+
 export async function decisionsFor(tx: Tx, actionId: string) {
   await tx.query("SELECT app.require('action.read')");
   return rows(await tx.query(

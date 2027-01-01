@@ -1,0 +1,11 @@
+# Copy both units and their timers to /etc/systemd/system, set the paths, then: systemctl enable --now milesresolve-backup.timer
+[Unit]
+Description=MilesResolve backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# MR_BACKUP_AGE_RECIPIENT, MR_BACKUP_SIGNING_KEY, MR_BACKUP_COPY_TO, MR_BACKUP_KEEP_DAYS
+EnvironmentFile=/etc/milesresolve/backup.env
+ExecStart=/opt/milesresolve/deploy/backup.sh /var/backups/milesresolve

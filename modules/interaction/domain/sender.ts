@@ -11,7 +11,7 @@ const text = (v: unknown, max: number, min = 1) => {
 const present = (s: Sender): Sender | undefined => (s.externalId || s.email || s.phone ? s : undefined);
 const compact = (o: Record<string, string | undefined>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
-export function senderOf(channel: "webhook" | "email", body: Uint8Array): Sender | undefined {
+export function senderOf(channel: "webhook" | "email" | "sms" | "voice" | "social", body: Uint8Array): Sender | undefined {
   if (channel === "email") {
     const head = Buffer.from(body.subarray(0, 65_536)).toString("utf8").split(/\r?\n\r?\n/)[0]!;
     const from = /^from[ \t]*:[ \t]*(.*(?:\r?\n[ \t].*)*)$/im.exec(head)?.[1]?.replace(/\r?\n/g, " ").trim();
@@ -24,5 +24,6 @@ export function senderOf(channel: "webhook" | "email", body: Uint8Array): Sender
   const s = (JSON.parse(new TextDecoder().decode(body)) as { sender?: Record<string, unknown> }).sender;
   if (typeof s !== "object" || s === null) return undefined;
   return present({ ...compact({ externalId: text(s.id, 200), email: text(s.email, 320, 3), phone: text(s.phone, 40, 3), name: text(s.name, 200) }),
-    verified: s.verified === true });
+    // a caller id, sender number or social handle is never proof, whatever the gateway says
+    verified: channel === "webhook" && s.verified === true });
 }

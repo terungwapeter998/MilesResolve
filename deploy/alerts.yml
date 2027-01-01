@@ -1,6 +1,142 @@
 # Prometheus alerting rules for the metrics served on each process's admin port. Thresholds are starting values, not agreed
 # service levels: tune them against real traffic.
 groups:
+  # Objectives (Phase 27). 99.5% of requests not answered with a server error is a PROPOSED target: nobody has approved it and
+  # no traffic supports it yet. See docs/phase-27/PHASE_27_SLI_SLO_ERROR_BUDGET_FRAMEWORK.md.
+  - name: milesresolve-objectives
+    rules:
+      - record: mr:http_error_ratio:rate5m
+        expr: sum by (surface) (rate(mr_events_total{name="http.request",class="5xx"}[5m])) / sum by (surface) (rate(mr_events_total{name="http.request"}[5m]))
+      - record: mr:http_error_ratio:rate1h
+        expr: sum by (surface) (rate(mr_events_total{name="http.request",class="5xx"}[1h])) / sum by (surface) (rate(mr_events_total{name="http.request"}[1h]))
+      - record: mr:http_error_ratio:rate6h
+        expr: sum by (surface) (rate(mr_events_total{name="http.request",class="5xx"}[6h])) / sum by (surface) (rate(mr_events_total{name="http.request"}[6h]))
+      - record: mr:http_error_ratio:rate30d
+        expr: sum by (surface) (rate(mr_events_total{name="http.request",class="5xx"}[30d])) / sum by (surface) (rate(mr_events_total{name="http.request"}[30d]))
+      - alert: ErrorBudgetBurningFast
+        expr: mr:http_error_ratio:rate5m > 14.4 * 0.005 and mr:http_error_ratio:rate1h > 14.4 * 0.005
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "A month's error budget would be gone in about two days.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-01-requests-failing" }
+      - alert: ErrorBudgetBurning
+        expr: mr:http_error_ratio:rate1h > 6 * 0.005 and mr:http_error_ratio:rate6h > 6 * 0.005
+        for: 15m
+        labels: { severity: high }
+        annotations: { summary: "A month's error budget would be gone in about five days.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-01-requests-failing" }
+  - name: milesresolve-reliability
+    rules:
+      - alert: BillingExceptionOpen
+        expr: mr_commercial{kind="exceptions_open"} > 0
+        for: 1h
+        labels: { severity: high }
+        annotations: { summary: "Billing records disagree and need a person.", runbook: "PHASE_28_OPERATIONAL_RUNBOOKS.md#billing-exception" }
+      - alert: PaymentOutcomeUnknown
+        expr: mr_commercial{kind="payments_unknown"} > 0
+        for: 2h
+        labels: { severity: high }
+        annotations: { summary: "A payment has no known outcome. Do not retry it before asking the provider.", runbook: "PHASE_28_OPERATIONAL_RUNBOOKS.md#unknown-payment" }
+      - alert: BillingWorkWaiting
+        expr: mr_commercial{kind=~"events_waiting|requests_waiting|drafts_waiting|unpublished|notices_failed"} > 0
+        for: 30m
+        labels: { severity: medium }
+        annotations: { summary: "Payment notices, subscription requests or draft invoices are not moving.", runbook: "PHASE_28_OPERATIONAL_RUNBOOKS.md#billing-work-waiting" }
+      - alert: WebhooksNotMoving
+        expr: mr_webhooks{kind="overdue"} > 0
+        for: 30m
+        labels: { severity: medium }
+        annotations: { summary: "Webhook deliveries are overdue.", runbook: "PHASE_29_OPERATIONAL_RUNBOOKS.md#webhooks-not-moving" }
+      - alert: Watchdog
+        expr: vector(1)
+        labels: { severity: info }
+        annotations: { summary: "Always firing. Its silence means alerting is broken.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-13-alerting-silent" }
+      - alert: CertificateExpiring
+        expr: mr_certificate_expiry_seconds < 1814400
+        for: 1h
+        labels: { severity: high }
+        annotations: { summary: "A certificate ends in under three weeks, or cannot be read.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-10-secrets-certificates-dns" }
+      - alert: HostDiskLow
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"} < 0.15
+        for: 10m
+        labels: { severity: high }
+        annotations: { summary: "Under 15% disk free.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-14-disk-and-clock" }
+      - alert: HostClockUnsynchronised
+        expr: node_timex_sync_status == 0
+        for: 15m
+        labels: { severity: medium }
+        annotations: { summary: "The host clock is not synchronised; signed messages and tokens may be refused.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-14-disk-and-clock" }
+      - alert: WorkerLoopStalled
+        expr: mr_loop_age_seconds > 900
+        labels: { severity: critical }
+        annotations: { summary: "A worker loop has not come round. Its health check fails too.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-02-worker-stalled" }
+      - alert: RecoveryHoldStanding
+        expr: mr_recovery_hold > 0
+        for: 5m
+        labels: { severity: high }
+        annotations: { summary: "Nothing is being sent or deleted: a recovery hold is in place.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-08-after-a-restore" }
+      - alert: DatabaseConnectionsNearLimit
+        expr: mr_db_connections / mr_db_connection_limit > 0.8
+        for: 5m
+        labels: { severity: high }
+        annotations: { summary: "Database connections are nearly used up.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-03-database-saturation" }
+      - alert: DatabaseDeadlocks
+        expr: delta(mr_db_deadlocks_total[15m]) > 0
+        labels: { severity: medium }
+        annotations: { summary: "Transactions deadlocked.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-03-database-saturation" }
+      - alert: RequestsRefusedForLoad
+        expr: sum by (surface) (increase(mr_events_total{name="http.request",reason="overloaded"}[5m])) > 0
+        labels: { severity: medium }
+        annotations: { summary: "Requests are being turned away at the in-flight limit.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-01-requests-failing" }
+      - alert: NoRecentBackup
+        # a backup counts once an operator records it: recovery-record backup ...
+        expr: mr_exercise_age_seconds{kind="backup"} > 93600 or absent(mr_exercise_age_seconds{kind="backup"})
+        for: 1h
+        labels: { severity: high }
+        annotations: { summary: "No successful backup recorded in the last 26 hours.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-07-backup" }
+      - alert: RestoreNotExercised
+        expr: mr_exercise_age_seconds{kind="restore_drill"} > 7776000 or absent(mr_exercise_age_seconds{kind="restore_drill"})
+        for: 1h
+        labels: { severity: medium }
+        annotations: { summary: "No restore drill has passed in 90 days, so the backups are unproven.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-07-backup" }
+  - name: milesresolve-support
+    rules:
+      - alert: SupportIntakeSetAside
+        expr: mr_support_intake_set_aside > 0
+        for: 5m
+        annotations: { summary: "A customer message could not be turned into a case after five attempts. Fix the cause and retry it." }
+      - alert: SupportSweepStale
+        expr: mr_support_sweep_age_seconds > 600
+        for: 5m
+        annotations: { summary: "Some workspace's service levels have not been checked for ten minutes, though it has been checked before." }
+      - alert: ConnectorNeedsSignIn
+        expr: mr_integration_installations{state="reauthentication_required"} > 0
+        for: 15m
+        annotations: { summary: "A provider refused a connector's credential. The workspace must replace it." }
+      - alert: ConnectorWebhooksWaiting
+        expr: mr_integration_webhooks_waiting_seconds > 600
+        for: 5m
+        annotations: { summary: "Provider webhooks are not being applied. Check the worker and MR_CONNECTOR_SECRETS_DIR." }
+      - alert: ConfigurationRolledBackOrSuspended
+        expr: sum(mr_config_deployments_last_hour{environment="production", action=~"rollback|suspend"}) > 0
+        annotations: { summary: "A workspace rolled back or suspended a published configuration in the last hour." }
+      - alert: MessagesNotPlacedInConversations
+        expr: mr_continuity_waiting_oldest_seconds > 900
+        for: 10m
+        annotations: { summary: "Messages are not being placed in conversations. Check the worker log for continuity.run_failed and continuity.message_failed." }
+      - alert: MeasuresNotRebuilding
+        expr: sum(mr_analytics_sources{status=~"failed|discrepancy"}) > 0
+        for: 30m
+        annotations: { summary: "Some measures are old or do not match their source. Check the worker log for analytics.projection_failed and the Data checks table." }
+      - alert: SecurityCheckFailing
+        expr: sum(mr_security_check_failing) > 0
+        for: 30m
+        annotations: { summary: "The worker sees a secret given as a value, an unreadable secret file or an unencrypted database connection. Run the operator's security-check." }
+      - alert: PrivacyObligationOverdue
+        expr: sum(mr_governance_findings{finding=~"request_overdue|incident_past_notify"}) > 0
+        for: 15m
+        annotations: { summary: "A privacy request or an incident notification is past the date a person set for it. See the Governance screen." }
+      - alert: SupportRunFailing
+        expr: increase(mr_events_total{name="support.run_failed"}[10m]) > 0
+        annotations: { summary: "Cases are not being created or their service levels are not being checked." }
   - name: milesresolve-events
     rules:
       - alert: DeliveriesParked
@@ -217,6 +353,30 @@ groups:
         expr: sum(mr_operation_callbacks_waiting) > 100
         for: 15m
         annotations: { summary: "Callbacks are arriving faster than they are applied, or the worker is stopped." }
+  - name: milesresolve-ledger
+    rules:
+      # Thresholds are starting guesses.
+      - alert: EvidenceIntegrityFailure
+        expr: sum(mr_ledger_broken_chains) > 0
+        labels: { severity: critical }
+        annotations: { summary: "A chain failed verification. Preserve the database and anchors; follow the integrity runbook. Repair nothing." }
+      - alert: EvidenceNotBeingSealed
+        expr: max(mr_ledger_oldest_waiting_seconds) > 300
+        for: 10m
+        annotations: { summary: "Captured records are not entering the chain: check the ledger process." }
+      - alert: EvidenceSigningUnavailable
+        expr: sum(mr_ledger_signing_unavailable) > 0
+        for: 10m
+        annotations: { summary: "Checkpoints are not being signed: the key directory cannot be read." }
+      - alert: EvidenceLedgerDown
+        expr: absent(mr_ledger_waiting)
+        for: 15m
+        annotations: { summary: "The ledger process is not reporting. Changes are still captured but not sealed or verified." }
+      - alert: EvidenceDiscrepancies
+        expr: sum(mr_ledger_open_cases) > 0
+        for: 1h
+        labels: { severity: info }
+        annotations: { summary: "Discrepancies are waiting: see Evidence in the console." }
   - name: milesresolve-quality
     rules:
       # Nothing is reported until a workspace sets a window, a smallest sample, the change that counts and a baseline.

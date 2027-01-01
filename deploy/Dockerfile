@@ -16,5 +16,7 @@ RUN npm ci --omit=dev --omit=optional --ignore-scripts && npm cache clean --forc
 COPY libs libs
 COPY modules modules
 COPY apps apps
+# the ledger's volume for signed checkpoints takes its ownership from here
+RUN mkdir -p /srv/anchors && chown node /srv/anchors
 USER node
 CMD ["node", "apps/ingest/main.ts"]

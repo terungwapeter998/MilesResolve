@@ -1,0 +1,10 @@
+{
+  "$comment": "A period allowance ran out. Said once for each allowance and period.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["entitlement", "periodStart"],
+  "properties": {
+    "entitlement": { "type": "string", "maxLength": 40 },
+    "periodStart": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+  }
+}

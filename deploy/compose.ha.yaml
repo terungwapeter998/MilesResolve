@@ -1,0 +1,6 @@
+# Adds the database port for a standby in the same region. Use on both hosts:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.ha.yaml up -d
+# MR_DB_BIND is this host's private address. Never a public one; only the other database host may reach it.
+services:
+  database:
+    ports: ["${MR_DB_BIND:?set the private address to listen on}:5432:5432"]

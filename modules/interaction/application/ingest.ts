@@ -21,13 +21,15 @@ export interface IngestDeps {
   maxPendingPerTenant?: number; // pending deliveries a tenant may have before new interactions wait at the sender
   log?(name: string, fields: Record<string, string | number>): void;
 }
-interface Connection { tenant_id: string; channel: "webhook" | "email"; secret_ref: string; max_per_minute: number }
-const CONTENT_TYPE = { webhook: "application/json", email: "message/rfc822" } as const;
+type SignedChannel = "webhook" | "email" | "sms" | "voice" | "social"; // those that arrive as signed posts
+interface Connection { tenant_id: string; channel: SignedChannel | "webchat"; secret_ref: string; max_per_minute: number }
+const CONTENT_TYPE = { webhook: "application/json", email: "message/rfc822", sms: "application/json", voice: "application/json",
+  social: "application/json" } as const;
 const rows = <T>(r: unknown) => (r as { rows: T[] }).rows;
 
 // "Readable" is all that is judged here: a JSON object, or a message with a header block that names a sender.
 // Content is not interpreted; that belongs to the consuming phases.
-function readable(channel: Connection["channel"], body: Uint8Array): boolean {
+function readable(channel: SignedChannel, body: Uint8Array): boolean {
   if (channel === "email") {
     const head = Buffer.from(body.subarray(0, 65_536)).toString("latin1");
     const end = head.search(/\r?\n\r?\n/);
@@ -67,12 +69,14 @@ export async function ingest(deps: IngestDeps, request: IngestRequest): Promise<
   const connection = rows<Connection>(await deps.ingressPool.query(
     "SELECT tenant_id, channel, secret_ref, max_per_minute FROM app.inbound_connection WHERE id = $1 AND state = 'active'",
     [request.connectionId]))[0];
-  if (!connection) return reject("unknown_connection", "unauthenticated");
+  // a chat connection takes messages only from invited sessions, never signed posts
+  if (!connection || connection.channel === "webchat") return reject("unknown_connection", "unauthenticated");
+  const channel = connection.channel;
   const now = deps.now?.() ?? Math.floor(Date.now() / 1000);
   const verified = verifyWebhook({ secrets: await deps.secrets(connection.secret_ref), headers: request.headers, body: request.body, now });
   if (!verified.ok) return reject(verified.reason, "unauthenticated");
 
-  const contentType = CONTENT_TYPE[connection.channel];
+  const contentType = CONTENT_TYPE[channel];
   if (request.contentType !== contentType) return reject("content_type", "unsupported");
   const sha = createHash("sha256").update(request.body).digest("hex");
   const outcome = await withTenant(deps.ingressPool, deps.mintToken(connection.tenant_id), async (tx): Promise<IngestOutcome> => {
@@ -91,7 +95,7 @@ export async function ingest(deps: IngestDeps, request: IngestRequest): Promise<
     if (recent >= connection.max_per_minute) return { kind: "rate_limited" };
     if (await overBacklog(deps, connection.tenant_id, tx)) return { kind: "rate_limited" };
 
-    const valid = readable(connection.channel, request.body);
+    const valid = readable(channel, request.body);
     const correlationId = randomUUID();
     const inserted = rows<{ id: string }>(await tx.query(
       `INSERT INTO app.inbound_receipt (tenant_id, connection_id, provider_message_id, body_sha256, content_type, body,
@@ -102,14 +106,15 @@ export async function ingest(deps: IngestDeps, request: IngestRequest): Promise<
         NORMALIZATION_VERSION, valid ? "accepted" : "quarantined", valid ? null : "unreadable_body", correlationId, contentType]))[0];
     if (!inserted) return repeat((await existing())!); // the same message arrived at the same moment and committed first
     if (!valid) return { kind: "quarantined", receiptId: inserted.id };
-    const sender = senderOf(connection.channel, request.body);
+    const sender = senderOf(channel, request.body);
     if (sender) {
       await tx.query(`INSERT INTO app.interaction_sender (tenant_id, receipt_id, external_id, email, phone, name, verified)
                       VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`,
         [inserted.id, sender.externalId ?? null, sender.email ?? null, sender.phone ?? null, sender.name ?? null, sender.verified]);
     }
     await publish(tx, {
-      type: "interaction.received", version: 1, aggregateType: "inbound_receipt", aggregateId: inserted.id, correlationId,
+      // version 1 names only the first two channels
+      type: "interaction.received", version: channel === "webhook" || channel === "email" ? 1 : 2, aggregateType: "inbound_receipt", aggregateId: inserted.id, correlationId,
       data: { receiptId: inserted.id, connectionId: request.connectionId, channel: connection.channel, bodySha256: sha },
     });
     return { kind: "accepted", receiptId: inserted.id };
