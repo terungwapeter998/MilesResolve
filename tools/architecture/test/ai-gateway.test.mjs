@@ -19,7 +19,7 @@ test("only the adapters name a provider's address", () => {
     ["modules/ai-runtime/adapters/providers.ts"]);
 });
 
-test("only the worker and the operator tool build a provider", () => {
-  assert.deepEqual(using(/\bcreateProvider\b/), ["apps/ai-admin/cli.ts", "apps/worker/ai.ts",
+test("only the worker and the operator tools build a provider", () => {
+  assert.deepEqual(using(/\bcreateProvider\b/), ["apps/ai-admin/cli.ts", "apps/eval-admin/cli.ts", "apps/worker/ai.ts",
     "modules/ai-runtime/adapters/providers.ts", "modules/ai-runtime/api/index.ts"]);
 });

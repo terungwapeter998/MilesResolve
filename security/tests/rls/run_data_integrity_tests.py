@@ -14,7 +14,7 @@ import time
 import traceback
 import uuid
 
-from run_rls_tests import A, B, CATALOGUE, HERE, Cluster
+from run_rls_tests import A, B, CATALOGUE, FULL_SCHEMA, HERE, Cluster
 from run_signed_context_tests import KEY1, MIGRATION as MIGRATION_001, mint, with_token
 from run_tenant_registry_tests import MIGRATION_002
 from schema_files import LATER as PHASE7
@@ -350,16 +350,9 @@ def tests(db, seeded):
                    "WHERE grantee = 'mr_guard' AND privilege_type <> 'SELECT'") == []
         assert run("SELECT tablename || '.' || policyname FROM pg_policies WHERE schemaname = 'app' "
                    "AND roles = '{mr_guard}' AND cmd <> 'SELECT'") == []
-        # every other policy in the app schema is still exactly the tenant predicate (dispatcher: test fixture)
-        assert run("SELECT tablename || '.' || policyname FROM pg_policies WHERE schemaname = 'app' "
-                   "AND NOT (roles = '{mr_dispatcher}' AND tablename = 'outbox') AND NOT roles = '{mr_guard}' AND policyname <> 'readable' "
-                   "AND policyname NOT IN ('operator_redrive', 'relay_keys', 'operator_log', 'ingress_route', 'operator_manage', "
-                   "'operator_hold', 'operator_erasure', 'operator_content', 'retention_receipts', 'retention_connections', "
-                   "'retention_holds', 'retention_log', 'operator_erases', 'retention_erases', 'queue_discovery', 'operator_manages', "
-                   "'retention_erased_customers', 'retention_links', 'retention_tenants', 'monitoring', "
-                   "'system_reads') "  # narrower than the tenant predicate: tested in knowledge_check.mjs
-                   "AND (coalesce(qual, with_check) <> '(tenant_id = app.current_tenant())' "
-                   "OR coalesce(with_check, qual) <> '(tenant_id = app.current_tenant())')") == []
+        # and no policy lets a request role see past its own tenant
+        query, allowed = FULL_SCHEMA["every request-role policy names the current tenant"]
+        assert run(query) == allowed
 
     yield "the administrator guard reads across tenants with a role that can do nothing else", guard_role_is_narrow
 
@@ -426,7 +419,7 @@ def tests(db, seeded):
         app(claim("key-0006"))
         refused(with_token(mint(A), "UPDATE app.idempotency_record SET fingerprint = repeat('c', 64)"), "permission denied", "mr_app")
         refused(with_token(mint(A), "DELETE FROM app.idempotency_record"), "permission denied", "mr_app")
-        refused("DELETE FROM app.idempotency_record", "idempotency: rows are never deleted")
+        refused("DELETE FROM app.idempotency_record", "removed only by retention")
         refused(claim("key-0006"), "tenant token rejected: missing", "mr_app")
         refused(with_token(mint(A), claim("short")), "violates check constraint", "mr_app")
 
@@ -436,15 +429,18 @@ def tests(db, seeded):
     def existing_data_preserved():
         assert run(f"SELECT status FROM app.membership WHERE id = '{seeded['membership']}'") == ["active"]
         assert run(f"SELECT count(*) FROM app.security_event WHERE subject_membership = '{seeded['membership']}'") == ["1"]
-        assert run("SELECT count(*) FROM pg_constraint WHERE NOT convalidated") == ["0"]
+        # identity 006 bounds session rotations without judging sessions that already exist
+        assert run("SELECT conname FROM pg_constraint WHERE NOT convalidated") == ["session_rotations_bounded"]
         assert run("SELECT count(*) FROM pg_index WHERE NOT indisvalid") == ["0"]
 
     yield "data written before the upgrade is intact and every new constraint and index is valid", existing_data_preserved
 
     def catalogue():
         for name in ("rls enabled, forced and with a policy on every tenant table", "every table has tenant_id",
-                     "no view without security_invoker, no materialized view", "no security definer function"):
+                     "no view without security_invoker, no materialized view"):
             assert run(CATALOGUE[name]) == [], f"{name}: {run(CATALOGUE[name])}"
+        for name, (query, allowed) in FULL_SCHEMA.items():
+            assert run(query) == allowed, f"{name}: {run(query)}"
 
     yield "the tenant catalogue checks still hold for every table in the app schema", catalogue
 
@@ -454,7 +450,8 @@ def tests(db, seeded):
         # reference_schema.sql is a test fixture, not product schema
         fixtures = {"app.customer", "app.demo_case", "app.business_intent", "app.ledger", "app.outbox"}
         actual = set(run("SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                         "WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution', 'ai')")) - fixtures
+                         "WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('app', 'app_private', 'platform', 'identity', 'events', 'identity_resolution', 'ai', "
+                         "'commercial', 'integration', 'ledger', 'retention')")) - fixtures
         assert actual == listed, f"unowned: {sorted(actual - listed)}; listed but absent: {sorted(listed - actual)}"
 
     yield "every persisted table has exactly one recorded owner", every_table_has_one_owner

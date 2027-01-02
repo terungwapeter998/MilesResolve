@@ -51,15 +51,17 @@ def move_of(source, move_id):
 def catalogue(conn):
     """Columns, primary keys, single- and multi-column foreign keys of every table in the moved schemas."""
     outside = ", ".join(literal(s) for s in NOT_MOVED)
-    columns, identity = {}, {}
-    for table, column, is_identity in rows(conn, f"""
-        SELECT n.nspname || '.' || c.relname, a.attname, a.attidentity <> ''
+    columns, identity, times = {}, {}, {}
+    for table, column, is_identity, is_time in rows(conn, f"""
+        SELECT n.nspname || '.' || c.relname, a.attname, a.attidentity <> '', a.atttypid = 'timestamptz'::regtype
         FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname NOT IN ({outside}) AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND a.attnum > 0
           AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY 1, a.attnum"""):
         columns.setdefault(table, []).append(column)
         if is_identity == "t":
             identity[table] = column
+        if is_time == "t":
+            times.setdefault(table, set()).add(column)
     keys = []
     for child, parent, own, other in rows(conn, f"""
         SELECT cn.nspname || '.' || c.relname, pn.nspname || '.' || p.relname,
@@ -71,12 +73,13 @@ def catalogue(conn):
         JOIN pg_class p ON p.oid = f.confrelid JOIN pg_namespace pn ON pn.oid = p.relnamespace
         WHERE f.contype = 'f' AND f.conparentid = 0 AND cn.nspname NOT IN ({outside})"""):
         keys.append((child, parent, own.split(","), other.split(",")))
-    return columns, identity, keys
+    return columns, identity, keys, times
 
 
 def plan(source, tenant):
-    """table -> (columns to carry, condition, True when the rows are shared and may already exist at the destination)."""
-    columns, identity, keys = catalogue(source)
+    """table -> (columns to carry, condition, True when the rows are shared and may already exist at the destination,
+    ordering column, columns the comparison covers)."""
+    columns, identity, keys, times = catalogue(source)
     t = literal(tenant)
     selected = {name: f"x.tenant_id = {t}" for name, cols in columns.items() if "tenant_id" in cols and name not in SKIP}
     selected["platform.tenant"] = f"x.id = {t}"
@@ -110,7 +113,9 @@ def plan(source, tenant):
         drop = identity.get(table)
         carry = [c for c in columns[table] if not (c == drop and (table, c) not in referenced)]
         order = identity.get(table)
-        out[table] = (carry, where, table in shared, order)
+        # A shared row may be one the destination's own migrations wrote: the same entry, stamped at another moment.
+        compared = [c for c in carry if not (table in shared and c in times.get(table, ()))]
+        out[table] = (carry, where, table in shared, order, compared)
     return out
 
 
@@ -123,7 +128,7 @@ def digest_sql(table, carry, where):
 def digests(conn, tables):
     # the same session settings at both ends, so times and numbers print the same
     head = "SET timezone = 'UTC'; SET datestyle = 'ISO'; SET extra_float_digits = 1;\n"
-    body = "".join(digest_sql(name, c, w) + ";\n" for name, (c, w, _, _) in sorted(tables.items()))
+    body = "".join(digest_sql(name, c, w) + ";\n" for name, (_, w, _, _, c) in sorted(tables.items()))
     return {name: [int(n), d] for name, n, d in rows(conn, head + body)}
 
 
@@ -157,7 +162,7 @@ def copy(source, destination, move):
     with tempfile.TemporaryDirectory(prefix="mr-move-") as work:  # removed on every way out
         script = ["BEGIN;", "SET session_replication_role = replica;  -- history is copied, not replayed",
                   "SET timezone = 'UTC'; SET datestyle = 'ISO'; SET extra_float_digits = 1;"]
-        for number, (table, (carry, where, shared, order)) in enumerate(sorted(tables.items())):
+        for number, (table, (carry, where, shared, order, _)) in enumerate(sorted(tables.items())):
             file = Path(work) / f"{number}.copy"
             cols = ", ".join(carry)
             by = f" ORDER BY x.{order}" if order else ""
@@ -208,9 +213,13 @@ def cutover(source, destination, move):
     compare(source, destination, move, plan(source, move["tenant"]))
     t, m = literal(move["tenant"]), literal(move["id"])
     # source first: a failure between the two leaves the workspace served nowhere, never in both places
+    # The row is taken first: a move aborted while the comparison ran must change nothing here and open nothing there.
     psql(source, f"BEGIN; SET LOCAL session_replication_role = replica;\n"
-                 f"UPDATE platform.tenant_move SET state = 'moved', updated_at = now() WHERE id = {m} AND state = 'frozen';\n"
-                 f"UPDATE platform.tenant_region SET superseded_at = now() WHERE tenant_id = {t} AND superseded_at IS NULL;\n"
+                 f"DO $$ BEGIN\n"
+                 f"  UPDATE platform.tenant_move SET state = 'moved', updated_at = now() WHERE id = {m} AND state IN ('frozen', 'moved');\n"
+                 f"  IF NOT FOUND THEN RAISE EXCEPTION 'the move is no longer frozen: nothing was changed'; END IF;\n"
+                 f"  UPDATE platform.tenant_region SET superseded_at = now() WHERE tenant_id = {t} AND superseded_at IS NULL;\n"
+                 f"END $$;\n"
                  f"COMMIT;")
     psql(destination, f"SET session_replication_role = replica; "
                       f"UPDATE platform.tenant_move SET state = 'completed', updated_at = now() WHERE id = {m} AND state = 'incoming';")
@@ -232,7 +241,12 @@ def main(argv):
             sys.exit("already copied; cutover, or abort and clean the destination")
         copy(source, destination, move)
     elif command == "cutover":
-        if not rows(destination, f"SELECT 1 FROM platform.tenant_move WHERE id = {literal(move_id)} AND state = 'incoming'"):
+        # by now the destination may be serving and have changed, so there is nothing left to compare
+        if move["state"] == "moved" and rows(destination, f"SELECT 1 FROM platform.tenant_move WHERE id = {literal(move_id)} "
+                                                          f"AND state = 'completed'"):
+            print("already moved")
+            return
+        if not rows(destination,f"SELECT 1 FROM platform.tenant_move WHERE id = {literal(move_id)} AND state = 'incoming'"):
             sys.exit("copy first")
         cutover(source, destination, move)
     else:

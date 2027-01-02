@@ -74,7 +74,7 @@ INSERT INTO platform.public_event VALUES
 CREATE TABLE app.webhook_endpoint (
   tenant_id      uuid        NOT NULL REFERENCES platform.tenant (id),
   id             uuid        NOT NULL DEFAULT gen_random_uuid(),
-  url            text        NOT NULL CHECK (url ~ '^https://[^\s@#]{1,400}$'),
+  url            text        NOT NULL CHECK (url ~ '^https://[^\s@#]+$' AND length(url) <= 408), -- a regex repetition stops at 255
   events         text[]      NOT NULL CHECK (cardinality(events) > 0
                    AND events <@ ARRAY['message.received', 'action.state_changed', 'workflow.finished']),
   state          text        NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'paused', 'removed')),
@@ -131,6 +131,11 @@ CREATE POLICY managed_update ON app.webhook_endpoint FOR UPDATE TO mr_app
   WITH CHECK (tenant_id = app.current_tenant());
 CREATE POLICY readable ON app.webhook_delivery FOR SELECT TO mr_app
   USING (tenant_id = app.current_tenant() AND app.decide('developer.read') = 'ALLOW');
+-- the worker delivers and removes for every workspace; without these it sees no rows and says nothing
+CREATE POLICY delivery ON app.webhook_endpoint TO mr_maintenance USING (true) WITH CHECK (true);
+CREATE POLICY delivery ON app.webhook_delivery TO mr_maintenance USING (true) WITH CHECK (true);
+CREATE POLICY removal ON app.api_request TO mr_maintenance USING (true) WITH CHECK (true);
+CREATE POLICY removal ON app.api_window TO mr_maintenance USING (true) WITH CHECK (true);
 CREATE POLICY replayed ON app.webhook_delivery FOR UPDATE TO mr_app
   USING (tenant_id = app.current_tenant() AND app.decide('developer.manage') = 'ALLOW')
   WITH CHECK (tenant_id = app.current_tenant() AND state = 'pending');

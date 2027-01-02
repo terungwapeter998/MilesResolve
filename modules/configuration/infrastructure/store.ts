@@ -1,13 +1,13 @@
 // Configurations, their versions and where they are in force. The database checks every write again; these statements only
 // ask. What a publication changes elsewhere is done by the subsystem that owns it, through the Host, in this transaction.
 import { semanticDiff } from "../domain/diff.ts";
-import { compilePolicy, compileSla, type SlaTarget } from "../domain/kinds.ts";
+import { compilePolicy, compileSla, compileVoice, type SlaTarget } from "../domain/kinds.ts";
 import { SCHEMA_VERSION, VALIDATOR_VERSION, finding, type Catalog, type Finding } from "../domain/schema.ts";
 import { TEMPLATES } from "../domain/templates.ts";
 import { COMPILER_VERSION, compileWorkflow, runTests, simulate, type Compiled, type Machine, type Step, type Workflow } from "../domain/workflow.ts";
 
 export interface Tx { query(text: string, params?: unknown[]): Promise<unknown> }
-export type Kind = "workflow" | "sla_targets" | "policy_parameters";
+export type Kind = "workflow" | "sla_targets" | "policy_parameters" | "voice_policy";
 export type Environment = "testing" | "staging" | "production";
 
 /** The other subsystems, each through its own public interface. The console composes it; tests may substitute it. */
@@ -40,7 +40,9 @@ interface Version {
   content: unknown; sha256: string; revision: number; risk: number | null; compiled: Record<string, unknown> | null; note: string;
   template: string | null; basedOn: number | null;
 }
-const VERSION = `SELECT v.id, v.config_id AS "configId", d.kind, d.name, v.version, v.state, v.content, v.sha256, v.revision, v.risk,
+const VERSION = `SELECT v.id, v.config_id AS "configId", d.kind, d.name, v.version, v.state, v.content, v.sha256, v.revision,
+  -- as the deployment guard will weigh it, so that the approval asked for is the one publication will demand
+  CASE WHEN v.risk IS NOT NULL THEN greatest(v.risk, app.config_risk(v.tenant_id, v.config_id, v.compiled)) END AS risk,
   v.compiled, v.note, v.template, v.based_on AS "basedOn", v.created_by AS "createdBy", v.submitted_by AS "submittedBy",
   v.compiler_version AS "compilerVersion"
   FROM app.config_version v JOIN app.config_definition d ON d.tenant_id = v.tenant_id AND d.id = v.config_id`;
@@ -104,6 +106,9 @@ const EMPTY: Readonly<Record<Kind, unknown>> = {
   workflow: { start: "done", nodes: [{ id: "done", type: "end", x: 280, y: 60, config: {} }], edges: [], tests: [] },
   sla_targets: { targets: [] },
   policy_parameters: { template: "return_window", parameters: { windowDays: 30 } },
+  // both directions off: publishing an untouched draft allows nothing
+  voice_policy: { inbound: false, outbound: false, timeZone: "Africa/Lagos", callingHours: { from: 9, to: 18 },
+    defaultLanguage: "en", fallbackLanguages: ["en"], retentionDays: 90 },
 };
 
 export async function create(tx: Tx, input: { kind: Kind; name: string; title: string; note: string; template?: string; content?: unknown }) {
@@ -152,6 +157,8 @@ export async function check(tx: Tx, host: Host, kind: Kind, name: string, conten
     if (built.compiled) findings = [...findings, ...runTests(content as Workflow, built.compiled, host.machine)];
   } else if (kind === "sla_targets") {
     ({ findings, compiled } = compileSla(content) as { findings: Finding[]; compiled: Record<string, unknown> | null });
+  } else if (kind === "voice_policy") {
+    ({ findings, compiled } = compileVoice(name, content) as unknown as { findings: Finding[]; compiled: Record<string, unknown> | null });
   } else {
     const built = compilePolicy(name, content);
     findings = built.findings;
@@ -231,6 +238,8 @@ export async function publish(tx: Tx, host: Host, p: Publication) {
     for (const target of (v.compiled as { targets: SlaTarget[] }).targets) await host.saveSla(tx, target);
     return { environment: p.environment, version: p.version };
   }
+  // read where it is used (app.voice_policy): the deployment row is the publication
+  if (v.kind === "voice_policy") return { environment: p.environment, version: p.version };
   const policy = await host.createPolicyDraft(tx, (v.compiled as { document: unknown }).document);
   return { environment: p.environment, version: p.version, policyDraft: policy };
 }

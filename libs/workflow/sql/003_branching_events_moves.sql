@@ -192,10 +192,26 @@ BEGIN
            AND o.state IN ('awaiting_approval', 'approved', 'executing', 'retrying', 'unknown')) THEN
         RAISE EXCEPTION 'workflow: settle the run''s open and unknown actions first' USING ERRCODE = '55000';
       END IF;
-      SELECT jsonb_agg(jsonb_build_object('kind', 'action', 'operation', e.value ->> 'compensate') ORDER BY e.ordinality DESC)
-        INTO plan FROM jsonb_array_elements(orig.steps) WITH ORDINALITY e
+      -- The same goes for an earlier undo that failed part way.
+      IF EXISTS (SELECT 1 FROM app.operation o JOIN app.workflow_run c ON c.tenant_id = o.tenant_id AND c.id = o.workflow_run_id
+           WHERE c.tenant_id = orig.tenant_id AND c.compensates = orig.id
+             AND o.state IN ('awaiting_approval', 'approved', 'executing', 'retrying', 'unknown')) THEN
+        RAISE EXCEPTION 'workflow: settle the earlier undo''s open and unknown actions first' USING ERRCODE = '55000';
+      END IF;
+      -- What an earlier undo already reversed is not sent again: a second refund of the same thing is not an undo.
+      WITH done_before AS (
+        SELECT o.operation, count(*) AS n FROM app.operation o
+        JOIN app.workflow_run c ON c.tenant_id = o.tenant_id AND c.id = o.workflow_run_id
+        WHERE c.tenant_id = orig.tenant_id AND c.compensates = orig.id AND o.state = 'succeeded' GROUP BY o.operation),
+      wanted AS (
+        SELECT e.value ->> 'compensate' AS operation, e.ordinality,
+               row_number() OVER (PARTITION BY e.value ->> 'compensate' ORDER BY e.ordinality DESC) AS nth
+        FROM jsonb_array_elements(orig.steps) WITH ORDINALITY e
         WHERE e.value ? 'compensate' AND EXISTS (SELECT 1 FROM app.operation o WHERE o.tenant_id = orig.tenant_id
-              AND o.workflow_run_id = orig.id AND o.workflow_step = e.ordinality - 1 AND o.state = 'succeeded');
+              AND o.workflow_run_id = orig.id AND o.workflow_step = e.ordinality - 1 AND o.state = 'succeeded'))
+      SELECT jsonb_agg(jsonb_build_object('kind', 'action', 'operation', w.operation) ORDER BY w.ordinality DESC)
+        INTO plan FROM wanted w LEFT JOIN done_before d ON d.operation = w.operation
+        WHERE w.nth > coalesce(d.n, 0);
       IF plan IS NULL THEN
         RAISE EXCEPTION 'workflow: nothing that was done declares how to undo it' USING ERRCODE = '55000';
       END IF;
@@ -371,7 +387,8 @@ BEGIN
       IF OLD.resume_at <= now() THEN target := OLD.current_step + 1; END IF;
     ELSIF OLD.state = 'waiting_approval' THEN
       IF (SELECT count(*) FROM app.workflow_approval a WHERE a.tenant_id = OLD.tenant_id AND a.run_id = OLD.id
-            AND a.step = OLD.current_step AND a.decision = 'approved') >= (s ->> 'approvals')::integer
+            AND a.step = OLD.current_step AND a.decision = 'approved'
+            AND app.authz_holds(a.decided_by, 'action.approve')) >= (s ->> 'approvals')::integer -- someone since removed no longer counts
          AND NOT EXISTS (SELECT 1 FROM app.workflow_approval a WHERE a.tenant_id = OLD.tenant_id AND a.run_id = OLD.id
             AND a.step = OLD.current_step AND a.decision = 'rejected') THEN
         target := OLD.current_step + 1;
@@ -386,7 +403,13 @@ BEGIN
       SELECT CASE WHEN x.outcome IN ('APPROVED_BY_POLICY', 'CONDITIONALLY_ELIGIBLE') THEN 'approved'
                   WHEN x.outcome = 'REJECTED_BY_POLICY' THEN 'rejected' END
         INTO outcome FROM app.decision_record x WHERE x.tenant_id = OLD.tenant_id AND x.subject_type = 'workflow_run'
-          AND x.subject_id = OLD.id::text AND x.decision_type = s ->> 'decisionType' ORDER BY x.evaluated_at DESC LIMIT 1;
+          AND x.subject_id = OLD.id::text AND x.decision_type = s ->> 'decisionType'
+          -- asked a second time, it is asked afresh: the answer that satisfied an earlier step was about earlier facts
+          AND (NOT EXISTS (SELECT 1 FROM jsonb_array_elements(OLD.steps) WITH ORDINALITY e
+                           WHERE e.ordinality - 1 < OLD.current_step AND e.value ->> 'decisionType' = s ->> 'decisionType')
+               OR x.evaluated_at > (SELECT max(h.at) FROM app.workflow_history h WHERE h.tenant_id = OLD.tenant_id
+                                    AND h.run_id = OLD.id AND h.step = OLD.current_step AND h.state = OLD.state))
+        ORDER BY x.evaluated_at DESC LIMIT 1;
       IF OLD.state = 'waiting_decision' THEN
         IF outcome = 'approved' THEN target := OLD.current_step + 1; END IF;
       ELSIF outcome IS NOT NULL THEN

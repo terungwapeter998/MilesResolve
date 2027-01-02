@@ -39,6 +39,8 @@ import { analyticsStats, purgeFacts, purgeReportRuns } from "../../modules/analy
 import { continuityStats, purgeChatReplies } from "../../modules/continuity/api/index.ts";
 import { integrationStats } from "../../modules/integration/api/index.ts";
 import { configurationStats } from "../../modules/configuration/api/index.ts";
+import { announce, announceProvisioning, maintain as maintainVoice, provisionOne, provisioningStats, provisioningTenants,
+  sweep as sweepVoice, unannouncedTenants, voiceStats } from "../../modules/voice/api/index.ts";
 
 checkConfig({ required: ["PGHOST", "PGDATABASE"], tokenKey: true, numbers: ["PGPORT", "MR_POOL_SIZE", "MR_POLL_MS", "MR_HOUSEKEEPING_MS"] });
 const { metrics, log } = observability("worker");
@@ -64,7 +66,7 @@ async function runAi() {
   beats.register("ai", 900_000);
   while (!stopping.signal.aborted) {
     beats.beat("ai");
-    const done = await (await held() ? Promise.resolve(0) : pass()).catch((error) => {
+    const done = await (await held() ? Promise.resolve(0) : pass(() => beats.beat("ai"), stopping.signal)).catch((error) => {
       log("ai.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       return 0;
     });
@@ -142,6 +144,29 @@ async function runContinuity() {
       log("continuity.run_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
       return 0;
     });
+    if (done === 0) await sleep(Math.max(idle, 5000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Voice provisioning. No provider adapter exists until Phase 3, so an operation that needs one fails and says so; the
+// simulator is never wired in here. Held after a restore, because it creates and releases things outside.
+async function runVoiceProvisioning() {
+  const secrets = process.env.MR_VOICE_SECRETS_DIR ? fileSecrets(process.env.MR_VOICE_SECRETS_DIR) : async () => [];
+  beats.register("voice", 600_000);
+  while (!stopping.signal.aborted) {
+    beats.beat("voice");
+    let done = 0;
+    try {
+      if (!await held()) {
+        for (const tenant of await provisioningTenants(maintenance)) {
+          const inTenant = <T>(work: Parameters<typeof withTenant<T>>[2]) => withTenant(appPool, mintToken(tenant), work);
+          if (await provisionOne({ inTenant, log, providers: new Map(), secrets })) done++;
+          await inTenant((tx) => announceProvisioning(tx));
+        }
+      }
+    } catch (error) {
+      log("voice.provisioning_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+    }
     if (done === 0) await sleep(Math.max(idle, 5000), undefined, { signal: stopping.signal }).catch(() => {});
   }
 }
@@ -316,6 +341,10 @@ async function report() {
   const hooks = await developerStats(maintenance);
   metrics.gauge("mr_webhooks", { kind: "overdue" }, hooks.due);
   metrics.gauge("mr_webhooks", { kind: "exhausted_last_day" }, hooks.exhausted);
+  for (const s of await voiceStats(maintenance)) metrics.gauge("mr_voice_sessions", { direction: s.direction, state: s.state }, s.n);
+  for (const s of await provisioningStats(maintenance, num("MR_VOICE_STUCK_MINUTES", 30))) {
+    metrics.gauge(`mr_voice_${s.metric}`, { state: s.label }, s.n);
+  }
   const analytical = new Map((await analyticsStats(maintenance)).map((s) => [s.status, s.n]));
   for (const status of ["ok", "failed", "discrepancy"]) metrics.gauge("mr_analytics_sources", { status }, analytical.get(status) ?? 0);
   for (const s of await integrationStats(maintenance)) metrics.gauge(`mr_integration_${s.metric}`, s.label ? { state: s.label } : {}, s.n);
@@ -360,6 +389,14 @@ async function housekeep() {
     if (removed > 0) log("retention.purged", { class: "analytics_facts", count: removed });
     const old = await purgeReportRuns(maintenance);
     if (old > 0) log("retention.purged", { class: "analytics_report_runs", count: old });
+  }, async () => { // quiet calls become unknown, and numbers past their time are removed
+    const unknown = await sweepVoice(maintenance);
+    if (unknown > 0) log("voice.sessions_unknown", { count: unknown });
+  }, async () => {
+    for (const tenant of await unannouncedTenants(maintenance)) await withTenant(appPool, mintToken(tenant), (tx) => announce(tx));
+  }, async () => {
+    const changed = await maintainVoice(maintenance);
+    if (changed > 0) log("voice.provisioning_maintained", { count: changed });
   }, watchQuality, report];
   for (const job of jobs) {
     await job().catch((error) => log("worker.failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) }));
@@ -376,6 +413,7 @@ const continuity = runContinuity();
 const scanner = runScanner();
 const analytics = runAnalytics();
 const commercial = runCommercial();
+const voiceProvisioning = runVoiceProvisioning();
 const webhooks = runDeveloper();
 let nextHousekeeping = 0;
 beats.register("events", 600_000);
@@ -411,5 +449,6 @@ await continuity;
 await scanner;
 await analytics;
 await commercial;
+await voiceProvisioning;
 await webhooks;
 await Promise.all([relayPool.end(), appPool.end(), maintenance.end(), contentPool?.end()]);

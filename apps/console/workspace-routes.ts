@@ -94,10 +94,17 @@ export const workspaceRoutes: [method: string, path: RegExp, run: (tx: Tx, input
     }) })],
   ["POST", /^\/api\/workspace\/notifications\/([^/]+)\/dismiss$/, (tx, i) => support.dismissNotification(tx, uuid(i.ids[0]))],
 
-  ["GET", /^\/api\/workspace\/cases\/([^/]+)$/, async (tx, i) => ({ assist: await workspace.assist(tx, uuid(i.ids[0])).catch((e) => {
-      if ((e as { code?: string }).code === "42501") return { enabled: false }; // a reader gets the case without assistance
-      throw e;
-    }), requests: await support.requestsFor(tx, uuid(i.ids[0])), draft: await support.draftOf(tx, uuid(i.ids[0])) })],
+  ["GET", /^\/api\/workspace\/cases\/([^/]+)$/, async (tx, i) => {
+    await tx.query("SELECT app.require('support.read')");
+    // a refusal aborts the transaction, so it is tried behind a savepoint: a reader gets the case without assistance
+    await tx.query("SAVEPOINT assistance");
+    const assist = await workspace.assist(tx, uuid(i.ids[0])).catch(async (e) => {
+      if ((e as { code?: string }).code !== "42501") throw e;
+      await tx.query("ROLLBACK TO SAVEPOINT assistance");
+      return { enabled: false };
+    });
+    return { assist, requests: await support.requestsFor(tx, uuid(i.ids[0])), draft: await support.draftOf(tx, uuid(i.ids[0])) };
+  }],
   ["GET", /^\/api\/workspace\/cases\/([^/]+)\/conversation$/, conversation],
   ["GET", /^\/api\/workspace\/cases\/([^/]+)\/summary$/, (tx, i) => workspace.handoverSummary(tx, uuid(i.ids[0]))],
   ["POST", /^\/api\/workspace\/cases\/([^/]+)\/notes$/, (tx, i) => support.noteWithMentions(tx, uuid(i.ids[0]),

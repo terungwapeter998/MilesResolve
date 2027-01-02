@@ -60,7 +60,8 @@ const routes = withIdentityRoutes(createConsoleHandler({ appPool, contentPool, a
   { appPool, directory: createPgDirectory(identity), provider: client.provider, log });
 // After a restore, access revoked since the backup is back. Nobody is let in until the hold is released, unless the operator
 // starts the console for that work with MR_CONSOLE_DURING_HOLD=1.
-const held = env("MR_CONSOLE_DURING_HOLD", "0") === "1" ? async () => false : createRecoveryGate(appPool);
+const held = env("MR_CONSOLE_DURING_HOLD", "0") === "1" ? async () => false
+  : createRecoveryGate(appPool, { onError: () => log("recovery.gate_failed") });
 const gated: typeof routes = async (req, res) => {
   if (await held()) return void res.writeHead(503, { "retry-after": "300" }).end("recovering\n");
   return routes(req, res);

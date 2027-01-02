@@ -11,7 +11,10 @@ export function textOf(contentType: string, body: Uint8Array): string | null {
   if (!split) return null;
   const head = raw.slice(0, split.index);
   let text = raw.slice(split.index + split[0].length);
-  const boundary = /^content-type:\s*multipart\/[^;]+;[\s\S]*?boundary="?([^";\r\n]+)"?/im.exec(head)?.[1];
+  // The one header, with its folded lines, then the boundary inside it: searching the whole head from every line
+  // that looks like a start takes quadratic time on a crafted message.
+  const type = /^content-type:([^\r\n]*(?:\r?\n[ \t][^\r\n]*)*)/im.exec(head)?.[1] ?? "";
+  const boundary = /^\s*multipart\/[^;]+;[\s\S]*?boundary="?([^";\r\n]+)"?/i.exec(type)?.[1];
   if (boundary) {
     const part = text.split(`--${boundary}`).find((p) => /content-type:\s*text\/plain/i.test(p) && !/content-disposition:\s*attachment/i.test(p));
     const start = part ? /\r?\n\r?\n/.exec(part) : null;

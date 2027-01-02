@@ -157,7 +157,10 @@ DECLARE
   -- after a removal there was one more, a moment ago
   high bigint := now_ + CASE WHEN TG_OP = 'UPDATE'
     AND (to_jsonb(NEW) ->> TG_ARGV[1]) = ANY (string_to_array(TG_ARGV[2], ','))
-    AND NOT (to_jsonb(OLD) ->> TG_ARGV[1]) = ANY (string_to_array(TG_ARGV[2], ',')) THEN 1 ELSE 0 END;
+    AND NOT (to_jsonb(OLD) ->> TG_ARGV[1]) = ANY (string_to_array(TG_ARGV[2], ','))
+    -- a service account never held a seat, so removing one leaves no seat that "was there a moment ago"
+    AND NOT EXISTS (SELECT 1 FROM identity.principal p WHERE key = 'seats' AND p.kind = 'service'
+                    AND p.id = (to_jsonb(NEW) ->> 'principal_id')::uuid) THEN 1 ELSE 0 END;
 BEGIN
   INSERT INTO app.usage_peak AS p (tenant_id, entitlement, period_start, peak)
   VALUES (NEW.tenant_id, key, (SELECT e.period_start FROM commercial.effective(NEW.tenant_id, key) e), high)

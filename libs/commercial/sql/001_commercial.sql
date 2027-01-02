@@ -105,6 +105,24 @@ CREATE TABLE commercial.subscription (
   FOREIGN KEY (next_plan_key, next_plan_version) REFERENCES commercial.plan (key, version)
 );
 CREATE UNIQUE INDEX subscription_live ON commercial.subscription (tenant_id) WHERE state NOT IN ('cancelled', 'expired');
+
+-- The plan a period started on. A change part way through moves what may be used at once, but the period is billed for usage,
+-- seats and tiers at the prices it opened with; the difference in the fee is the proration invoice.
+ALTER TABLE commercial.subscription ADD COLUMN period_plan_key text, ADD COLUMN period_plan_version integer;
+CREATE FUNCTION commercial.period_plan() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  IF TG_OP = 'INSERT' OR NEW.period_start <> OLD.period_start OR OLD.state IN ('trialing', 'pending_payment') THEN
+    NEW.period_plan_key := NEW.plan_key;
+    NEW.period_plan_version := NEW.plan_version;
+  ELSE
+    NEW.period_plan_key := OLD.period_plan_key;
+    NEW.period_plan_version := OLD.period_plan_version;
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER zz_period_plan BEFORE INSERT OR UPDATE ON commercial.subscription
+  FOR EACH ROW EXECUTE FUNCTION commercial.period_plan();
 CREATE UNIQUE INDEX one_trial_per_account ON commercial.subscription (account_id) WHERE trial_used;
 CREATE TABLE commercial.subscription_event (
   seq             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -528,6 +546,10 @@ BEGIN
     NEW.finalized_at := now();
     NEW.due_on := current_date + 14;
     IF OLD.total_minor = 0 THEN NEW.state := 'paid'; END IF;
+  ELSIF OLD.state IN ('draft', 'open') AND NEW.state = 'void' AND NEW.finalized_by IS NOT DISTINCT FROM OLD.finalized_by
+        AND EXISTS (SELECT 1 FROM commercial.subscription s WHERE s.id = OLD.subscription_id AND s.state = 'cancelled'
+                    AND s.reason = 'withdrawn before payment') THEN
+    NULL; -- the workspace withdrew before paying: nothing was ever owed, and no person needs to say so
   ELSIF (OLD.state = 'draft' AND NEW.state = 'void') THEN
     PERFORM commercial.actor(NEW.finalized_by);
   ELSIF OLD.state = 'open' AND NEW.state = 'void' THEN
@@ -655,7 +677,8 @@ CREATE TRIGGER guard BEFORE UPDATE OR DELETE ON app.usage_event FOR EACH ROW EXE
 
 -- ---- entitlement: one place decides ----------------------------------------------------------------------------------------
 -- Order: a suspended or ended subscription stops new enforceable use; then an approved grant in its window; then the plan.
--- A workspace that never subscribed, or whose first payment is awaited, is not limited.
+-- A workspace that never subscribed, or is waiting to pay for its first subscription, is not limited. One that had a
+-- subscription end does not get unlimited use back by subscribing again and not paying.
 CREATE FUNCTION commercial.effective(p_tenant uuid, p_key text, OUT limit_value bigint, OUT mode text, OUT source text, OUT reason text,
   OUT period_start timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
@@ -667,14 +690,15 @@ BEGIN
   mode := 'none'; source := 'none'; reason := 'not_governed';
   period_start := date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
   SELECT * INTO s FROM commercial.subscription x WHERE x.tenant_id = p_tenant AND x.state NOT IN ('cancelled', 'expired');
-  IF NOT FOUND THEN
-    IF EXISTS (SELECT 1 FROM commercial.subscription x WHERE x.tenant_id = p_tenant)
+  IF NOT FOUND OR s.state = 'pending_payment' THEN
+    -- a subscription withdrawn before it was ever paid for never governed anything
+    IF EXISTS (SELECT 1 FROM commercial.subscription x WHERE x.tenant_id = p_tenant AND x.state IN ('cancelled', 'expired')
+               AND x.reason <> 'withdrawn before payment')
        AND (SELECT k.enforceable FROM commercial.entitlement_kind k WHERE k.key = p_key) THEN
       limit_value := 0; mode := 'hard'; source := 'subscription'; reason := 'subscription_ended';
     END IF;
     RETURN;
   END IF;
-  IF s.state = 'pending_payment' THEN RETURN; END IF;
   -- use after the period's end belongs to the next one, whether or not the worker has rolled it yet
   period_start := CASE WHEN now() >= s.period_end THEN s.period_end ELSE s.period_start END;
   IF s.state = 'suspended' AND (SELECT k.enforceable FROM commercial.entitlement_kind k WHERE k.key = p_key) THEN
@@ -847,6 +871,10 @@ CREATE TRIGGER zz_commercial_received AFTER INSERT ON app.inbound_receipt FOR EA
   EXECUTE FUNCTION commercial.meter_row('messages_received');
 CREATE TRIGGER zz_commercial_sent AFTER UPDATE OF state ON app.operation FOR EACH ROW
   WHEN (NEW.operation = 'support.message_send' AND NEW.state = 'succeeded' AND OLD.state IS DISTINCT FROM NEW.state)
+  EXECUTE FUNCTION commercial.meter_row('messages_sent');
+-- the other way a reply leaves: an approved draft is a message sent, whichever path carried it
+CREATE TRIGGER zz_commercial_action_sent AFTER UPDATE OF state ON app.action FOR EACH ROW
+  WHEN (NEW.state = 'succeeded' AND OLD.state IS DISTINCT FROM NEW.state)
   EXECUTE FUNCTION commercial.meter_row('messages_sent');
 CREATE TRIGGER zz_commercial_runs AFTER UPDATE OF state ON app.workflow_run FOR EACH ROW
   WHEN (NEW.state = 'succeeded' AND OLD.state IS DISTINCT FROM NEW.state) EXECUTE FUNCTION commercial.meter_row('workflow_runs');

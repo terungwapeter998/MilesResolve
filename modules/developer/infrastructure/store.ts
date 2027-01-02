@@ -59,5 +59,5 @@ export async function setEndpointState(tx: Tx, endpointId: string, state: "activ
 export async function replay(tx: Tx, deliveryId: string) {
   const done = await all(tx, `UPDATE app.webhook_delivery SET state = 'pending', attempts = 0, next_at = now()
     WHERE id = $1 AND state IN ('delivered', 'exhausted') RETURNING id`, [deliveryId]);
-  if (!done.length) throw new Error("only a delivered or exhausted delivery can be sent again");
+  if (!done.length) throw new Error("no such delivery that was delivered or exhausted");
 }

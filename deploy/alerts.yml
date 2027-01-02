@@ -97,6 +97,33 @@ groups:
         for: 1h
         labels: { severity: medium }
         annotations: { summary: "No restore drill has passed in 90 days, so the backups are unproven.", runbook: "PHASE_27_OPERATIONAL_RUNBOOKS.md#rb-07-backup" }
+  - name: milesresolve-voice
+    rules:
+      # Thresholds are starting guesses.
+      - alert: VoiceProvisioningNeedsAPerson
+        expr: sum(mr_voice_operations{state="reconciliation_required"}) > 0
+        for: 30m
+        labels: { severity: high }
+        annotations: { summary: "Something may or may not exist at a voice provider. Look there before doing anything again.", runbook: "../docs/voice/phase-2/runbooks.md#reconciliation" }
+      - alert: VoiceProvisioningStuck
+        expr: sum(mr_voice_stuck) > 0
+        for: 15m
+        labels: { severity: high }
+        annotations: { summary: "Voice provisioning is not progressing: check the worker.", runbook: "../docs/voice/phase-2/runbooks.md#stuck-operation" }
+      - alert: VoiceProvisioningFailing
+        expr: sum(increase(mr_events_total{name="voice.provisioning_attempt",result="failed"}[1h])) > 5
+        labels: { severity: medium }
+        annotations: { summary: "Repeated voice provisioning failures: see the operator's voice-problems.", runbook: "../docs/voice/phase-2/runbooks.md#failed-provisioning" }
+      - alert: VoiceCredentialSuspended
+        expr: sum(mr_voice_provider_configs{state="suspended"}) > 0
+        for: 15m
+        labels: { severity: medium }
+        annotations: { summary: "A voice provider configuration is suspended: expired or refused credential, or a person's decision.", runbook: "../docs/voice/phase-2/runbooks.md#invalid-credentials" }
+      - alert: VoiceResourceMissing
+        expr: sum(mr_voice_resources{state="unavailable"}) > 0
+        for: 15m
+        labels: { severity: high }
+        annotations: { summary: "A provider no longer holds a resource the platform relies on.", runbook: "../docs/voice/phase-2/runbooks.md#resource-mismatch" }
   - name: milesresolve-support
     rules:
       - alert: SupportIntakeSetAside
@@ -181,6 +208,11 @@ groups:
         expr: up{job=~"milesresolve.*"} == 0
         for: 2m
         annotations: { summary: "A MilesResolve process is not being scraped." }
+      # the public API is optional, so its absence is a fault only where it has been running
+      - alert: PublicApiDown
+        expr: up{job="api"} == 0 and max_over_time(up{job="api"}[1d]) == 1
+        for: 2m
+        annotations: { summary: "The public API was running and is not being scraped." }
       - alert: AiRequestsFailing
         expr: sum by (provider) (increase(mr_events_total{name="ai.request",code!="ok"}[10m])) > 10
         for: 10m

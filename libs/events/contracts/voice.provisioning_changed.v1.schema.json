@@ -1,0 +1,11 @@
+{
+  "$comment": "A voice provisioning operation ended or stopped. No reference or credential.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operationId", "kind", "state"],
+  "properties": {
+    "operationId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "kind": { "type": "string", "enum": ["environment", "create_resource", "validate_resource", "revoke_resource", "check_provider", "deprovision"] },
+    "state": { "type": "string", "enum": ["succeeded", "failed", "reconciliation_required"] }
+  }
+}

@@ -43,12 +43,15 @@ export function createAiRunner(deps: { appPool: Pool; contentPool: Pool; mainten
   providers: Map<ProviderName, Provider>; log: (name: string, fields?: Record<string, string | number>) => void }) {
   const breaker = createBreaker();
   /** At most one task per tenant in a pass, so one tenant's backlog cannot hold back the others. */
-  return async function pass(): Promise<number> {
+  // A pass of twenty model calls can outlast the watchdog, so it says it is alive before each, and stops between them when asked.
+  return async function pass(beat: () => void = () => {}, signal?: AbortSignal): Promise<number> {
     const { rows } = await deps.maintenance.query<{ tenant_id: string }>(
       `SELECT tenant_id FROM app.ai_task WHERE status = 'queued' OR (status = 'running' AND started_at < now() - interval '10 minutes')
        GROUP BY tenant_id ORDER BY min(created_at) LIMIT 20`);
     let done = 0;
     for (const { tenant_id: tenant } of rows) {
+      if (signal?.aborted) break;
+      beat();
       try {
         if (await runNext({
           inTenant: (work) => withTenant(deps.appPool, deps.mintToken(tenant), work),

@@ -83,3 +83,5 @@ libs/regions/sql/001_regions.sql
 libs/developer/sql/001_developer.sql
 libs/regions/sql/002_moves.sql
 libs/developer/sql/002_apps_sandbox.sql
+libs/voice/sql/001_voice.sql
+libs/voice/sql/002_provisioning.sql

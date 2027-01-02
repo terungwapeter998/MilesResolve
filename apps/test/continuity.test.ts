@@ -51,13 +51,15 @@ test("S-009..S-012 invariants hold for every combination of inputs, and order do
 test("S-013..S-015 nothing is called delivered or read, and an unknown state is not success", () => {
   const states = ["denied", "awaiting_approval", "approved", "rejected", "cancelled", "expired", "executing", "retrying", "accepted",
     "succeeded", "failed", "unknown", "something_new"];
-  const seen = states.map(deliveryOf) as string[];
+  const seen = states.map((s) => deliveryOf(s)) as string[];
   assert.ok(!seen.includes("DELIVERED") && !seen.includes("READ"));                                      // S-013
   assert.equal(deliveryOf("unknown"), "UNKNOWN");
   assert.equal(deliveryOf("something_new"), "UNKNOWN");                                                  // S-014
-  for (const channel of Object.values(CHANNELS)) {                                                       // S-015
-    assert.equal(channel.deliveryReceipts, "unsupported");
-    assert.equal(channel.readReceipts, "unsupported");
+  // S-015: no receipt is claimed that has not been seen working. Gateway reports are built but never verified against a
+  // provider; only the platform's own chat window can know a message was read.
+  for (const [name, channel] of Object.entries(CHANNELS)) {
+    assert.notEqual(channel.deliveryReceipts, "supported", name);
+    if (name !== "webchat") assert.notEqual(channel.readReceipts, "supported", name);
   }
 });
 

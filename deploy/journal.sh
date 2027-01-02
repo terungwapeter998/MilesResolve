@@ -14,6 +14,15 @@ docker compose -f "$here/compose.yaml" exec -T database psql -U postgres -d mr -
     SELECT 'content_erasure' AS kind, tenant_id, receipt_id AS subject_id, at FROM app.content_erasure
     UNION ALL SELECT 'customer_erasure', tenant_id, customer_id, at FROM app.customer_erasure
     UNION ALL SELECT 'hold_' || scope, tenant_id, subject_id, placed_at FROM app.governance_hold WHERE released_at IS NULL
+    UNION ALL SELECT 'restriction_' || processing, tenant_id, customer_id, at FROM
+      (SELECT DISTINCT ON (tenant_id, customer_id, processing) * FROM app.processing_restriction
+       ORDER BY tenant_id, customer_id, processing, seq DESC) r WHERE restricted
+    UNION ALL SELECT 'consent_withdrawn', tenant_id, customer_id, at FROM
+      (SELECT DISTINCT ON (tenant_id, customer_id, purpose) * FROM app.consent_record
+       ORDER BY tenant_id, customer_id, purpose, seq DESC) c WHERE status = 'withdrawn'
+    UNION ALL SELECT 'contact_withdrawn_' || channel, tenant_id, customer_id, at FROM
+      (SELECT DISTINCT ON (tenant_id, customer_id, channel) * FROM app.contact_preference
+       ORDER BY tenant_id, customer_id, channel, seq DESC) w WHERE status = 'withdrawn'
   ) j ORDER BY at" > "$target/$name.partial"
 mv "$target/$name.partial" "$target/$name"
 if [ -n "${MR_JOURNAL_COPY_TO:-}" ]; then rsync -a "$target/$name" "${MR_JOURNAL_COPY_TO%/}/"; fi

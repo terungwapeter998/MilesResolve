@@ -721,6 +721,30 @@ CREATE TRIGGER zz_authorization BEFORE UPDATE ON app.operation
   FOR EACH ROW WHEN (NEW.state = 'executing' AND OLD.state IN ('approved', 'retrying'))
   EXECUTE FUNCTION app.authz_operation_gate();
 
+-- An approval holds only while the person who gave it may still give it: checked at the moment of sending, and refused the
+-- way any other late refusal is.
+CREATE FUNCTION app.approvers_still_permitted() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog
+AS $$
+BEGIN
+  IF NEW.state = 'executing' AND (SELECT count(DISTINCT a.decided_by) FROM app.operation_approval a
+        WHERE a.tenant_id = OLD.tenant_id AND a.operation_id = OLD.id AND a.decision = 'approved'
+          AND a.payload_sha256 = OLD.payload_sha256 AND a.endpoint_sha256 = OLD.endpoint_sha256
+          AND app.authz_holds(a.decided_by, 'action.approve')) < coalesce(OLD.approvals_required, 1) THEN
+    NEW.state := CASE WHEN OLD.attempts = 0 THEN 'denied' ELSE 'unknown' END;
+    NEW.outcome_code := CASE WHEN OLD.attempts = 0 THEN NULL ELSE 'retry_refused' END;
+    NEW.refusals := NEW.refusals || 'approver_not_permitted'::text;
+    NEW.attempts := OLD.attempts;
+    NEW.claimed_at := OLD.claimed_at;
+    NEW.started_at := OLD.started_at;
+    NEW.finished_at := now();
+  END IF;
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER y_approvers BEFORE UPDATE ON app.operation
+  FOR EACH ROW WHEN (NEW.state = 'executing' AND OLD.state IN ('approved', 'retrying'))
+  EXECUTE FUNCTION app.approvers_still_permitted();
+
 -- ---- isolation ------------------------------------------------------------------------------------------------------------
 DO $$
 DECLARE t text;

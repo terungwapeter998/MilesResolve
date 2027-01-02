@@ -35,6 +35,47 @@ export function compileSla(content: unknown): { findings: Finding[]; compiled: {
   return found.some((f) => f.severity === "error") ? refuse(found) : { findings: found, compiled: { targets } };
 }
 
+// ---- voice settings ------------------------------------------------------------------------------------------------------------
+
+export interface VoicePolicy {
+  inbound: boolean; outbound: boolean; timeZone: string; callingHours: { from: number; to: number }; defaultLanguage: string;
+  fallbackLanguages: string[]; retentionDays: number;
+}
+
+/** What a workspace allows of voice. Recording is not a setting: it cannot be switched on. */
+export function compileVoice(name: string, content: unknown): { findings: Finding[]; compiled: VoicePolicy | null } {
+  const bad = (code: string, message: string, fix: string) => ({ findings: [finding("structure", code, message, fix)], compiled: null });
+  if (name !== "voice") return bad("voice_name", "A workspace has one voice configuration, named voice.", "Name it voice.");
+  const keys = ["inbound", "outbound", "timeZone", "callingHours", "defaultLanguage", "fallbackLanguages", "retentionDays"];
+  if (!isObject(content) || Object.keys(content).sort().join() !== [...keys].sort().join()) {
+    return bad("malformed", `Voice settings are exactly: ${keys.join(", ")}.`, "Start from the empty configuration.");
+  }
+  const c = content as unknown as VoicePolicy;
+  const language = (l: unknown) => typeof l === "string" && /^[a-z]{2,3}$/.test(l);
+  const hour = (h: unknown) => Number.isInteger(h) && (h as number) >= 0 && (h as number) <= 24;
+  if (typeof c.inbound !== "boolean" || typeof c.outbound !== "boolean") {
+    return bad("malformed", "Inbound and outbound are yes or no.", "Use true or false.");
+  }
+  try {
+    // names only: the database reads an offset such as +01:00 with the opposite sign
+    if (typeof c.timeZone !== "string" || !/^[A-Za-z]/.test(c.timeZone)) throw new Error("not a zone name");
+    new Intl.DateTimeFormat("en", { timeZone: c.timeZone });
+  } catch { return bad("time_zone", "That is not a time zone.", "Use one such as Africa/Lagos."); }
+  if (!isObject(c.callingHours) || !hour(c.callingHours.from) || !hour(c.callingHours.to) || c.callingHours.from >= c.callingHours.to) {
+    return bad("calling_hours", "Calling hours are whole hours, from before to.", "For example from 9 to 18.");
+  }
+  if (!language(c.defaultLanguage) || !Array.isArray(c.fallbackLanguages) || c.fallbackLanguages.length > 12
+    || !c.fallbackLanguages.every(language)) {
+    return bad("language", "Languages are two or three letter codes; Nigerian Pidgin is pcm.", "For example en, fr, yo.");
+  }
+  if (!Number.isInteger(c.retentionDays) || c.retentionDays < 1 || c.retentionDays > 3650) {
+    return bad("retention", "Numbers are kept between 1 and 3650 days.", "For example 90.");
+  }
+  return { findings: [], compiled: { inbound: c.inbound, outbound: c.outbound, timeZone: c.timeZone,
+    callingHours: { from: c.callingHours.from, to: c.callingHours.to }, defaultLanguage: c.defaultLanguage,
+    fallbackLanguages: [...new Set(c.fallbackLanguages)], retentionDays: c.retentionDays } };
+}
+
 // ---- policy parameters --------------------------------------------------------------------------------------------------------
 
 /** Set by the platform, not adjustable: the most a workspace's parameters may approve without a person, in minor units. */

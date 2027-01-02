@@ -16,6 +16,7 @@ export interface Deps {
   mintToken(tenant: string, principal: string): string;
   /** False when this address has asked too often. */
   allow(address: string): boolean;
+  trustProxy?: boolean; // true only behind a proxy that appends the caller to X-Forwarded-For
   log(name: string, fields?: Record<string, string | number>): void;
 }
 interface Client { tenant_id: string; client_id: string; principal_id: string; scopes: string[] }
@@ -93,7 +94,9 @@ export function createApiHandler(deps: Deps) {
     try {
       const url = new URL(req.url ?? "/", "http://api.invalid");
       if (req.method === "GET" && url.pathname === "/v1/openapi.json") return send(200, openapi());
-      if (!deps.allow(req.socket.remoteAddress ?? "")) throw new ApiError(429, "rate_limited", "too many requests");
+      // behind a proxy every caller has the proxy's address; the entry it appended is the only one it vouches for
+      const forwarded = deps.trustProxy ? String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)!.trim() : "";
+      if (!deps.allow(forwarded || (req.socket.remoteAddress ?? ""))) throw new ApiError(429, "rate_limited", "too many requests");
       if (await oauth(deps.ingress, req, res, url.pathname)) return;
       const key = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : "";
       // a workspace's own key, or an installed application's access token: both resolve to an API client

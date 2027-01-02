@@ -1,0 +1,10 @@
+{
+  "$comment": "A workspace's voice environment changed state. No provider, resource or credential.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["environmentId", "state"],
+  "properties": {
+    "environmentId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "state": { "type": "string", "enum": ["provisioning", "ready", "active", "suspended", "failed", "deprovisioning", "deprovisioned"] }
+  }
+}

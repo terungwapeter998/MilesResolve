@@ -178,7 +178,8 @@ function category(status: number): ErrorCategory {
   if (status === 408 || status === 504) return "timeout";
   if (status === 413) return "too_large";
   if (status === 429) return "rate_limited";
-  if (status === 529 || status === 503) return "overloaded";
+  // 529 says the request was not taken on. A 503 can come from anything in between, after the work was done and billed.
+  if (status === 529) return "overloaded";
   return status >= 500 ? "unavailable" : "invalid_request";
 }
 

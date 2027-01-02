@@ -111,6 +111,37 @@ CATALOGUE = {
 }
 
 
+# Rules for the fully migrated schema. The exact lists above hold for the first migrations only; later modules add keys to
+# platform catalogues, narrower policies and guard functions, so what is checked there is the property, not the inventory.
+# Each query must return nothing except what is named.
+FULL_SCHEMA = {
+    "every request-role policy names the current tenant": ("""
+        SELECT tablename || '.' || policyname FROM pg_policies
+        WHERE schemaname = 'app' AND roles && '{mr_app,mr_ingress,mr_content,public}'::name[]
+          AND NOT (coalesce(qual, 'current_tenant') LIKE '%current_tenant%'
+                   AND coalesce(with_check, 'current_tenant') LIKE '%current_tenant%')
+        ORDER BY 1""",
+        # before a workspace is known, the front door looks up which one an address or chat belongs to
+        ["chat_route.ingress_route", "inbound_connection.ingress_route", "integration_installation.ingress_route"]),
+    "a foreign key without tenant_id points at a platform catalogue": ("""
+        SELECT DISTINCT k.confrelid::regclass::text FROM pg_constraint k JOIN pg_namespace n ON n.oid = k.connamespace
+        JOIN pg_class f ON f.oid = k.confrelid
+        WHERE n.nspname = 'app' AND k.contype = 'f' AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+              WHERE a.attrelid = k.conrelid AND a.attname = 'tenant_id' AND a.attnum = ANY (k.conkey))
+          AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = f.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)""",
+        []),
+    "every security definer function pins its search_path": ("""
+        SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND NOT coalesce(array_to_string(p.proconfig, ',') LIKE '%search_path=%', false)""", []),
+    "no security definer function but a trigger is executable by everyone": ("""
+        SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND p.prorettype <> 'trigger'::regtype
+          AND EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+                      WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')""", []),
+}
+
+
 def tests(db):
     q = db.session
 

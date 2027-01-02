@@ -85,7 +85,35 @@ Indexes:
 
 - `btree (agent, version) (agent_version_pkey)`
 
-Triggers: never_rewritten, operator_write, record_change
+Triggers: never_rewritten, operator_write, record_change, two_person
+
+## ai.authz_operation
+
+Owner: authorization
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| operation | text | no |  |
+| resource_type | text | no |  |
+| permission | text | no |  |
+| risk_floor | smallint | no |  |
+| privileged | boolean | no |  |
+| machine_allowed | boolean | no |  |
+| description | text | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (operation)`
+- `FOREIGN KEY (permission) REFERENCES identity.permission(code)`
+- `CHECK (((risk_floor >= 0) AND (risk_floor <= 4)))`
+- `CHECK ((operation ~ '^[a-z_]+[.][a-z_]+$'::text))`
+- `CHECK ((resource_type = ANY (ARRAY['action'::text, 'customer'::text, 'membership'::text, 'policy'::text, 'configuration'::text])))`
+
+Indexes:
+
+- `btree (operation) (authz_operation_pkey)`
+
+Triggers: never_changed
 
 ## ai.change
 
@@ -127,6 +155,9 @@ Owner: BC-07 ai-runtime
 | passed | boolean | no |  |
 | operator | uuid | no |  |
 | at | timestamp with time zone | no | now() |
+| eval_tenant | uuid | yes |  |
+| eval_run | uuid | yes |  |
+| eval_decision | uuid | yes |  |
 
 Constraints:
 
@@ -139,7 +170,7 @@ Indexes:
 
 - `btree (id) (evaluation_pkey)`
 
-Triggers: never_removed, never_rewritten, operator_write, record_change
+Triggers: never_removed, never_rewritten, operator_write, phase14, record_change
 
 ## ai.evaluation_spend
 
@@ -177,6 +208,56 @@ Indexes:
 
 Triggers: never_rewritten, operator_write
 
+## ai.evaluation_workspace
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| trusted | boolean | no |  |
+| reason | text | no |  |
+| operator | uuid | no |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+
+Indexes:
+
+- `btree (tenant_id) (evaluation_workspace_pkey)`
+
+Triggers: never_removed, operator_write, record_change
+
+## ai.execution_adapter
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| name | text | no |  |
+| version | integer | no |  |
+| sends_idempotency_key | boolean | no |  |
+| status_lookup | boolean | no |  |
+| callback | boolean | no |  |
+| verified_against | text | no |  |
+| limitations | text | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (name)`
+- `CHECK ((name ~ '^[a-z][a-z0-9_]{2,59}$'::text))`
+- `CHECK ((verified_against = ANY (ARRAY['nothing'::text, 'simulator'::text, 'sandbox'::text, 'production'::text])))`
+
+Indexes:
+
+- `btree (name) (execution_adapter_pkey)`
+
+Triggers: never_changed
+
 ## ai.model
 
 Owner: BC-07 ai-runtime
@@ -209,7 +290,7 @@ Constraints:
 - `CHECK (((length(region) >= 2) AND (length(region) <= 40)))`
 - `CHECK (((max_output_tokens >= 16) AND (max_output_tokens <= 128000)))`
 - `CHECK (((timeout_ms >= 1000) AND (timeout_ms <= 120000)))`
-- `CHECK ((capabilities <@ ARRAY['text'::text, 'structured_output'::text, 'tools'::text]))`
+- `CHECK ((capabilities <@ ARRAY['text'::text, 'structured_output'::text, 'tools'::text, 'image_input'::text, 'audio_input'::text]))`
 - `CHECK ((id = ((provider || ':'::text) || model_id)))`
 - `CHECK ((input_micros_per_mtok >= 0))`
 - `CHECK ((length(btrim(reason)) >= 10))`
@@ -226,7 +307,71 @@ Indexes:
 - `btree (id) (model_pkey)`
 - `btree (provider, model_id) (model_provider_model_id_key)`
 
-Triggers: model_guard, model_transition, never_removed, operator_write, price_versioned, record_change
+Triggers: model_guard, model_transition, never_removed, operator_write, price_versioned, record_change, two_person
+
+## ai.operation_type
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| operation | text | no |  |
+| fields | jsonb | no |  |
+| state | text | no |  |
+| reason | text | no |  |
+| operator | uuid | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (operation)`
+- `CHECK (((operation ~ '^[a-z_]+[.][a-z_]+$'::text) AND (operation <> 'reply.send'::text)))`
+- `CHECK ((jsonb_typeof(fields) = 'object'::text))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((state = ANY (ARRAY['ACTIVE'::text, 'DISABLED'::text])))`
+
+Indexes:
+
+- `btree (operation) (operation_type_pkey)`
+
+Triggers: guard, never_removed, operator_write, record_change
+
+## ai.platform_policy_version
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| policy_key | text | no |  |
+| version | integer | no |  |
+| state | text | no | 'draft'::text |
+| decision_type | text | no |  |
+| layer | text | no |  |
+| document | jsonb | no |  |
+| sha256 | text | no |  |
+| effective_from | timestamp with time zone | yes |  |
+| effective_to | timestamp with time zone | yes |  |
+| author | uuid | no |  |
+| operator | uuid | no |  |
+| reason | text | no |  |
+| updated_at | timestamp with time zone | no | now() |
+| approved_by | uuid | yes |  |
+| approved_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (policy_key, version)`
+- `CHECK ((layer = ANY (ARRAY['platform_mandatory'::text, 'platform'::text, 'jurisdiction'::text])))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((octet_length((document)::text) <= 64000))`
+- `CHECK ((policy_key ~ '^[a-z][a-z0-9_.-]{2,79}$'::text))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'approved'::text, 'published'::text, 'suspended'::text, 'retired'::text])))`
+
+Indexes:
+
+- `btree (policy_key, version) (platform_policy_version_pkey)`
+
+Triggers: never_removed, operator_write, platform_guard, record_change
 
 ## ai.prompt
 
@@ -244,14 +389,14 @@ Constraints:
 
 - `PRIMARY KEY (task, version)`
 - `CHECK (((length(system) >= 20) AND (length(system) <= 8000)))`
-- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text, 'cited_reply'::text, 'agent_plan'::text, 'agent_compose'::text])))`
+- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text, 'cited_reply'::text, 'agent_plan'::text, 'agent_compose'::text, 'conversation_summary'::text, 'translate'::text])))`
 - `CHECK ((version >= 1))`
 
 Indexes:
 
 - `btree (task, version) (prompt_pkey)`
 
-Triggers: never_removed, never_rewritten, operator_write, record_change
+Triggers: never_removed, never_rewritten, operator_write, record_change, two_person
 
 ## ai.provider
 
@@ -277,6 +422,84 @@ Indexes:
 - `btree (id) (provider_pkey)`
 
 Triggers: never_removed, operator_write, provider_guard, record_change
+
+## ai.provider_hour
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| provider | text | no |  |
+| hour | timestamp with time zone | no |  |
+| outcome | text | no |  |
+| requests | integer | no | 0 |
+
+Constraints:
+
+- `PRIMARY KEY (provider, hour, outcome)`
+
+Indexes:
+
+- `btree (provider, hour, outcome) (provider_hour_pkey)`
+
+## ai.publication_proposal
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | bigint | no | identity |
+| kind | text | no |  |
+| content | jsonb | no |  |
+| reason | text | no |  |
+| proposed_by | uuid | no |  |
+| proposed_at | timestamp with time zone | no | now() |
+| state | text | no | 'pending'::text |
+| decided_by | uuid | yes |  |
+| decided_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((state <> 'approved'::text) OR (decided_by IS DISTINCT FROM proposed_by)))`
+- `CHECK ((kind = ANY (ARRAY['model'::text, 'route'::text, 'prompt'::text, 'agent_version'::text, 'two_person'::text])))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((octet_length((content)::text) <= 32000))`
+- `CHECK ((state = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text])))`
+
+Indexes:
+
+- `btree (id) (publication_proposal_pkey)`
+
+Triggers: guard, never_removed
+
+## ai.reconciliation
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | bigint | no | identity |
+| provider | text | no |  |
+| month | date | no |  |
+| invoice_micros | bigint | no |  |
+| recorded_micros | bigint | no |  |
+| note | text | no |  |
+| operator | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK ((invoice_micros >= 0))`
+- `CHECK ((length(btrim(note)) >= 10))`
+- `CHECK ((recorded_micros >= 0))`
+
+Indexes:
+
+- `btree (id) (reconciliation_pkey)`
+
+Triggers: never_rewritten, operator_write
 
 ## ai.route
 
@@ -304,7 +527,52 @@ Indexes:
 
 - `btree (task, version) (route_pkey)`
 
-Triggers: never_removed, never_rewritten, operator_write, record_change, registered
+Triggers: never_removed, never_rewritten, operator_write, record_change, registered, two_person
+
+## ai.spend
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| scope | text | no |  |
+| month | date | no |  |
+| micros | bigint | no | 0 |
+
+Constraints:
+
+- `PRIMARY KEY (scope, month)`
+- `CHECK ((micros >= 0))`
+- `CHECK ((scope ~ '^(platform|provider:[a-z]{2,20}|model:.{1,120})$'::text))`
+
+Indexes:
+
+- `btree (scope, month) (spend_pkey)`
+
+## ai.spend_limit
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| scope | text | no |  |
+| monthly_micros | bigint | yes |  |
+| reason | text | no |  |
+| operator | uuid | no |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (scope)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((monthly_micros >= 0))`
+- `CHECK ((scope ~ '^(platform|provider:[a-z]{2,20}|model:.{1,120})$'::text))`
+
+Indexes:
+
+- `btree (scope) (spend_limit_pkey)`
+
+Triggers: never_removed, operator_write, record_change
 
 ## ai.tool_block
 
@@ -330,6 +598,138 @@ Indexes:
 - `btree (tool) (tool_block_pkey)`
 
 Triggers: never_removed, operator_write, record_change, retired_is_final
+
+## ai.two_person
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | boolean | no | true |
+| required | boolean | no |  |
+| reason | text | no |  |
+| operator | uuid | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK (id)`
+
+Indexes:
+
+- `btree (id) (two_person_pkey)`
+
+Triggers: never_removed, operator_write, record_change, two_person
+
+## ai.usage_correction
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | bigint | no | identity |
+| tenant_id | uuid | no |  |
+| attempt_id | uuid | no |  |
+| model | text | no |  |
+| month | date | no |  |
+| delta_micros | bigint | no |  |
+| reference | text | no |  |
+| note | text | no |  |
+| operator | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, attempt_id, reference)`
+- `PRIMARY KEY (id)`
+- `FOREIGN KEY (tenant_id, attempt_id, model) REFERENCES app.ai_attempt(tenant_id, id, model)`
+- `CHECK (((length(btrim(reference)) >= 3) AND (length(btrim(reference)) <= 200)))`
+- `CHECK ((EXTRACT(day FROM month) = (1)::numeric))`
+- `CHECK ((delta_micros <> 0))`
+- `CHECK ((length(btrim(note)) >= 10))`
+
+Indexes:
+
+- `btree (id) (usage_correction_pkey)`
+- `btree (tenant_id, attempt_id, reference) (usage_correction_tenant_id_attempt_id_reference_key)`
+
+Triggers: never_rewritten, operator_write, record_change, spend
+
+## ai.workflow_switch
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | boolean | no | true |
+| state | text | no |  |
+| reason | text | no |  |
+| operator | uuid | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((state = ANY (ARRAY['ACTIVE'::text, 'DISABLED'::text])))`
+- `CHECK (id)`
+
+Indexes:
+
+- `btree (id) (workflow_switch_pkey)`
+
+Triggers: never_removed, operator_write, record_change
+
+## app.access_review
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| opened_by | uuid | no |  |
+| opened_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id, id) (access_review_pkey)`
+
+Triggers: guard
+
+## app.access_review_item
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| review_id | uuid | no |  |
+| assignment_id | uuid | no |  |
+| principal_id | uuid | no |  |
+| role | text | no |  |
+| decision | text | yes |  |
+| decided_by | uuid | yes |  |
+| decided_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, review_id, assignment_id)`
+- `FOREIGN KEY (tenant_id, review_id) REFERENCES app.access_review(tenant_id, id)`
+- `CHECK ((decision = ANY (ARRAY['keep'::text, 'revoke'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, review_id, assignment_id) (access_review_item_pkey)`
+
+Triggers: guard, zz_evidence
 
 ## app.action
 
@@ -378,7 +778,7 @@ Indexes:
 - `btree (tenant_id, id) (action_pkey)`
 - `btree (state, created_at) WHERE (state = ANY (ARRAY['awaiting_approval'::text, 'approved'::text, 'executing'::text])) (action_queue)`
 
-Triggers: decided, guard, never_removed, record, record_new
+Triggers: decided, guard, never_removed, record, record_new, y_contact, zz_commercial_action_sent, zz_evidence, zz_evidence_state
 
 ## app.agent_handoff
 
@@ -397,11 +797,13 @@ Owner: agent-runtime
 | created_at | timestamp with time zone | no | now() |
 | claimed_at | timestamp with time zone | yes |  |
 | resolved_at | timestamp with time zone | yes |  |
+| due_at | timestamp with time zone | yes |  |
+| assigned_to | uuid | yes |  |
 
 Constraints:
 
 - `PRIMARY KEY (tenant_id, task_id)`
-- `FOREIGN KEY (tenant_id, task_id) REFERENCES app.agent_run(tenant_id, task_id)`
+- `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
 - `CHECK (((length(btrim(resolution)) >= 10) AND (length(btrim(resolution)) <= 1000)))`
 - `CHECK ((state = ANY (ARRAY['open'::text, 'claimed'::text, 'resolved'::text])))`
 
@@ -424,6 +826,8 @@ Owner: agent-runtime
 | max_runs_per_hour | integer | no | 30 |
 | updated_by | uuid | yes |  |
 | updated_at | timestamp with time zone | no | now() |
+| handoff_due_minutes | integer | yes |  |
+| pause_allowed | boolean | no | false |
 
 Constraints:
 
@@ -432,6 +836,7 @@ Constraints:
 - `CHECK (((max_concurrent >= 1) AND (max_concurrent <= 10)))`
 - `CHECK (((max_runs_per_hour >= 0) AND (max_runs_per_hour <= 500)))`
 - `CHECK ((cardinality(disabled_tools) <= 20))`
+- `CHECK ((handoff_due_minutes >= 1))`
 
 Indexes:
 
@@ -456,6 +861,8 @@ Owner: agent-runtime
 | updated_at | timestamp with time zone | no | now() |
 | agent | text | no | 'support_reply'::text |
 | agent_version | integer | no | 1 |
+| pause_requested | boolean | no | false |
+| resumed | boolean | no | false |
 
 Constraints:
 
@@ -463,13 +870,13 @@ Constraints:
 - `FOREIGN KEY (agent, agent_version) REFERENCES ai.agent_version(agent, version)`
 - `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
 - `CHECK ((reason ~ '^[a-z_]{0,40}$'::text))`
-- `CHECK ((state = ANY (ARRAY['received'::text, 'planning'::text, 'executing'::text, 'composing'::text, 'completed'::text, 'handed_off'::text, 'failed'::text, 'cancelled'::text, 'timed_out'::text, 'requires_review'::text])))`
+- `CHECK ((state = ANY (ARRAY['received'::text, 'planning'::text, 'executing'::text, 'composing'::text, 'paused'::text, 'completed'::text, 'handed_off'::text, 'failed'::text, 'cancelled'::text, 'timed_out'::text, 'requires_review'::text])))`
 
 Indexes:
 
 - `btree (tenant_id, task_id) (agent_run_pkey)`
 
-Triggers: admission, guard, hands_off, never_removed, record, record_new
+Triggers: admission, guard, hands_off, never_removed, pause_task, record, record_new, y_yield, zz_evidence, zz_evidence_state
 
 ## app.agent_run_source
 
@@ -511,7 +918,7 @@ Constraints:
 
 - `PRIMARY KEY (tenant_id, task_id, step)`
 - `FOREIGN KEY (tenant_id, task_id) REFERENCES app.agent_run(tenant_id, task_id)`
-- `CHECK (((step >= 0) AND (step <= 20)))`
+- `CHECK (((step >= 0) AND (step <= 200)))`
 - `CHECK ((args_sha256 ~ '^[0-9a-f]{64}$'::text))`
 - `CHECK ((length(tool) <= 60))`
 - `CHECK ((outcome = ANY (ARRAY['succeeded'::text, 'denied'::text, 'failed'::text, 'unknown'::text])))`
@@ -521,7 +928,7 @@ Indexes:
 
 - `btree (tenant_id, task_id, step) (agent_step_pkey)`
 
-Triggers: fence, guard, never_removed, record, record_new
+Triggers: fence, guard, never_removed, record, record_new, y_yield, zz_evidence_state
 
 ## app.ai_attempt
 
@@ -546,12 +953,17 @@ Owner: BC-07 ai-runtime
 | pricing_version | text | yes |  |
 | input_micros_per_mtok | bigint | yes |  |
 | output_micros_per_mtok | bigint | yes |  |
+| route_version | integer | yes |  |
+| prompt_version | integer | yes |  |
+| call_kind | text | yes |  |
 
 Constraints:
 
+- `UNIQUE (tenant_id, id, model)`
 - `PRIMARY KEY (tenant_id, id)`
 - `FOREIGN KEY (model) REFERENCES ai.model(id)`
 - `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
+- `CHECK ((call_kind ~ '^[a-z_]{1,40}$'::text))`
 - `CHECK ((cost_micros >= 0))`
 - `CHECK ((input_micros_per_mtok >= 0))`
 - `CHECK ((input_tokens >= 0))`
@@ -564,10 +976,11 @@ Constraints:
 
 Indexes:
 
+- `btree (tenant_id, id, model) (ai_attempt_model_key)`
 - `btree (tenant_id, started_at) (ai_attempt_month)`
 - `btree (tenant_id, id) (ai_attempt_pkey)`
 
-Triggers: guard, record, record_new
+Triggers: disclosure, evidence, guard, media_check, record, record_new, residency_ai, sandbox_block, spend, zz_commercial_tokens, zz_evidence_state
 
 ## app.ai_event
 
@@ -617,6 +1030,9 @@ Owner: BC-07 ai-runtime
 | automatic_interpretation | boolean | no | false |
 | automatic_cited_reply | boolean | no | false |
 | max_requests_per_day | integer | yes |  |
+| media_input | boolean | no | false |
+| response_cache | boolean | no | false |
+| conversation_summaries | boolean | no | false |
 
 Constraints:
 
@@ -634,7 +1050,7 @@ Indexes:
 
 - `btree (tenant_id) (ai_policy_pkey)`
 
-Triggers: guard, record
+Triggers: guard, record, response_cache_off
 
 ## app.ai_proposal
 
@@ -673,7 +1089,90 @@ Indexes:
 - `btree (tenant_id, id) (ai_proposal_pkey)`
 - `btree (tenant_id, task_id) (ai_proposal_tenant_id_task_id_key)`
 
-Triggers: agent_fence, agent_sources, guard, record, record_new, sources_published, with_content
+Triggers: agent_fence, agent_sources, governance_hold, guard, guard_purge, guard_update, record, record_new, sources_published, with_content
+
+## app.ai_response_cache
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| task | text | no |  |
+| model | text | no |  |
+| prompt_version | integer | no |  |
+| input_sha256 | text | no |  |
+| receipt_id | uuid | no |  |
+| answer | text | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, task, model, prompt_version, input_sha256)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((input_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((octet_length(answer) <= 32000))`
+
+Indexes:
+
+- `btree (tenant_id, task, model, prompt_version, input_sha256) (ai_response_cache_pkey)`
+- `btree (tenant_id, receipt_id) (ai_response_cache_receipt)`
+
+Triggers: guard, with_content
+
+## app.ai_summary
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| task_id | uuid | no |  |
+| conversation_id | uuid | no |  |
+| points | jsonb | no |  |
+| model | text | no |  |
+| prompt_version | integer | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, task_id)`
+- `FOREIGN KEY (model) REFERENCES ai.model(id)`
+- `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
+- `CHECK ((octet_length((points)::text) <= 32000))`
+
+Indexes:
+
+- `btree (tenant_id, conversation_id, created_at) (ai_summary_conversation)`
+- `btree (tenant_id, task_id) (ai_summary_pkey)`
+
+Triggers: guard
+
+## app.ai_summary_source
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| task_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| position | smallint | no |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, task_id, "position")`
+- `PRIMARY KEY (tenant_id, task_id, receipt_id)`
+- `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
+- `CHECK ((("position" >= 1) AND ("position" <= 100)))`
+
+Indexes:
+
+- `btree (tenant_id, task_id, receipt_id) (ai_summary_source_pkey)`
+- `btree (tenant_id, receipt_id) (ai_summary_source_receipt)`
+- `btree (tenant_id, task_id, "position") (ai_summary_source_tenant_id_task_id_position_key)`
+
+Triggers: guard, with_content
 
 ## app.ai_task
 
@@ -696,6 +1195,7 @@ Owner: BC-07 ai-runtime
 | started_at | timestamp with time zone | yes |  |
 | finished_at | timestamp with time zone | yes |  |
 | generation | integer | no | 0 |
+| resumed_at | timestamp with time zone | yes |  |
 
 Constraints:
 
@@ -704,8 +1204,8 @@ Constraints:
 - `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
 - `CHECK ((generation >= 0))`
 - `CHECK ((outcome ~ '^[a-z_]{1,40}$'::text))`
-- `CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text, 'denied'::text])))`
-- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text, 'cited_reply'::text, 'agent_reply'::text])))`
+- `CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'paused'::text, 'succeeded'::text, 'failed'::text, 'denied'::text])))`
+- `CHECK ((task = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text, 'cited_reply'::text, 'agent_reply'::text, 'conversation_summary'::text, 'translate'::text])))`
 
 Indexes:
 
@@ -713,7 +1213,502 @@ Indexes:
 - `btree (tenant_id, id) (ai_task_pkey)`
 - `btree (tenant_id, status, created_at) (ai_task_queue)`
 
-Triggers: agent_run_follows, guard, record, record_new, transition
+Triggers: agent_refusal_hands_off, agent_run_follows, guard, record, record_new, transition, zz_commercial_ai, zz_commercial_ai_done, zz_evidence_state
+
+## app.ai_translation
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| task_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| target_language | text | no |  |
+| from_draft | boolean | no |  |
+| source_language | text | no |  |
+| translation | text | no |  |
+| model | text | no |  |
+| prompt_version | integer | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, task_id)`
+- `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
+- `CHECK (((length(translation) >= 1) AND (length(translation) <= 6000)))`
+- `CHECK ((source_language ~ '^[a-z]{2,3}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, task_id) (ai_translation_pkey)`
+- `btree (tenant_id, receipt_id, created_at) (ai_translation_receipt)`
+
+Triggers: guard
+
+## app.ai_translation_request
+
+Owner: BC-07 ai-runtime
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| task_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| target_language | text | no |  |
+| source_text | text | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, task_id)`
+- `FOREIGN KEY (tenant_id, task_id) REFERENCES app.ai_task(tenant_id, id)`
+- `CHECK (((length(source_text) >= 1) AND (length(source_text) <= 4000)))`
+- `CHECK ((target_language ~ '^[a-z]{2,3}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, task_id) (ai_translation_request_pkey)`
+- `btree (tenant_id, receipt_id) (ai_translation_request_receipt)`
+
+Triggers: guard
+
+## app.analytics_assignment
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| experiment_id | uuid | no |  |
+| case_id | uuid | no |  |
+| arm | text | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, experiment_id, case_id)`
+- `FOREIGN KEY (tenant_id, experiment_id) REFERENCES app.analytics_experiment(tenant_id, id)`
+- `CHECK ((arm = ANY (ARRAY['control'::text, 'treatment'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, experiment_id, case_id) (analytics_assignment_pkey)`
+
+Triggers: guard
+
+## app.analytics_baseline
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| operation | text | no |  |
+| minutes_low | integer | no |  |
+| minutes_high | integer | no |  |
+| hourly_cost_minor | bigint | no |  |
+| currency | text | no |  |
+| evidence | text | no |  |
+| entered_by | uuid | no |  |
+| entered_at | timestamp with time zone | no | now() |
+| replaced_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((((minutes_high >= 0) AND (minutes_high <= 10000)) AND (minutes_high >= minutes_low)))`
+- `CHECK (((hourly_cost_minor >= 0) AND (hourly_cost_minor <= 100000000)))`
+- `CHECK (((length(btrim(evidence)) >= 20) AND (length(btrim(evidence)) <= 500)))`
+- `CHECK (((length(operation) >= 1) AND (length(operation) <= 80)))`
+- `CHECK (((minutes_low >= 0) AND (minutes_low <= 10000)))`
+- `CHECK ((currency ~ '^[A-Z]{3}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, operation) WHERE (replaced_at IS NULL) (analytics_baseline_current)`
+- `btree (tenant_id, id) (analytics_baseline_pkey)`
+
+Triggers: guard
+
+## app.analytics_cost
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| category | text | no |  |
+| provider | text | no |  |
+| currency | text | no |  |
+| amount_minor | bigint | no |  |
+| period_start | date | no |  |
+| period_end | date | no |  |
+| method | text | no |  |
+| evidence | text | no |  |
+| entered_by | uuid | no |  |
+| entered_at | timestamp with time zone | no | now() |
+| voided_by | uuid | yes |  |
+| voided_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(evidence)) >= 10) AND (length(btrim(evidence)) <= 500)))`
+- `CHECK (((length(btrim(provider)) >= 1) AND (length(btrim(provider)) <= 80)))`
+- `CHECK ((amount_minor >= 0))`
+- `CHECK ((category = ANY (ARRAY['ai'::text, 'messaging'::text, 'connector'::text, 'infrastructure'::text, 'labour'::text, 'other'::text])))`
+- `CHECK ((currency ~ '^[A-Z]{3}$'::text))`
+- `CHECK ((method = ANY (ARRAY['observed'::text, 'provider_reported'::text, 'allocated'::text, 'estimated'::text])))`
+- `CHECK ((period_end >= period_start))`
+
+Indexes:
+
+- `btree (tenant_id, id) (analytics_cost_pkey)`
+
+Triggers: guard
+
+## app.analytics_experiment
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| name | text | no |  |
+| hypothesis | text | no |  |
+| primary_metric | text | no |  |
+| guardrails | text[] | no | '{}'::text[] |
+| category | text | yes |  |
+| channel | text | yes |  |
+| control_text | text | no |  |
+| treatment_text | text | no |  |
+| baseline_percent | numeric | no |  |
+| min_effect_points | numeric | no |  |
+| sample_per_arm | integer | no |  |
+| state | text | no | 'draft'::text |
+| created_by | uuid | no |  |
+| approved_by | uuid | yes |  |
+| started_at | timestamp with time zone | yes |  |
+| stopped_at | timestamp with time zone | yes |  |
+| stop_reason | text | yes |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((baseline_percent > (0)::numeric) AND (baseline_percent < (100)::numeric)))`
+- `CHECK (((length(btrim(control_text)) >= 10) AND (length(btrim(control_text)) <= 1000)))`
+- `CHECK (((length(btrim(hypothesis)) >= 20) AND (length(btrim(hypothesis)) <= 1000)))`
+- `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80)))`
+- `CHECK (((length(btrim(stop_reason)) >= 10) AND (length(btrim(stop_reason)) <= 500)))`
+- `CHECK (((length(btrim(treatment_text)) >= 10) AND (length(btrim(treatment_text)) <= 1000)))`
+- `CHECK (((min_effect_points > (0)::numeric) AND (min_effect_points <= (50)::numeric)))`
+- `CHECK ((cardinality(guardrails) <= 5))`
+- `CHECK ((sample_per_arm > 0))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'approved'::text, 'running'::text, 'stopped'::text])))`
+
+Indexes:
+
+- `btree (tenant_id) WHERE (state = 'running'::text) (analytics_experiment_one_running)`
+- `btree (tenant_id, id) (analytics_experiment_pkey)`
+
+Triggers: guard
+
+## app.analytics_export
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| metric | text | no |  |
+| version | integer | no |  |
+| request | jsonb | no |  |
+| rows | integer | no |  |
+| by | uuid | no | app.current_principal() |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id, id) (analytics_export_pkey)`
+
+Triggers: guard
+
+## app.analytics_fact
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| kind | text | no |  |
+| source_id | text | no |  |
+| occurred_at | timestamp with time zone | no |  |
+| finished_at | timestamp with time zone | yes |  |
+| dims | jsonb | no | '{}'::jsonb |
+| state | text | no |  |
+| outcome | text | yes |  |
+| duration_seconds | numeric | yes |  |
+| response_seconds | numeric | yes |  |
+| flags | text[] | no | '{}'::text[] |
+| amount_micros | bigint | yes |  |
+| tokens | bigint | yes |  |
+| transform_version | integer | no |  |
+| projected_at | timestamp with time zone | no | now() |
+| quantity | numeric | yes |  |
+| quantity_of | numeric | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, kind, source_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((kind ~ '^[a-z_]{1,30}$'::text))`
+- `CHECK ((length(source_id) <= 80))`
+
+Indexes:
+
+- `btree (tenant_id, kind, source_id) (analytics_fact_pkey)`
+- `btree (tenant_id, kind, occurred_at) (analytics_fact_window)`
+
+Triggers: system_only
+
+## app.analytics_forecast
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| metric | text | no |  |
+| method | text | no |  |
+| history_days | integer | no |  |
+| backtest_error | numeric | yes |  |
+| points | jsonb | no |  |
+| made_by | uuid | no |  |
+| made_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((jsonb_typeof(points) = 'array'::text))`
+- `CHECK ((length(method) <= 40))`
+
+Indexes:
+
+- `btree (tenant_id, id) (analytics_forecast_pkey)`
+
+Triggers: guard
+
+## app.analytics_report
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| owner | uuid | no |  |
+| name | text | no |  |
+| items | jsonb | no |  |
+| days | integer | no |  |
+| timezone | text | no |  |
+| cadence | text | no |  |
+| hour | integer | no | 7 |
+| next_run_at | timestamp with time zone | yes |  |
+| active | boolean | no | true |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((days >= 1) AND (days <= 400)))`
+- `CHECK (((hour >= 0) AND (hour <= 23)))`
+- `CHECK (((jsonb_typeof(items) = 'array'::text) AND ((jsonb_array_length(items) >= 1) AND (jsonb_array_length(items) <= 20))))`
+- `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80)))`
+- `CHECK (((length(timezone) >= 1) AND (length(timezone) <= 60)))`
+- `CHECK ((cadence = ANY (ARRAY['manual'::text, 'daily'::text, 'weekly'::text, 'monthly'::text])))`
+
+Indexes:
+
+- `btree (next_run_at) WHERE (active AND (next_run_at IS NOT NULL)) (analytics_report_due)`
+- `btree (tenant_id, id) (analytics_report_pkey)`
+
+Triggers: guard
+
+## app.analytics_report_run
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| report_id | uuid | no |  |
+| scheduled_for | timestamp with time zone | no |  |
+| status | text | no |  |
+| reason | text | yes |  |
+| content | jsonb | yes |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, report_id, scheduled_for)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, report_id) REFERENCES app.analytics_report(tenant_id, id)`
+- `CHECK ((length(reason) <= 60))`
+- `CHECK ((octet_length((content)::text) <= 2000000))`
+- `CHECK ((status = ANY (ARRAY['ok'::text, 'skipped'::text, 'failed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (analytics_report_run_pkey)`
+- `btree (tenant_id, report_id, scheduled_for) (analytics_report_run_tenant_id_report_id_scheduled_for_key)`
+
+Triggers: guard
+
+## app.analytics_setting
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| enabled | boolean | no | false |
+| changed_by | uuid | no |  |
+| changed_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id) (analytics_setting_pkey)`
+
+Triggers: guard
+
+## app.analytics_source_state
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| kind | text | no |  |
+| projected_at | timestamp with time zone | yes |  |
+| attempted_at | timestamp with time zone | no |  |
+| status | text | no |  |
+| source_rows | integer | yes |  |
+| fact_rows | integer | yes |  |
+| error | text | yes |  |
+| quality | jsonb | no | '{}'::jsonb |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, kind)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((length(error) <= 20))`
+- `CHECK ((status = ANY (ARRAY['ok'::text, 'failed'::text, 'discrepancy'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, kind) (analytics_source_state_pkey)`
+
+Triggers: system_only
+
+## app.api_client
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| principal_id | uuid | no |  |
+| name | text | no |  |
+| scopes | text[] | no |  |
+| rate_per_minute | integer | no | 120 |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| revoked_at | timestamp with time zone | yes |  |
+| app_id | uuid | yes |  |
+
+Constraints:
+
+- `UNIQUE (principal_id)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (app_id) REFERENCES platform.app(id)`
+- `FOREIGN KEY (principal_id) REFERENCES identity.principal(id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((cardinality(scopes) > 0) AND (scopes <@ ARRAY['cases.read'::text, 'cases.write'::text])))`
+- `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80)))`
+- `CHECK (((rate_per_minute >= 1) AND (rate_per_minute <= 600)))`
+
+Indexes:
+
+- `btree (tenant_id, id) (api_client_pkey)`
+- `btree (principal_id) (api_client_principal_id_key)`
+
+## app.api_request
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no |  |
+| client_id | uuid | no |  |
+| method | text | no |  |
+| route | text | no |  |
+| status | integer | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `CHECK (((status >= 100) AND (status <= 599)))`
+- `CHECK ((length(route) <= 80))`
+- `CHECK ((method = ANY (ARRAY['GET'::text, 'POST'::text])))`
+
+Indexes:
+
+- `btree (at) (api_request_age)`
+- `btree (tenant_id, id) (api_request_pkey)`
+
+## app.api_window
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| client_id | uuid | no |  |
+| minute | timestamp with time zone | no |  |
+| used | integer | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, client_id, minute)`
+
+Indexes:
+
+- `btree (tenant_id, client_id, minute) (api_window_pkey)`
 
 ## app.approval
 
@@ -745,7 +1740,1043 @@ Indexes:
 - `btree (tenant_id, action_id, seq DESC) (approval_of_action)`
 - `btree (tenant_id, seq) (approval_pkey)`
 
-Triggers: applies, guard
+Triggers: applies, guard, zz_evidence
+
+## app.assist_feedback
+
+Owner: workspace
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| case_id | uuid | no |  |
+| subject_kind | text | no |  |
+| subject_id | uuid | yes |  |
+| verdict | text | no |  |
+| reason | text | yes |  |
+| by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK ((length(reason) <= 500))`
+- `CHECK ((subject_kind = ANY (ARRAY['proposal'::text, 'interpretation'::text, 'from_records'::text])))`
+- `CHECK ((verdict = ANY (ARRAY['useful'::text, 'not_useful'::text, 'wrong'::text, 'unsafe'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (assist_feedback_pkey)`
+
+Triggers: a_feedback, append_only, zz_evidence
+
+## app.attachment_access
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| attachment_id | uuid | no |  |
+| principal_id | uuid | no | app.current_principal() |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, attachment_id, principal_id, at)`
+- `FOREIGN KEY (tenant_id, attachment_id) REFERENCES app.chat_attachment(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, attachment_id, principal_id, at) (attachment_access_pkey)`
+
+Triggers: append_only
+
+## app.authz_decision
+
+Owner: authorization
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| idempotency_key | text | no |  |
+| principal_id | uuid | no |  |
+| principal_kind | text | no |  |
+| on_behalf_of | uuid[] | no | '{}'::uuid[] |
+| operation | text | no |  |
+| resource_type | text | no |  |
+| resource_id | text | no |  |
+| fingerprint | text | no |  |
+| business_decision_id | uuid | yes |  |
+| outcome | text | no |  |
+| reasons | text[] | no |  |
+| risk_level | smallint | no |  |
+| risk_factors | text[] | no |  |
+| required_approvals | integer | no |  |
+| require_mfa | boolean | no |  |
+| mfa | boolean | no |  |
+| rule_version | integer | yes |  |
+| engine_version | text | no |  |
+| correlation_id | uuid | no |  |
+| evaluated_at | timestamp with time zone | no |  |
+| expires_at | timestamp with time zone | no |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, principal_id, idempotency_key)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (operation) REFERENCES ai.authz_operation(operation)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((required_approvals >= 0) AND (required_approvals <= 5)))`
+- `CHECK (((risk_level >= 0) AND (risk_level <= 4)))`
+- `CHECK ((fingerprint ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((idempotency_key ~ '^[A-Za-z0-9_.:-]{8,200}$'::text))`
+- `CHECK ((outcome = ANY (ARRAY['PERMIT'::text, 'CONDITIONALLY_PERMITTED'::text, 'DENY'::text, 'REQUIRES_STEP_UP_AUTHENTICATION'::text, 'REQUIRES_HUMAN_APPROVAL'::text, 'REQUIRES_ADDITIONAL_EVIDENCE'::text, 'REQUIRES_SECOND_APPROVER'::text, 'REQUIRES_SEPARATION_OF_DUTIES'::text, 'INDETERMINATE'::text, 'POLICY_CONFLICT'::text, 'AUTHORIZATION_SERVICE_UNAVAILABLE'::text, 'EXPIRED_AUTHORIZATION'::text, 'INVALID_CONTEXT'::text])))`
+- `CHECK ((resource_id ~ '^[A-Za-z0-9._:/#-]{1,100}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (authz_decision_pkey)`
+- `btree (tenant_id, principal_id, evaluated_at DESC) (authz_decision_rate)`
+- `btree (tenant_id, evaluated_at DESC) (authz_decision_recent)`
+- `btree (tenant_id, principal_id, idempotency_key) (authz_decision_tenant_id_principal_id_idempotency_key_key)`
+
+Triggers: guard, zz_evidence
+
+## app.authz_grant
+
+Owner: authorization
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| decision_id | uuid | no |  |
+| principal_id | uuid | no |  |
+| operation | text | no |  |
+| resource_type | text | no |  |
+| resource_id | text | no |  |
+| fingerprint | text | no |  |
+| audience | text | no |  |
+| issued_at | timestamp with time zone | no | now() |
+| expires_at | timestamp with time zone | no |  |
+| consumed_at | timestamp with time zone | yes |  |
+| consumed_for | text | yes |  |
+| revoked_at | timestamp with time zone | yes |  |
+| revoked_reason | text | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, decision_id) REFERENCES app.authz_decision(tenant_id, id)`
+- `CHECK ((audience ~ '^[a-z]+[.][a-z_]+$'::text))`
+- `CHECK ((length(revoked_reason) <= 1000))`
+
+Indexes:
+
+- `btree (tenant_id, id) (authz_grant_pkey)`
+- `btree (tenant_id, resource_type, resource_id) (authz_grant_resource)`
+
+Triggers: guard, zz_evidence, zz_evidence_state
+
+## app.authz_request
+
+Owner: authorization
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| decision_id | uuid | no |  |
+| requester | uuid | no |  |
+| fingerprint | text | no |  |
+| required | integer | no |  |
+| state | text | no | 'pending'::text |
+| claimed_by | uuid | yes |  |
+| claimed_until | timestamp with time zone | yes |  |
+| reason | text | no |  |
+| expires_at | timestamp with time zone | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, decision_id) REFERENCES app.authz_decision(tenant_id, id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK (((required >= 1) AND (required <= 5)))`
+- `CHECK ((state = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'cancelled'::text, 'expired'::text, 'revoked'::text, 'consumed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, decision_id) WHERE (state = ANY (ARRAY['pending'::text, 'approved'::text])) (authz_request_one_open)`
+- `btree (tenant_id, id) (authz_request_pkey)`
+
+Triggers: guard, revoked, zz_evidence, zz_evidence_state
+
+## app.authz_rule
+
+Owner: authorization
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation | text | no |  |
+| version | integer | no |  |
+| enabled | boolean | no |  |
+| min_risk | smallint | no | 0 |
+| min_approvals | integer | no | 0 |
+| require_mfa | boolean | no | false |
+| high_amount_minor | bigint | yes |  |
+| critical_amount_minor | bigint | yes |  |
+| business_decision_type | text | yes |  |
+| enforce | boolean | no | false |
+| reason | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation, version)`
+- `FOREIGN KEY (operation) REFERENCES ai.authz_operation(operation)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((NOT enforce) OR (operation = 'action.execute'::text)))`
+- `CHECK (((length(btrim(reason)) >= 20) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK (((min_approvals >= 0) AND (min_approvals <= 5)))`
+- `CHECK (((min_risk >= 0) AND (min_risk <= 4)))`
+- `CHECK ((business_decision_type ~ '^[a-z][a-z0-9_.-]{2,79}$'::text))`
+- `CHECK ((critical_amount_minor > 0))`
+- `CHECK ((high_amount_minor > 0))`
+
+Indexes:
+
+- `btree (tenant_id, operation, version) (authz_rule_pkey)`
+
+Triggers: guard
+
+## app.authz_vote
+
+Owner: authorization
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| request_id | uuid | no |  |
+| decision | text | no |  |
+| decided_by | uuid | no |  |
+| mfa | boolean | no |  |
+| fingerprint | text | no |  |
+| reason | text | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, request_id) REFERENCES app.authz_request(tenant_id, id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK ((decision = ANY (ARRAY['approved'::text, 'rejected'::text, 'revoked'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, request_id, decided_by) WHERE (decision = 'approved'::text) (authz_vote_once)`
+- `btree (tenant_id, seq) (authz_vote_pkey)`
+
+Triggers: applies, guard, zz_evidence
+
+## app.case_classification
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| case_id | uuid | no |  |
+| category_id | uuid | no |  |
+| source | text | no |  |
+| reason | text | yes |  |
+| by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, category_id) REFERENCES app.support_category(tenant_id, id)`
+- `CHECK ((length(reason) <= 500))`
+- `CHECK ((source = ANY (ARRAY['customer'::text, 'rule'::text, 'agent'::text, 'ai_accepted'::text, 'external'::text, 'correction'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, seq) (case_classification_pkey)`
+
+Triggers: a_child, append_only, child_after
+
+## app.case_draft
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| case_id | uuid | no |  |
+| principal_id | uuid | no |  |
+| body | text | no |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, case_id, principal_id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK (((length(body) >= 1) AND (length(body) <= 4000)))`
+
+Indexes:
+
+- `btree (tenant_id, case_id, principal_id) (case_draft_pkey)`
+
+## app.case_escalation
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| case_id | uuid | no |  |
+| trigger_code | text | no |  |
+| state | text | no | 'triggered'::text |
+| from_queue | uuid | yes |  |
+| to_queue | uuid | yes |  |
+| note | text | yes |  |
+| raised_by | uuid | yes |  |
+| acknowledged_by | uuid | yes |  |
+| closed_by | uuid | yes |  |
+| raised_at | timestamp with time zone | no | now() |
+| closed_at | timestamp with time zone | yes |  |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK ((length(note) <= 1000))`
+- `CHECK ((state = ANY (ARRAY['triggered'::text, 'acknowledged'::text, 'resolved'::text, 'cancelled'::text])))`
+- `CHECK ((trigger_code ~ '^[a-z_]+(:[a-z_]+)?$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, case_id, trigger_code) WHERE (state = ANY (ARRAY['triggered'::text, 'acknowledged'::text])) (case_escalation_live)`
+- `btree (tenant_id, id) (case_escalation_pkey)`
+
+Triggers: a_escalation, escalation_after
+
+## app.case_history
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| case_id | uuid | no |  |
+| kind | text | no |  |
+| detail | jsonb | no | '{}'::jsonb |
+| actor | uuid | yes |  |
+| at | timestamp with time zone | no | now() |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, case_id, seq) (case_history_case)`
+- `btree (tenant_id, seq) (case_history_pkey)`
+
+Triggers: append_only, zz_evidence
+
+## app.case_interaction
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| case_id | uuid | no |  |
+| how | text | no |  |
+| linked_by | uuid | yes |  |
+| at | timestamp with time zone | no | now() |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, receipt_id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, receipt_id) REFERENCES app.inbound_receipt(tenant_id, id)`
+- `CHECK ((how = ANY (ARRAY['intake'::text, 'reply'::text, 'agent'::text, 'split'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, case_id, at) (case_interaction_case)`
+- `btree (tenant_id, receipt_id) (case_interaction_pkey)`
+
+Triggers: a_child, child_after
+
+## app.case_link
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| case_id | uuid | no |  |
+| other_case_id | uuid | no |  |
+| kind | text | no |  |
+| reason | text | no |  |
+| by | uuid | yes |  |
+| at | timestamp with time zone | no | now() |
+| removed_at | timestamp with time zone | yes |  |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, other_case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 500)))`
+- `CHECK ((case_id <> other_case_id))`
+- `CHECK ((kind = ANY (ARRAY['related'::text, 'duplicate_of'::text, 'child_of'::text, 'split_from'::text, 'merged_into'::text, 'follow_up_of'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (case_link_pkey)`
+
+Triggers: a_child, child_after
+
+## app.case_mention
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| note_id | uuid | no |  |
+| case_id | uuid | no |  |
+| principal_id | uuid | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, note_id, principal_id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, note_id) REFERENCES app.case_note(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, note_id, principal_id) (case_mention_pkey)`
+
+Triggers: a_mention, mention_after
+
+## app.case_note
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| case_id | uuid | no |  |
+| restricted | boolean | no | false |
+| body | text | yes |  |
+| author | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK (((length(btrim(body)) >= 1) AND (length(btrim(body)) <= 4000)))`
+
+Indexes:
+
+- `btree (tenant_id, id) (case_note_pkey)`
+
+Triggers: a_child, child_after, note_fixed, zz_evidence
+
+## app.case_notification
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| principal_id | uuid | no |  |
+| case_id | uuid | no |  |
+| kind | text | no |  |
+| marker | text | no |  |
+| at | timestamp with time zone | no | now() |
+| read_at | timestamp with time zone | yes |  |
+| dismissed_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, principal_id, case_id, kind, marker)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK ((kind = ANY (ARRAY['assigned'::text, 'customer_reply'::text, 'escalation'::text, 'sla_warning'::text, 'sla_breach'::text, 'reopened'::text, 'mention'::text, 'request'::text, 'request_answered'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (case_notification_pkey)`
+- `btree (tenant_id, principal_id, case_id, kind, marker) (case_notification_tenant_id_principal_id_case_id_kind_marke_key)`
+
+## app.case_operation
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation_id | uuid | no |  |
+| case_id | uuid | no |  |
+| kind | text | no |  |
+| linked_by | uuid | yes |  |
+| at | timestamp with time zone | no | now() |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation_id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operation(tenant_id, id)`
+- `CHECK ((kind = ANY (ARRAY['message'::text, 'action'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, case_id) (case_operation_case)`
+- `btree (tenant_id, operation_id) (case_operation_pkey)`
+
+Triggers: a_child, child_after
+
+## app.case_request
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| case_id | uuid | no |  |
+| kind | text | no |  |
+| assignee | uuid | no |  |
+| from_owner | uuid | yes |  |
+| detail | text | no |  |
+| due_at | timestamp with time zone | yes |  |
+| state | text | no | 'open'::text |
+| answer | text | yes |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| decided_at | timestamp with time zone | yes |  |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK (((length(btrim(detail)) >= 10) AND (length(btrim(detail)) <= 2000)))`
+- `CHECK ((kind = ANY (ARRAY['handover'::text, 'assistance'::text, 'follow_up'::text])))`
+- `CHECK ((length(answer) <= 1000))`
+- `CHECK ((state = ANY (ARRAY['open'::text, 'accepted'::text, 'declined'::text, 'done'::text, 'withdrawn'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, assignee, state) (case_request_assignee)`
+- `btree (tenant_id, case_id, kind, assignee) WHERE (state = ANY (ARRAY['open'::text, 'accepted'::text])) (case_request_live)`
+- `btree (tenant_id, case_id) WHERE ((kind = 'handover'::text) AND (state = 'open'::text)) (case_request_one_handover)`
+- `btree (tenant_id, id) (case_request_pkey)`
+
+Triggers: a_request, request_after, zz_evidence
+
+## app.case_resolution
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| case_id | uuid | no |  |
+| category | text | no |  |
+| summary | text | no |  |
+| operation_id | uuid | yes |  |
+| informed_operation_id | uuid | yes |  |
+| confirmation_receipt_id | uuid | yes |  |
+| requires | jsonb | no | '{}'::jsonb |
+| state | text | no | 'proposed'::text |
+| proposed_by | uuid | no |  |
+| decided_by | uuid | yes |  |
+| proposed_at | timestamp with time zone | no | now() |
+| decided_at | timestamp with time zone | yes |  |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK (((length(btrim(summary)) >= 10) AND (length(btrim(summary)) <= 2000)))`
+- `CHECK ((category = ANY (ARRAY['information'::text, 'technical_fix'::text, 'account_fix'::text, 'order_addressed'::text, 'replacement'::text, 'refund'::text, 'service_restored'::text, 'complaint_investigated'::text, 'education'::text, 'referred'::text, 'provider_resolution'::text, 'other'::text])))`
+- `CHECK ((state = ANY (ARRAY['proposed'::text, 'accepted'::text, 'rejected'::text, 'superseded'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, case_id) WHERE (state = ANY (ARRAY['proposed'::text, 'accepted'::text])) (case_resolution_live)`
+- `btree (tenant_id, id) (case_resolution_pkey)`
+
+Triggers: a_resolution, resolution_after, zz_evidence
+
+## app.case_review
+
+Owner: workspace
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| case_id | uuid | no |  |
+| reviewed | uuid | no |  |
+| reviewer | uuid | no |  |
+| accuracy | text | no |  |
+| process | text | no |  |
+| tone | text | no |  |
+| coaching | text | no |  |
+| state | text | no | 'draft'::text |
+| response | text | yes |  |
+| created_at | timestamp with time zone | no | now() |
+| shared_at | timestamp with time zone | yes |  |
+| correlation_id | uuid | yes | case_id |
+
+Constraints:
+
+- `UNIQUE (tenant_id, case_id, reviewed, reviewer)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, case_id) REFERENCES app.support_case(tenant_id, id)`
+- `CHECK (((length(btrim(coaching)) >= 10) AND (length(btrim(coaching)) <= 4000)))`
+- `CHECK ((accuracy = ANY (ARRAY['met'::text, 'partly'::text, 'not_met'::text, 'not_applicable'::text])))`
+- `CHECK ((length(response) <= 2000))`
+- `CHECK ((process = ANY (ARRAY['met'::text, 'partly'::text, 'not_met'::text, 'not_applicable'::text])))`
+- `CHECK ((reviewer <> reviewed))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'shared'::text, 'acknowledged'::text])))`
+- `CHECK ((tone = ANY (ARRAY['met'::text, 'partly'::text, 'not_met'::text, 'not_applicable'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (case_review_pkey)`
+- `btree (tenant_id, case_id, reviewed, reviewer) (case_review_tenant_id_case_id_reviewed_reviewer_key)`
+
+Triggers: a_review, zz_evidence
+
+## app.channel_handoff
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| conversation_id | uuid | no |  |
+| to_connection_id | uuid | no |  |
+| code_sha256 | text | no |  |
+| state | text | no | 'ready'::text |
+| reason | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| expires_at | timestamp with time zone | no |  |
+| receipt_id | uuid | yes |  |
+| ended_by | uuid | yes |  |
+| ended_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, code_sha256)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, conversation_id) REFERENCES app.conversation(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, receipt_id) REFERENCES app.inbound_receipt(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, to_connection_id) REFERENCES app.inbound_connection(tenant_id, id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 500)))`
+- `CHECK (((state = 'completed'::text) = (receipt_id IS NOT NULL)))`
+- `CHECK ((code_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((state = ANY (ARRAY['ready'::text, 'completed'::text, 'cancelled'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, conversation_id, to_connection_id) WHERE (state = 'ready'::text) (channel_handoff_one_open)`
+- `btree (tenant_id, id) (channel_handoff_pkey)`
+- `btree (tenant_id, code_sha256) (channel_handoff_tenant_id_code_sha256_key)`
+
+Triggers: guard, published
+
+## app.chat_attachment
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| session_id | uuid | no |  |
+| filename | text | no |  |
+| content_type | text | no |  |
+| body | bytea | yes |  |
+| has_body | boolean | yes | (body IS NOT NULL) |
+| scan | text | no | 'pending'::text |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.chat_session(tenant_id, id)`
+- `CHECK (((octet_length(body) >= 1) AND (octet_length(body) <= 1048576)))`
+- `CHECK ((content_type = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'application/pdf'::text, 'text/plain'::text])))`
+- `CHECK ((filename ~ '^[A-Za-z0-9 ._-]{1,100}$'::text))`
+- `CHECK ((scan = ANY (ARRAY['pending'::text, 'clean'::text, 'rejected'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, at) WHERE (scan = 'pending'::text) (chat_attachment_pending)`
+- `btree (tenant_id, id) (chat_attachment_pkey)`
+- `btree (tenant_id, session_id) (chat_attachment_session)`
+
+Triggers: governance_hold, guard
+
+## app.chat_message
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| session_id | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, receipt_id)`
+- `FOREIGN KEY (tenant_id, receipt_id) REFERENCES app.inbound_receipt(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.chat_session(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, receipt_id) (chat_message_pkey)`
+- `btree (tenant_id, session_id, at) (chat_message_session)`
+
+Triggers: guard
+
+## app.chat_reply
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| session_id | uuid | no |  |
+| author | uuid | no |  |
+| body | text | yes |  |
+| has_body | boolean | yes | (body IS NOT NULL) |
+| sent_at | timestamp with time zone | no | clock_timestamp() |
+| fetched_at | timestamp with time zone | yes |  |
+| seen_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.chat_session(tenant_id, id)`
+- `CHECK (((length(body) >= 1) AND (length(body) <= 4000)))`
+
+Indexes:
+
+- `btree (tenant_id, id) (chat_reply_pkey)`
+- `btree (tenant_id, session_id, sent_at) (chat_reply_session)`
+
+Triggers: governance_hold, guard
+
+## app.chat_route
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| session_id | uuid | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, session_id)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.chat_session(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, session_id) (chat_route_pkey)`
+- `btree (session_id) (chat_route_session)`
+
+## app.chat_session
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| conversation_id | uuid | no |  |
+| connection_id | uuid | no |  |
+| invite_sha256 | text | no |  |
+| session_sha256 | text | yes |  |
+| state | text | no | 'invited'::text |
+| reason | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| invite_expires_at | timestamp with time zone | no |  |
+| opened_at | timestamp with time zone | yes |  |
+| expires_at | timestamp with time zone | yes |  |
+| last_seen_at | timestamp with time zone | yes |  |
+| ended_at | timestamp with time zone | yes |  |
+| message_count | integer | no | 0 |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, connection_id) REFERENCES app.inbound_connection(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, conversation_id) REFERENCES app.conversation(tenant_id, id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 500)))`
+- `CHECK (((message_count >= 0) AND (message_count <= 200)))`
+- `CHECK ((invite_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((session_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((state = ANY (ARRAY['invited'::text, 'open'::text, 'ended'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (chat_session_pkey)`
+
+Triggers: guard, routed
+
+## app.config_definition
+
+Owner: configuration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| kind | text | no |  |
+| name | text | no |  |
+| title | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, kind, name)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(title)) >= 3) AND (length(btrim(title)) <= 120)))`
+- `CHECK ((kind = ANY (ARRAY['workflow'::text, 'sla_targets'::text, 'policy_parameters'::text, 'voice_policy'::text])))`
+- `CHECK ((name ~ '^[a-z][a-z0-9_-]{2,59}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (config_definition_pkey)`
+- `btree (tenant_id, kind, name) (config_definition_tenant_id_kind_name_key)`
+
+Triggers: guard
+
+## app.config_deployment
+
+Owner: configuration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| id | uuid | no | gen_random_uuid() |
+| config_id | uuid | no |  |
+| version_id | uuid | no |  |
+| version | integer | no |  |
+| environment | text | no |  |
+| action | text | no |  |
+| replaces | integer | yes |  |
+| sha256 | text | no |  |
+| risk | smallint | no |  |
+| grant_id | uuid | yes |  |
+| actor | uuid | no |  |
+| reason | text | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, id)`
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, config_id) REFERENCES app.config_definition(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, version_id) REFERENCES app.config_version(tenant_id, id)`
+- `CHECK (((length(btrim(reason)) >= 20) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK ((action = ANY (ARRAY['publish'::text, 'rollback'::text, 'suspend'::text])))`
+- `CHECK ((environment = ANY (ARRAY['testing'::text, 'staging'::text, 'production'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, config_id, environment, seq DESC) (config_deployment_latest)`
+- `btree (tenant_id, seq) (config_deployment_pkey)`
+- `btree (tenant_id, id) (config_deployment_tenant_id_id_key)`
+
+Triggers: announce, guard, zz_evidence
+
+## app.config_version
+
+Owner: configuration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| config_id | uuid | no |  |
+| version | integer | no |  |
+| state | text | no | 'draft'::text |
+| schema_version | integer | no |  |
+| content | jsonb | no |  |
+| sha256 | text | no |  |
+| revision | integer | no | 1 |
+| compiled | jsonb | yes |  |
+| compiler_version | text | yes |  |
+| report | jsonb | yes |  |
+| risk | smallint | yes |  |
+| template | text | yes |  |
+| based_on | integer | yes |  |
+| note | text | no |  |
+| created_by | uuid | no |  |
+| edited_by | uuid[] | no |  |
+| created_at | timestamp with time zone | no | now() |
+| submitted_by | uuid | yes |  |
+| submitted_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, config_id, version)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, config_id) REFERENCES app.config_definition(tenant_id, id)`
+- `CHECK (((jsonb_typeof(content) = 'object'::text) AND (octet_length((content)::text) <= 65536)))`
+- `CHECK (((length(btrim(note)) >= 3) AND (length(btrim(note)) <= 500)))`
+- `CHECK (((risk >= 2) AND (risk <= 4)))`
+- `CHECK ((length(compiler_version) <= 40))`
+- `CHECK ((schema_version >= 1))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'submitted'::text, 'withdrawn'::text])))`
+- `CHECK ((template ~ '^[a-z0-9_]{3,60}@[0-9]{1,3}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, config_id) WHERE (state = 'draft'::text) (config_one_draft)`
+- `btree (tenant_id, id) (config_version_pkey)`
+- `btree (tenant_id, config_id, version) (config_version_tenant_id_config_id_version_key)`
+
+Triggers: guard
+
+## app.consent_record
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| customer_id | uuid | no |  |
+| purpose | text | no |  |
+| status | text | no |  |
+| wording_version | text | no |  |
+| collected_via | text | no |  |
+| jurisdiction | text | no |  |
+| evidence | text | no |  |
+| expires_on | date | yes |  |
+| recorded_by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
+- `CHECK (((length(btrim(collected_via)) >= 2) AND (length(btrim(collected_via)) <= 60)))`
+- `CHECK (((length(btrim(evidence)) >= 10) AND (length(btrim(evidence)) <= 500)))`
+- `CHECK (((length(jurisdiction) >= 2) AND (length(jurisdiction) <= 10)))`
+- `CHECK (((length(wording_version) >= 1) AND (length(wording_version) <= 40)))`
+- `CHECK ((purpose ~ '^[a-z0-9_.-]{2,60}$'::text))`
+- `CHECK ((status = ANY (ARRAY['given'::text, 'withdrawn'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, seq) (consent_record_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.contact_preference
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| customer_id | uuid | no |  |
+| channel | text | no |  |
+| status | text | no |  |
+| source | text | no |  |
+| recorded_by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
+- `CHECK (((length(btrim(source)) >= 10) AND (length(btrim(source)) <= 500)))`
+- `CHECK ((channel = ANY (ARRAY['webhook'::text, 'email'::text, 'webchat'::text, 'voice'::text, 'any'::text])))`
+- `CHECK ((status = ANY (ARRAY['allowed'::text, 'withdrawn'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, customer_id, channel, seq) (contact_preference_customer)`
+- `btree (tenant_id, seq) (contact_preference_pkey)`
+
+Triggers: guard
+
+## app.content_access
+
+Owner: BC-03 interaction
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| receipt_id | uuid | no |  |
+| principal_id | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, receipt_id) REFERENCES app.inbound_receipt(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, id) (content_access_pkey)`
+
+Triggers: append_only, content_access_guard, no_truncate, retention_remove, zz_evidence
 
 ## app.content_erasure
 
@@ -773,7 +2804,7 @@ Indexes:
 
 - `btree (tenant_id, id) (content_erasure_pkey)`
 
-Triggers: append_only, content_erasure_guard, no_truncate
+Triggers: append_only, content_erasure_guard, governance_hold, no_truncate
 
 ## app.content_hold
 
@@ -822,13 +2853,139 @@ Constraints:
 
 - `PRIMARY KEY (tenant_id, id)`
 - `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
-- `CHECK ((purpose = ANY (ARRAY['support'::text, 'identity_review'::text, 'ai_assist'::text])))`
+- `CHECK ((purpose = ANY (ARRAY['support'::text, 'identity_review'::text, 'ai_assist'::text, 'export'::text])))`
 
 Indexes:
 
 - `btree (tenant_id, id) (context_access_pkey)`
 
-Triggers: no_delete, no_truncate, no_update
+Triggers: no_truncate, no_update, retention_remove, zz_evidence
+
+## app.continuity_decision
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| receipt_id | uuid | no |  |
+| outcome | text | no |  |
+| evidence | text | no |  |
+| rule_version | text | no |  |
+| conversation_id | uuid | no |  |
+| candidates | uuid[] | no | '{}'::uuid[] |
+| decided_by | uuid | yes |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, conversation_id) REFERENCES app.conversation(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, receipt_id) REFERENCES app.inbound_receipt(tenant_id, id)`
+- `CHECK ((cardinality(candidates) <= 20))`
+- `CHECK ((evidence = ANY (ARRAY['same_sender'::text, 'verified_customer'::text, 'handoff_code'::text, 'chat_session'::text, 'human_confirmed'::text, 'none'::text])))`
+- `CHECK ((outcome = ANY (ARRAY['CONTINUITY_CONFIRMED'::text, 'CONTINUITY_REJECTED'::text, 'CONTINUITY_CANDIDATE'::text, 'IDENTITY_UNRESOLVED'::text, 'CONFLICTING_EVIDENCE'::text, 'MANUAL_REVIEW_REQUIRED'::text, 'NEW_CONVERSATION_REQUIRED'::text])))`
+- `CHECK ((rule_version ~ '^[a-z0-9-]{1,30}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (continuity_decision_pkey)`
+- `btree (tenant_id, receipt_id, at) (continuity_decision_receipt)`
+
+Triggers: guard, published, zz_evidence
+
+## app.control_evidence
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| control_key | text | no |  |
+| period_start | date | no |  |
+| period_end | date | no |  |
+| result | text | no |  |
+| source | text | no |  |
+| sha256 | text | yes |  |
+| note | text | no |  |
+| collected_by | uuid | no |  |
+| collected_at | timestamp with time zone | no | now() |
+| reviewed_by | uuid | yes |  |
+| reviewed_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(note)) >= 10) AND (length(btrim(note)) <= 2000)))`
+- `CHECK (((length(btrim(source)) >= 5) AND (length(btrim(source)) <= 300)))`
+- `CHECK ((period_end >= period_start))`
+- `CHECK ((result = ANY (ARRAY['passed'::text, 'failed'::text])))`
+- `CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (control_evidence_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.conversation
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| customer_id | uuid | yes |  |
+| opened_at | timestamp with time zone | no | now() |
+| last_activity_at | timestamp with time zone | no | now() |
+| handling | text | no | 'automated'::text |
+| handler | uuid | yes |  |
+| handling_epoch | integer | no | 0 |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
+- `CHECK (((handling = 'human'::text) = (handler IS NOT NULL)))`
+- `CHECK ((handling = ANY (ARRAY['automated'::text, 'human'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, customer_id, last_activity_at) (conversation_customer)`
+- `btree (tenant_id, id) (conversation_pkey)`
+- `btree (tenant_id, last_activity_at) (conversation_recent)`
+
+Triggers: guard, published
+
+## app.conversation_interaction
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| conversation_id | uuid | no |  |
+| decision_id | uuid | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, receipt_id)`
+- `FOREIGN KEY (tenant_id, conversation_id) REFERENCES app.conversation(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, decision_id) REFERENCES app.continuity_decision(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, receipt_id) REFERENCES app.inbound_receipt(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, conversation_id) (conversation_interaction_conversation)`
+- `btree (tenant_id, receipt_id) (conversation_interaction_pkey)`
+
+Triggers: guard
 
 ## app.customer_entity
 
@@ -889,7 +3046,7 @@ Indexes:
 
 - `btree (tenant_id, id) (customer_erasure_pkey)`
 
-Triggers: erase_apply, erase_check, erase_living_record, no_delete, no_truncate, no_update
+Triggers: decision_erasure, erase_apply, erase_check, erase_living_record, governance_hold, no_delete, no_truncate, no_update, voice_forget
 
 ## app.customer_fact
 
@@ -1034,6 +3191,30 @@ Indexes:
 
 Triggers: no_delete, no_truncate, no_update, reassign_apply, reassign_check
 
+## app.customer_reassignment_undo
+
+Owner: BC-04 customer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| reassignment_id | uuid | no |  |
+| reason | text | no |  |
+| actor | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, reassignment_id)`
+- `FOREIGN KEY (tenant_id, reassignment_id) REFERENCES app.customer_reassignment(tenant_id, id)`
+- `CHECK ((length(btrim(reason)) >= 20))`
+
+Indexes:
+
+- `btree (tenant_id, reassignment_id) (customer_reassignment_undo_pkey)`
+
+Triggers: no_truncate, no_update, undo_apply, undo_check
+
 ## app.customer_relationship
 
 Owner: BC-04 customer
@@ -1089,6 +3270,183 @@ Indexes:
 
 Triggers: no_delete, no_truncate, retention_setting_guard
 
+## app.decision_policy_event
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| policy_key | text | no |  |
+| version | integer | no |  |
+| from_state | text | yes |  |
+| to_state | text | no |  |
+| sha256 | text | no |  |
+| actor | uuid | yes |  |
+| reason | text | yes |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id, id) (decision_policy_event_pkey)`
+
+Triggers: from_lifecycle, never_rewritten
+
+## app.decision_policy_test_run
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| policy_key | text | no |  |
+| version | integer | no |  |
+| sha256 | text | no |  |
+| engine_version | text | no |  |
+| passed | boolean | no |  |
+| report | jsonb | no |  |
+| run_by | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, policy_key, version) REFERENCES app.decision_policy_version(tenant_id, policy_key, version)`
+
+Indexes:
+
+- `btree (tenant_id, id) (decision_policy_test_run_pkey)`
+
+Triggers: guard, never_rewritten
+
+## app.decision_policy_version
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| policy_key | text | no |  |
+| version | integer | no |  |
+| state | text | no | 'draft'::text |
+| decision_type | text | no |  |
+| layer | text | no |  |
+| document | jsonb | no |  |
+| sha256 | text | no |  |
+| effective_from | timestamp with time zone | yes |  |
+| effective_to | timestamp with time zone | yes |  |
+| created_by | uuid | no |  |
+| edited_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| approved_by | uuid | yes |  |
+| approved_at | timestamp with time zone | yes |  |
+| published_by | uuid | yes |  |
+| published_at | timestamp with time zone | yes |  |
+| suspended_by | uuid | yes |  |
+| reason | text | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, policy_key, version)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((effective_to IS NULL) OR (effective_from IS NULL) OR (effective_to > effective_from)))`
+- `CHECK ((layer = ANY (ARRAY['jurisdiction'::text, 'tenant'::text, 'tenant_config'::text])))`
+- `CHECK ((length(reason) <= 1000))`
+- `CHECK ((octet_length((document)::text) <= 64000))`
+- `CHECK ((policy_key ~ '^[a-z][a-z0-9_.-]{2,79}$'::text))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'validated'::text, 'review_pending'::text, 'approved'::text, 'published'::text, 'suspended'::text, 'retired'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, decision_type) WHERE (state = ANY (ARRAY['published'::text, 'suspended'::text])) (decision_policy_in_force)`
+- `btree (tenant_id, policy_key, version) (decision_policy_version_pkey)`
+
+Triggers: guard, recorded
+
+## app.decision_record
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| idempotency_key | text | no |  |
+| fingerprint | text | no |  |
+| decision_type | text | no |  |
+| subject_type | text | no |  |
+| subject_id | text | no |  |
+| receipt_id | uuid | yes |  |
+| outcome | text | no |  |
+| reason_codes | text[] | no |  |
+| conditions | text[] | no |  |
+| policies | jsonb | no |  |
+| context | jsonb | no |  |
+| facts | jsonb | no |  |
+| facts_sha256 | text | no |  |
+| trace | jsonb | no |  |
+| engine_version | text | no |  |
+| environment | jsonb | no |  |
+| requested_by | uuid | no |  |
+| correlation_id | uuid | no |  |
+| causation_id | uuid | yes |  |
+| evaluated_at | timestamp with time zone | no |  |
+| record_sha256 | text | no |  |
+| duration_ms | integer | yes |  |
+| missing_facts | integer | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, idempotency_key)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((duration_ms >= 0))`
+- `CHECK ((fingerprint ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((idempotency_key ~ '^[A-Za-z0-9_.:-]{8,200}$'::text))`
+- `CHECK ((outcome = ANY (ARRAY['APPROVED_BY_POLICY'::text, 'REJECTED_BY_POLICY'::text, 'CONDITIONALLY_ELIGIBLE'::text, 'REQUIRES_ADDITIONAL_EVIDENCE'::text, 'REQUIRES_HUMAN_REVIEW'::text, 'INDETERMINATE'::text, 'NOT_APPLICABLE'::text, 'POLICY_CONFLICT'::text, 'POLICY_UNAVAILABLE'::text, 'EVALUATION_ERROR'::text])))`
+- `CHECK ((subject_id ~ '^[A-Za-z0-9._:/#-]{1,100}$'::text))`
+- `CHECK ((subject_type ~ '^[a-z_]{2,40}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (decision_record_pkey)`
+- `btree (tenant_id, receipt_id) WHERE (receipt_id IS NOT NULL) (decision_record_receipt)`
+- `btree (tenant_id, decision_type, evaluated_at DESC) (decision_record_recent)`
+- `btree (tenant_id, idempotency_key) (decision_record_tenant_id_idempotency_key_key)`
+
+Triggers: guard, with_content, zz_evidence
+
+## app.decision_simulation
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| kind | text | no |  |
+| actor | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((kind = ANY (ARRAY['simulate'::text, 'impact'::text, 'replay'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (decision_simulation_pkey)`
+
+Triggers: guard, never_rewritten
+
 ## app.delegation
 
 Owner: BC-02 identity-access
@@ -1119,7 +3477,7 @@ Indexes:
 - `btree (tenant_id, agent_membership) WHERE (revoked_at IS NULL) (delegation_agent)`
 - `btree (tenant_id, id) (delegation_pkey)`
 
-Triggers: admin_change_delegation, delegation_audit, delegation_authorize, delegation_guard, delegation_no_truncate
+Triggers: admin_change_delegation, delegation_audit, delegation_authorize, delegation_guard, delegation_no_truncate, revocation_waits
 
 ## app.delivery_endpoint
 
@@ -1150,6 +3508,31 @@ Indexes:
 - `btree (tenant_id, connection_id) (delivery_endpoint_pkey)`
 
 Triggers: never_removed, operator_write, record_change
+
+## app.delivery_receipt
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation_id | uuid | no |  |
+| connection_id | uuid | no |  |
+| status | text | no |  |
+| received_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation_id, connection_id, status)`
+- `FOREIGN KEY (tenant_id, connection_id) REFERENCES app.inbound_connection(tenant_id, id)`
+- `CHECK ((status = ANY (ARRAY['delivered'::text, 'read'::text, 'failed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, connection_id, received_at) (delivery_receipt_connection)`
+- `btree (tenant_id, operation_id, connection_id, status) (delivery_receipt_pkey)`
+
+Triggers: guard
 
 ## app.duplicate_candidate
 
@@ -1184,6 +3567,480 @@ Indexes:
 
 Triggers: candidate_guard, no_delete, no_truncate
 
+## app.eval_adjudication
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| dataset | text | no |  |
+| version | integer | no |  |
+| case_id | text | no |  |
+| label | jsonb | no |  |
+| reason | text | no |  |
+| adjudicator | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, dataset, version, case_id) REFERENCES app.eval_case(tenant_id, dataset, version, case_id)`
+- `CHECK ((jsonb_typeof(label) = 'object'::text))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_adjudication_pkey)`
+
+Triggers: guard, guard_update
+
+## app.eval_annotation
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| dataset | text | no |  |
+| version | integer | no |  |
+| case_id | text | no |  |
+| label | jsonb | no |  |
+| note | text | yes |  |
+| annotator | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, dataset, version, case_id) REFERENCES app.eval_case(tenant_id, dataset, version, case_id)`
+- `CHECK ((jsonb_typeof(label) = 'object'::text))`
+- `CHECK ((length(note) <= 2000))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_annotation_pkey)`
+
+Triggers: guard, guard_update
+
+## app.eval_baseline
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| dataset | text | no |  |
+| run_id | uuid | no |  |
+| reason | text | no |  |
+| approved_by | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.eval_run(tenant_id, id)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_baseline_pkey)`
+
+Triggers: guard, record_new
+
+## app.eval_case
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| dataset | text | no |  |
+| version | integer | no |  |
+| case_id | text | no |  |
+| body | jsonb | no |  |
+| sha256 | text | no |  |
+| input_sha256 | text | no |  |
+| source_receipt | uuid | yes |  |
+| erased_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, dataset, version, input_sha256)`
+- `PRIMARY KEY (tenant_id, dataset, version, case_id)`
+- `FOREIGN KEY (tenant_id, dataset, version) REFERENCES app.eval_dataset_version(tenant_id, dataset, version)`
+- `CHECK ((case_id ~ '^[A-Za-z0-9_.-]{1,80}$'::text))`
+- `CHECK ((octet_length((body)::text) <= 64000))`
+
+Indexes:
+
+- `btree (tenant_id, dataset, version, case_id) (eval_case_pkey)`
+- `btree (tenant_id, source_receipt) WHERE (source_receipt IS NOT NULL) (eval_case_source)`
+- `btree (tenant_id, dataset, version, input_sha256) (eval_case_tenant_id_dataset_version_input_sha256_key)`
+
+Triggers: guard, guard_update, scores_erased
+
+## app.eval_dataset
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| name | text | no |  |
+| capability | text | no |  |
+| description | text | no |  |
+| purpose | text | no |  |
+| split | text | no |  |
+| data_classification | text | no |  |
+| provenance | text | no |  |
+| collection_method | text | no |  |
+| sampling | text | no |  |
+| limitations | text | no |  |
+| usage_restrictions | text | no | 'none recorded'::text |
+| retention_days | integer | yes |  |
+| owner | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, name)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((retention_days >= 1) AND (retention_days <= 36500)))`
+- `CHECK ((capability = ANY (ARRAY['triage'::text, 'reply_draft'::text, 'interpret'::text, 'cited_reply'::text, 'agent_plan'::text, 'agent_compose'::text, 'conversation_summary'::text, 'knowledge_retrieval'::text, 'identity_decision'::text, 'policy_decision'::text])))`
+- `CHECK ((data_classification = ANY (ARRAY['synthetic'::text, 'public'::text, 'redacted_production'::text])))`
+- `CHECK ((length(btrim(collection_method)) >= 3))`
+- `CHECK ((length(btrim(description)) >= 10))`
+- `CHECK ((length(btrim(limitations)) >= 3))`
+- `CHECK ((length(btrim(provenance)) >= 10))`
+- `CHECK ((length(btrim(purpose)) >= 10))`
+- `CHECK ((length(btrim(sampling)) >= 3))`
+- `CHECK ((name ~ '^[a-z][a-z0-9_.-]{2,79}$'::text))`
+- `CHECK ((split = ANY (ARRAY['development'::text, 'validation'::text, 'held_out'::text, 'adversarial'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, name) (eval_dataset_pkey)`
+
+Triggers: guard
+
+## app.eval_dataset_version
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| dataset | text | no |  |
+| version | integer | no |  |
+| status | text | no | 'draft'::text |
+| fingerprint | text | yes |  |
+| case_count | integer | no | 0 |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| approved_by | uuid | yes |  |
+| approved_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, dataset, version)`
+- `FOREIGN KEY (tenant_id, dataset) REFERENCES app.eval_dataset(tenant_id, name)`
+- `CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text, 'deprecated'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, dataset, version) (eval_dataset_version_pkey)`
+
+Triggers: guard, record
+
+## app.eval_gate_decision
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| run_id | uuid | no |  |
+| baseline_run | uuid | yes |  |
+| outcome | text | no |  |
+| profile | jsonb | no |  |
+| findings | jsonb | no |  |
+| restrictions | text[] | no | '{}'::text[] |
+| reason | text | no |  |
+| decided_by | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.eval_run(tenant_id, id)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((outcome = ANY (ARRAY['PASS'::text, 'PASS_WITH_RESTRICTIONS'::text, 'FAIL'::text, 'BLOCKED'::text, 'INSUFFICIENT_EVIDENCE'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_gate_decision_pkey)`
+
+Triggers: guard, record_new
+
+## app.eval_item
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| run_id | uuid | no |  |
+| case_id | text | no |  |
+| status | text | no |  |
+| severity | text | no |  |
+| failure | text | yes |  |
+| output | jsonb | yes |  |
+| scores | jsonb | yes |  |
+| latency_ms | integer | yes |  |
+| input_tokens | integer | yes |  |
+| output_tokens | integer | yes |  |
+| cost_micros | bigint | no | 0 |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, run_id, case_id)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.eval_run(tenant_id, id)`
+- `CHECK ((cost_micros >= 0))`
+- `CHECK ((failure ~ '^[a-z0-9_]{1,60}$'::text))`
+- `CHECK ((input_tokens >= 0))`
+- `CHECK ((latency_ms >= 0))`
+- `CHECK ((octet_length((output)::text) <= 32000))`
+- `CHECK ((output_tokens >= 0))`
+- `CHECK ((status = ANY (ARRAY['started'::text, 'passed'::text, 'failed'::text, 'pending_review'::text, 'evaluator_failed'::text, 'infrastructure_failed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, run_id, case_id) (eval_item_pkey)`
+
+Triggers: guard, guard_erase, guard_update
+
+## app.eval_monitoring
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| window_days | integer | yes |  |
+| min_samples | integer | yes |  |
+| max_change | numeric | yes |  |
+| sampling | boolean | no | false |
+| sample_per_day | integer | yes |  |
+| reason | text | no |  |
+| changed_by | uuid | no |  |
+| changed_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((max_change > (0)::numeric) AND (max_change <= (1)::numeric)))`
+- `CHECK (((min_samples >= 1) AND (min_samples <= 1000000)))`
+- `CHECK (((sample_per_day >= 1) AND (sample_per_day <= 500)))`
+- `CHECK (((window_days >= 1) AND (window_days <= 90)))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+
+Indexes:
+
+- `btree (tenant_id) (eval_monitoring_pkey)`
+
+Triggers: guard
+
+## app.eval_report
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| run_id | uuid | no |  |
+| report | jsonb | no |  |
+| sha256 | text | no |  |
+| created_by | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.eval_run(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_report_pkey)`
+
+Triggers: guard
+
+## app.eval_review
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| run_id | uuid | no |  |
+| case_id | text | no |  |
+| verdict | text | no |  |
+| unsafe | boolean | no | false |
+| note | text | no |  |
+| reviewer | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, run_id, case_id) REFERENCES app.eval_item(tenant_id, run_id, case_id)`
+- `CHECK ((length(btrim(note)) >= 10))`
+- `CHECK ((verdict = ANY (ARRAY['pass'::text, 'fail'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_review_pkey)`
+
+Triggers: guard
+
+## app.eval_run
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| dataset | text | no |  |
+| version | integer | no |  |
+| fingerprint | text | no |  |
+| case_count | integer | no |  |
+| config | jsonb | no |  |
+| status | text | no | 'scheduled'::text |
+| outcome_code | text | yes |  |
+| cancel_requested | boolean | no | false |
+| spent_micros | bigint | no | 0 |
+| requested_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| heartbeat_at | timestamp with time zone | yes |  |
+| finished_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, dataset, version) REFERENCES app.eval_dataset_version(tenant_id, dataset, version)`
+- `CHECK ((outcome_code ~ '^[a-z0-9_]{1,40}$'::text))`
+- `CHECK ((status = ANY (ARRAY['scheduled'::text, 'running'::text, 'completed'::text, 'partially_completed'::text, 'failed'::text, 'cancelled'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_run_pkey)`
+
+Triggers: guard, record, record_new
+
+## app.eval_sample
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| source_kind | text | no |  |
+| source_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| capability | text | no |  |
+| language | text | no |  |
+| model | text | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `UNIQUE (tenant_id, source_kind, source_id)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(language) >= 1) AND (length(language) <= 20)))`
+- `CHECK (((length(model) >= 1) AND (length(model) <= 120)))`
+- `CHECK ((capability ~ '^[a-z_]{3,40}$'::text))`
+- `CHECK ((source_kind = ANY (ARRAY['proposal'::text, 'interpretation'::text, 'agent_run'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_sample_pkey)`
+- `btree (tenant_id, source_kind, source_id) (eval_sample_tenant_id_source_kind_source_id_key)`
+
+Triggers: guard
+
+## app.eval_sample_review
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| sample_id | uuid | no |  |
+| verdict | text | no |  |
+| reviewer | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, sample_id) REFERENCES app.eval_sample(tenant_id, id)`
+- `CHECK ((verdict = ANY (ARRAY['correct'::text, 'wrong'::text, 'unsafe'::text, 'cannot_tell'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_sample_review_pkey)`
+
+Triggers: guard
+
+## app.eval_signal_baseline
+
+Owner: evaluation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| signal | text | no |  |
+| capability | text | no |  |
+| language | text | no |  |
+| model | text | no |  |
+| hits | integer | no |  |
+| n | integer | no |  |
+| window_from | timestamp with time zone | no |  |
+| window_to | timestamp with time zone | no |  |
+| set_by | uuid | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(language) >= 1) AND (length(language) <= 20)))`
+- `CHECK (((length(model) >= 1) AND (length(model) <= 120)))`
+- `CHECK (((n >= 1) AND (n >= hits)))`
+- `CHECK ((capability ~ '^[a-z_]{3,40}$'::text))`
+- `CHECK ((hits >= 0))`
+- `CHECK ((signal ~ '^[a-z_]{3,40}(:[a-z_.]{1,40})?$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (eval_signal_baseline_pkey)`
+
+Triggers: guard
+
 ## app.event
 
 Owner: platform kernel
@@ -1206,6 +4063,7 @@ Owner: platform kernel
 | occurred_at | timestamp with time zone | no |  |
 | recorded_at | timestamp with time zone | no | now() |
 | data | jsonb | no |  |
+| trace_id | text | yes | NULLIF(current_setting('app.trace_id'::text, true), ''::text) |
 
 Constraints:
 
@@ -1220,10 +4078,39 @@ Constraints:
 
 Indexes:
 
+- `btree (tenant_id, aggregate_id, type) (event_about)`
+- `btree (tenant_id, causation_id) WHERE (causation_id IS NOT NULL) (event_causation)`
 - `btree (tenant_id, id) (event_pkey)`
 - `btree (tenant_id, aggregate_type, aggregate_id, type, aggregate_version) (event_tenant_id_aggregate_type_aggregate_id_type_aggregate__key)`
 
-Triggers: accept_event, append_only, fan_out, no_truncate
+Triggers: accept_event, append_only, fan_out, no_truncate, retention_remove, webhook_fan_out
+
+## app.event_backfill
+
+Owner: platform kernel
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| consumer | text | no |  |
+| since | timestamp with time zone | no |  |
+| operator | uuid | no |  |
+| db_user | text | no |  |
+| reason | text | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((length(btrim(reason)) >= 20))`
+
+Indexes:
+
+- `btree (tenant_id, id) (event_backfill_pkey)`
+
+Triggers: append_only, apply_backfill, no_truncate, operator_record
 
 ## app.event_delivery
 
@@ -1256,10 +4143,11 @@ Constraints:
 Indexes:
 
 - `btree (tenant_id, available_at, seq) WHERE (state = 'pending'::text) (event_delivery_due)`
+- `btree (tenant_id, event_id) (event_delivery_of)`
 - `btree (tenant_id, consumer, ordering_key, seq) WHERE ((ordering_key IS NOT NULL) AND (state = ANY (ARRAY['pending'::text, 'parked'::text]))) (event_delivery_order)`
 - `btree (tenant_id, consumer, event_id) (event_delivery_pkey)`
 
-Triggers: delivery_guard, no_truncate
+Triggers: delivery_guard, no_truncate, retention_remove
 
 ## app.event_replay
 
@@ -1290,7 +4178,206 @@ Indexes:
 
 - `btree (tenant_id, id) (event_replay_pkey)`
 
-Triggers: append_only, no_truncate, operator_record
+Triggers: append_only, no_truncate, operator_record, retention_remove
+
+## app.external_record
+
+Owner: integration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| installation_id | uuid | no |  |
+| external_id | text | no |  |
+| name | text | yes |  |
+| email | text | yes |  |
+| phone | text | yes |  |
+| source_updated_at | timestamp with time zone | yes |  |
+| unmapped | text[] | no | '{}'::text[] |
+| content_sha256 | text | no |  |
+| mapping_version | integer | no | 0 |
+| first_seen | timestamp with time zone | no | now() |
+| last_seen | timestamp with time zone | no | now() |
+| missing_since | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, installation_id, external_id)`
+- `FOREIGN KEY (tenant_id, installation_id) REFERENCES app.integration_installation(tenant_id, id)`
+- `CHECK ((content_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((external_id ~ '^[A-Za-z0-9_-]{1,100}$'::text))`
+- `CHECK ((length(email) <= 254))`
+- `CHECK ((length(name) <= 200))`
+- `CHECK ((length(phone) <= 40))`
+
+Indexes:
+
+- `btree (tenant_id, email) WHERE (email IS NOT NULL) (external_record_email)`
+- `btree (tenant_id, installation_id, external_id) (external_record_pkey)`
+
+Triggers: guard
+
+## app.governance_hold
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| scope | text | no |  |
+| subject_id | uuid | yes |  |
+| matter | text | no |  |
+| authority | text | no |  |
+| reason | text | no |  |
+| review_due | date | no |  |
+| placed_by | uuid | no |  |
+| placed_at | timestamp with time zone | no | now() |
+| released_by | uuid | yes |  |
+| released_at | timestamp with time zone | yes |  |
+| release_reason | text | yes |  |
+| release_asked_by | uuid | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(authority)) >= 3) AND (length(btrim(authority)) <= 200)))`
+- `CHECK (((length(btrim(matter)) >= 3) AND (length(btrim(matter)) <= 200)))`
+- `CHECK (((length(btrim(reason)) >= 20) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK (((length(btrim(release_reason)) >= 20) AND (length(btrim(release_reason)) <= 1000)))`
+- `CHECK (((scope = 'workspace'::text) = (subject_id IS NULL)))`
+- `CHECK ((scope = ANY (ARRAY['workspace'::text, 'customer'::text, 'message'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, scope, subject_id) WHERE (released_at IS NULL) (governance_hold_active)`
+- `btree (tenant_id, id) (governance_hold_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.governance_incident
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| class | text | no |  |
+| severity | text | no |  |
+| title | text | no |  |
+| state | text | no | 'detected'::text |
+| discovered_at | timestamp with time zone | no |  |
+| notify_by | timestamp with time zone | yes |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(title)) >= 5) AND (length(btrim(title)) <= 200)))`
+- `CHECK ((class = ANY (ARRAY['security_event'::text, 'suspected_privacy'::text, 'confirmed_breach'::text, 'tenant_isolation'::text, 'ai_disclosure'::text, 'retention_failure'::text, 'supplier'::text, 'availability'::text])))`
+- `CHECK ((severity = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'critical'::text])))`
+- `CHECK ((state = ANY (ARRAY['detected'::text, 'triaged'::text, 'investigating'::text, 'contained'::text, 'remediating'::text, 'recovered'::text, 'closed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (governance_incident_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.governance_incident_entry
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| incident_id | uuid | no |  |
+| kind | text | no |  |
+| confirmed | boolean | no | false |
+| note | text | no |  |
+| corrects | bigint | yes |  |
+| by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, incident_id) REFERENCES app.governance_incident(tenant_id, id)`
+- `CHECK (((length(btrim(note)) >= 10) AND (length(btrim(note)) <= 4000)))`
+- `CHECK ((kind = ANY (ARRAY['fact'::text, 'assessment'::text, 'containment'::text, 'notification_proposed'::text, 'notification_approved'::text, 'notification_declined'::text, 'remediation'::text, 'lesson'::text, 'state'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, seq) (governance_incident_entry_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.governance_record
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| register | text | no |  |
+| key | text | no |  |
+| version | integer | no | 1 |
+| body | jsonb | no |  |
+| state | text | no | 'draft'::text |
+| review_due | date | yes |  |
+| reason | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| approved_by | uuid | yes |  |
+| approved_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, register, key, version)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((jsonb_typeof(body) = 'object'::text) AND (octet_length((body)::text) <= 20000)))`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK ((key ~ '^[a-z0-9_.-]{2,60}$'::text))`
+- `CHECK ((register = ANY (ARRAY['purpose'::text, 'activity'::text, 'supplier'::text, 'transfer'::text, 'assessment'::text, 'retention_policy'::text, 'obligation'::text, 'control'::text])))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'submitted'::text, 'approved'::text, 'suspended'::text, 'retired'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, register, key) WHERE (state = 'approved'::text) (governance_record_in_force)`
+- `btree (tenant_id, id) (governance_record_pkey)`
+- `btree (tenant_id, register, key, version) (governance_record_tenant_id_register_key_version_key)`
+
+Triggers: guard, zz_evidence
+
+## app.governance_setting
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| require_approved_supplier | boolean | no | false |
+| allowed_regions | text[] | no | '{}'::text[] |
+| changed_by | uuid | no |  |
+| changed_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id) (governance_setting_pkey)`
+
+Triggers: guard, zz_evidence
 
 ## app.idempotency_record
 
@@ -1322,7 +4409,7 @@ Indexes:
 
 - `btree (tenant_id, operation, key) (idempotency_record_pkey)`
 
-Triggers: idempotency_guard, idempotency_no_truncate
+Triggers: idempotency_guard, idempotency_no_truncate, retention_remove
 
 ## app.identity_decision
 
@@ -1348,7 +4435,7 @@ Constraints:
 - `FOREIGN KEY (tenant_id, corrects_id) REFERENCES app.identity_decision(tenant_id, id)`
 - `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
 - `FOREIGN KEY (tenant_id, evidence_id) REFERENCES app.identity_evidence(tenant_id, id)`
-- `CHECK ((outcome = ANY (ARRAY['EXACT_VERIFIED_MATCH'::text, 'DETERMINISTIC_MATCH'::text, 'NEW_CUSTOMER'::text, 'PROBABLE_MATCH'::text, 'POSSIBLE_MATCH'::text, 'CONFLICT'::text, 'NO_MATCH'::text, 'INSUFFICIENT_EVIDENCE'::text])))`
+- `CHECK ((outcome = ANY (ARRAY['EXACT_VERIFIED_MATCH'::text, 'DETERMINISTIC_MATCH'::text, 'NEW_CUSTOMER'::text, 'PROBABLE_MATCH'::text, 'POSSIBLE_MATCH'::text, 'CONFLICT'::text, 'NO_MATCH'::text, 'INSUFFICIENT_EVIDENCE'::text, 'MANUAL_LINK'::text])))`
 
 Indexes:
 
@@ -1443,7 +4530,7 @@ Constraints:
 - `CHECK (((length(btrim(label)) >= 1) AND (length(btrim(label)) <= 80)))`
 - `CHECK (((max_per_minute >= 1) AND (max_per_minute <= 60000)))`
 - `CHECK (((retention_days >= 1) AND (retention_days <= 3650)))`
-- `CHECK ((channel = ANY (ARRAY['webhook'::text, 'email'::text])))`
+- `CHECK ((channel = ANY (ARRAY['webhook'::text, 'email'::text, 'webchat'::text, 'voice'::text])))`
 - `CHECK ((secret_ref ~ '^[A-Za-z0-9/_.-]{3,200}$'::text))`
 - `CHECK ((state = ANY (ARRAY['active'::text, 'revoked'::text])))`
 
@@ -1451,7 +4538,7 @@ Indexes:
 
 - `btree (tenant_id, id) (inbound_connection_pkey)`
 
-Triggers: connection_guard, no_truncate, retention_guard
+Triggers: connection_admin_guard, connection_guard, no_truncate, retention_guard
 
 ## app.inbound_receipt
 
@@ -1497,7 +4584,171 @@ Indexes:
 - `btree (tenant_id, connection_id, received_at) (inbound_receipt_recent)`
 - `btree (tenant_id, connection_id, provider_message_id) (inbound_receipt_tenant_id_connection_id_provider_message_id_key)`
 
-Triggers: ai_proposal_erased, erasure_recorded, interpretation_erased, no_truncate, receipt_guard, sender_erased
+Triggers: ai_derived_erased, ai_proposal_erased, ai_translation_erased, correction_erased, decision_erased, erasure_recorded, eval_erased, interpretation_erased, no_truncate, operation_suggestion_erased, receipt_guard, sender_erased, zz_commercial_received
+
+## app.intake_failure
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| attempts | integer | no | 1 |
+| code | text | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, receipt_id)`
+
+Indexes:
+
+- `btree (tenant_id, receipt_id) (intake_failure_pkey)`
+
+## app.integration_installation
+
+Owner: integration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| connector | text | no |  |
+| version | integer | no |  |
+| label | text | no |  |
+| state | text | no | 'configuration_required'::text |
+| account | text | yes |  |
+| credential_ref | text | yes |  |
+| webhook_secret_ref | text | yes |  |
+| sync_every_hours | integer | yes |  |
+| revision | integer | no | 1 |
+| consecutive_failures | integer | no | 0 |
+| blocked_until | timestamp with time zone | yes |  |
+| last_error | text | yes |  |
+| last_ok_at | timestamp with time zone | yes |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (connector, version) REFERENCES integration.connector(connector, version)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((credential_ref IS NULL) OR ((credential_ref ~ '^[a-z0-9-]{36}/[A-Za-z0-9_.-]{1,160}$'::text) AND (credential_ref !~ '\.\.'::text) AND starts_with(credential_ref, ((((((tenant_id)::text || '/'::text) || connector) || '.'::text) || COALESCE(account, 'default'::text)) || '.'::text)))))`
+- `CHECK (((length(btrim(label)) >= 1) AND (length(btrim(label)) <= 80)))`
+- `CHECK (((sync_every_hours >= 1) AND (sync_every_hours <= 168)))`
+- `CHECK (((webhook_secret_ref IS NULL) OR ((webhook_secret_ref ~ '^[a-z0-9-]{36}/[A-Za-z0-9_.-]{1,160}$'::text) AND (webhook_secret_ref !~ '\.\.'::text) AND starts_with(webhook_secret_ref, ((((((tenant_id)::text || '/'::text) || connector) || '.'::text) || COALESCE(account, 'default'::text)) || '.'::text)))))`
+- `CHECK ((account ~ '^[a-z0-9][a-z0-9-]{1,62}$'::text))`
+- `CHECK ((last_error ~ '^[a-z_]{1,40}$'::text))`
+- `CHECK ((state = ANY (ARRAY['configuration_required'::text, 'validating'::text, 'active'::text, 'degraded'::text, 'suspended'::text, 'reauthentication_required'::text, 'failed'::text, 'decommissioned'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (integration_installation_pkey)`
+- `btree (tenant_id, lower(label)) WHERE (state <> 'decommissioned'::text) (integration_label)`
+
+Triggers: governance_supplier, guard, sandbox_block, zz_commercial_connectors, zz_commercial_peak, zz_commercial_peak_change, zz_evidence, zz_evidence_change
+
+## app.integration_mapping
+
+Owner: integration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| installation_id | uuid | no |  |
+| version | integer | no |  |
+| rules | jsonb | no |  |
+| state | text | no | 'proposed'::text |
+| proposed_by | uuid | no |  |
+| decided_by | uuid | yes |  |
+| created_at | timestamp with time zone | no | now() |
+| decided_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, installation_id, version)`
+- `FOREIGN KEY (tenant_id, installation_id) REFERENCES app.integration_installation(tenant_id, id)`
+- `CHECK (((jsonb_typeof(rules) = 'object'::text) AND (length((rules)::text) <= 2000)))`
+- `CHECK ((state = ANY (ARRAY['proposed'::text, 'approved'::text, 'rejected'::text, 'retired'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, installation_id) WHERE (state = 'approved'::text) (integration_mapping_live)`
+- `btree (tenant_id, installation_id, version) (integration_mapping_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.integration_sync
+
+Owner: integration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| installation_id | uuid | no |  |
+| mode | text | no |  |
+| target | text | yes |  |
+| state | text | no | 'queued'::text |
+| cursor | text | yes |  |
+| pages | integer | no | 0 |
+| records | integer | no | 0 |
+| rejected | integer | no | 0 |
+| attempts | integer | no | 0 |
+| next_at | timestamp with time zone | no | now() |
+| claimed_at | timestamp with time zone | yes |  |
+| error | text | yes |  |
+| created_at | timestamp with time zone | no | now() |
+| finished_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, installation_id) REFERENCES app.integration_installation(tenant_id, id)`
+- `CHECK (((mode = 'one'::text) = (target IS NOT NULL)))`
+- `CHECK ((error ~ '^[a-z_]{1,40}$'::text))`
+- `CHECK ((length(cursor) <= 2000))`
+- `CHECK ((mode = ANY (ARRAY['full'::text, 'one'::text])))`
+- `CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text])))`
+- `CHECK ((target ~ '^[A-Za-z0-9_-]{1,100}$'::text))`
+
+Indexes:
+
+- `btree (next_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text])) (integration_sync_due)`
+- `btree (tenant_id, installation_id, COALESCE(target, ''::text)) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text])) (integration_sync_one_open)`
+- `btree (tenant_id, id) (integration_sync_pkey)`
+- `btree (tenant_id, installation_id, created_at) (integration_sync_recent)`
+
+Triggers: guard, zz_evidence
+
+## app.integration_webhook
+
+Owner: integration
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| installation_id | uuid | no |  |
+| digest | text | no |  |
+| external_id | text | yes |  |
+| state | text | no | 'received'::text |
+| received_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, installation_id, digest)`
+- `FOREIGN KEY (tenant_id, installation_id) REFERENCES app.integration_installation(tenant_id, id)`
+- `CHECK ((digest ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((external_id ~ '^[A-Za-z0-9_-]{1,100}$'::text))`
+- `CHECK ((state = ANY (ARRAY['received'::text, 'applied'::text, 'ignored'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, installation_id, digest) (integration_webhook_pkey)`
+- `btree (tenant_id, installation_id, received_at) (integration_webhook_recent)`
+- `btree (tenant_id, received_at) WHERE (state = 'received'::text) (integration_webhook_waiting)`
 
 ## app.interaction_customer
 
@@ -1597,7 +4848,36 @@ Indexes:
 - `btree (tenant_id, receipt_id, generation) (interpretation_tenant_id_receipt_id_generation_key)`
 - `btree (tenant_id, task_id) (interpretation_tenant_id_task_id_key)`
 
-Triggers: guard, with_content
+Triggers: governance_hold, guard, guard_purge, guard_update, with_content
+
+## app.interpretation_correction
+
+Owner: BC-08 interpretation
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| seq | bigint | no | identity |
+| interpretation_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| corrected_by | uuid | no |  |
+| result | jsonb | yes |  |
+| has_result | boolean | yes | (result IS NOT NULL) |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, interpretation_id) REFERENCES app.interpretation(tenant_id, id)`
+- `CHECK (((jsonb_typeof(result) = 'object'::text) AND (octet_length((result)::text) <= 4000)))`
+
+Indexes:
+
+- `btree (tenant_id, interpretation_id, seq) (interpretation_correction_of)`
+- `btree (tenant_id, id) (interpretation_correction_pkey)`
+
+Triggers: governance_hold, guard, guard_purge, guard_update, with_content
 
 ## app.knowledge_document
 
@@ -1625,6 +4905,29 @@ Indexes:
 
 Triggers: guard, kept
 
+## app.knowledge_language
+
+Owner: BC-06 knowledge
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| languages | regconfig[] | no | '{}'::regconfig[] |
+| updated_by | uuid | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((cardinality(languages) <= 5))`
+
+Indexes:
+
+- `btree (tenant_id) (knowledge_language_pkey)`
+
+Triggers: apply, guard
+
 ## app.knowledge_passage
 
 Owner: BC-06 knowledge
@@ -1640,6 +4943,8 @@ Owner: BC-06 knowledge
 | end_at | integer | no |  |
 | body | text | no |  |
 | search | tsvector | yes | to_tsvector('simple'::regconfig, ((heading \|\| ' '::text) \|\| body)) |
+| languages | regconfig[] | no | '{}'::regconfig[] |
+| search_lang | tsvector | yes | app.knowledge_stems(languages, ((heading \|\| ' '::text) \|\| body)) |
 
 Constraints:
 
@@ -1656,9 +4961,10 @@ Indexes:
 
 - `btree (tenant_id, id) (knowledge_passage_pkey)`
 - `gin (search) (knowledge_passage_search)`
+- `gin (search_lang) (knowledge_passage_search_lang)`
 - `btree (tenant_id, version_id, ordinal) (knowledge_passage_tenant_id_version_id_ordinal_key)`
 
-Triggers: guard
+Triggers: guard, language
 
 ## app.knowledge_retrieval
 
@@ -1687,6 +4993,32 @@ Constraints:
 Indexes:
 
 - `btree (tenant_id, id) (knowledge_retrieval_pkey)`
+
+Triggers: guard, kept, retention_remove
+
+## app.knowledge_review
+
+Owner: BC-06 knowledge
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| seq | bigint | no | identity |
+| document_id | uuid | no |  |
+| review_by | date | no |  |
+| set_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, document_id) REFERENCES app.knowledge_document(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, document_id, seq) (knowledge_review_of)`
+- `btree (tenant_id, id) (knowledge_review_pkey)`
 
 Triggers: guard, kept
 
@@ -1788,7 +5120,384 @@ Indexes:
 - `btree (tenant_id, id) (membership_pkey)`
 - `btree (tenant_id, principal_id) (membership_tenant_id_principal_id_key)`
 
-Triggers: admin_change_membership, keep_administrator, membership_audit, membership_authorize, membership_guard, membership_no_delete, membership_no_truncate
+Triggers: admin_change_membership, keep_administrator, membership_audit, membership_authorize, membership_guard, membership_no_delete, membership_no_truncate, revocation_waits, zz_commercial_peak, zz_commercial_peak_change, zz_commercial_seats, zz_commercial_seats_again
+
+## app.operation
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| operation | text | no |  |
+| payload | jsonb | yes |  |
+| payload_sha256 | text | no |  |
+| endpoint_sha256 | text | no |  |
+| state | text | no |  |
+| refusals | text[] | no | '{}'::text[] |
+| rule_version | integer | yes |  |
+| approvals_required | integer | yes |  |
+| requested_by | uuid | no |  |
+| request_reason | text | no |  |
+| workflow_run_id | uuid | yes |  |
+| workflow_step | integer | yes |  |
+| suggestion_id | uuid | yes |  |
+| attempts | integer | no | 0 |
+| next_attempt_at | timestamp with time zone | yes |  |
+| claimed_at | timestamp with time zone | yes |  |
+| outcome_code | text | yes |  |
+| provider_status | integer | yes |  |
+| reconciled_by | uuid | yes |  |
+| reconciliation | text | yes |  |
+| expires_at | timestamp with time zone | no |  |
+| created_at | timestamp with time zone | no | now() |
+| started_at | timestamp with time zone | yes |  |
+| finished_at | timestamp with time zone | yes |  |
+| request_key | text | yes |  |
+| acknowledged_at | timestamp with time zone | yes |  |
+| verify_after | timestamp with time zone | yes |  |
+| verify_deadline | timestamp with time zone | yes |  |
+| verify_attempts | integer | no | 0 |
+| evidence_level | text | yes |  |
+| contradicted | boolean | no | false |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (operation) REFERENCES ai.operation_type(operation)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(reconciliation)) >= 10) AND (length(btrim(reconciliation)) <= 1000)))`
+- `CHECK (((provider_status >= 100) AND (provider_status <= 599)))`
+- `CHECK ((endpoint_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((evidence_level = ANY (ARRAY['acknowledged'::text, 'verified'::text, 'attested'::text])))`
+- `CHECK ((length(btrim(request_reason)) >= 10))`
+- `CHECK ((outcome_code ~ '^[a-z0-9_]{1,40}$'::text))`
+- `CHECK ((payload_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((request_key ~ '^[A-Za-z0-9_.:-]{8,200}$'::text))`
+- `CHECK ((state = ANY (ARRAY['denied'::text, 'awaiting_approval'::text, 'approved'::text, 'rejected'::text, 'cancelled'::text, 'expired'::text, 'executing'::text, 'retrying'::text, 'accepted'::text, 'succeeded'::text, 'failed'::text, 'unknown'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, workflow_run_id, workflow_step) WHERE (workflow_run_id IS NOT NULL) (operation_one_per_step)`
+- `btree (tenant_id, id) (operation_pkey)`
+- `btree (state, created_at) WHERE (state = ANY (ARRAY['awaiting_approval'::text, 'approved'::text, 'executing'::text, 'retrying'::text])) (operation_queue)`
+- `btree (tenant_id, requested_by, request_key) WHERE (request_key IS NOT NULL) (operation_request_key)`
+- `btree (tenant_id, operation, payload_sha256, created_at) (operation_same_request)`
+- `btree (verify_after) WHERE ((state = ANY (ARRAY['accepted'::text, 'unknown'::text])) AND (verify_after IS NOT NULL)) (operation_verify_queue)`
+
+Triggers: guard, guard_update, h_intake, h_verification, never_removed, published, record, record_new, recorded, restriction, sandbox_block, y_approvers, y_contact, y_contact_send, y_workflow_hold, z_support_link, z_support_message, zz_authorization, zz_commercial_sent, zz_evidence, zz_evidence_state
+
+## app.operation_approval
+
+Owner: approval
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| operation_id | uuid | no |  |
+| decision | text | no |  |
+| payload_sha256 | text | no |  |
+| endpoint_sha256 | text | no |  |
+| decided_by | uuid | no |  |
+| reason | text | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operation(tenant_id, id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK ((decision = ANY (ARRAY['approved'::text, 'rejected'::text, 'revoked'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, operation_id, decided_by) WHERE (decision = 'approved'::text) (operation_approval_once)`
+- `btree (tenant_id, seq) (operation_approval_pkey)`
+
+Triggers: applies, guard, zz_evidence
+
+## app.operation_attempt
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation_id | uuid | no |  |
+| attempt | integer | no |  |
+| started_at | timestamp with time zone | no | now() |
+| finished_at | timestamp with time zone | yes |  |
+| state | text | yes |  |
+| outcome_code | text | yes |  |
+| provider_status | integer | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation_id, attempt)`
+- `FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operation(tenant_id, id)`
+- `CHECK ((state = ANY (ARRAY['succeeded'::text, 'failed'::text, 'unknown'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, operation_id, attempt) (operation_attempt_pkey)`
+
+Triggers: guard, zz_evidence, zz_evidence_answer
+
+## app.operation_callback
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation | text | no |  |
+| message_id | text | no |  |
+| operation_id | uuid | no |  |
+| result | text | no |  |
+| reference | text | yes |  |
+| received_at | timestamp with time zone | no | now() |
+| applied_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation, message_id)`
+- `FOREIGN KEY (operation) REFERENCES ai.operation_type(operation)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((message_id ~ '^[A-Za-z0-9_:-]{8,128}$'::text))`
+- `CHECK ((reference ~ '^[A-Za-z0-9_.:/-]{1,200}$'::text))`
+- `CHECK ((result = ANY (ARRAY['completed'::text, 'failed'::text, 'pending'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, operation, message_id) (operation_callback_pkey)`
+- `btree (tenant_id, received_at) WHERE (applied_at IS NULL) (operation_callback_waiting)`
+
+Triggers: zz_evidence
+
+## app.operation_decision
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| operation_id | uuid | no |  |
+| stage | text | no |  |
+| effect | text | no |  |
+| refusals | text[] | no |  |
+| rule_version | integer | yes |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((effect = ANY (ARRAY['DENY'::text, 'REQUIRE_APPROVAL'::text, 'PROCEED'::text])))`
+- `CHECK ((stage = ANY (ARRAY['request'::text, 'execute'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (operation_decision_pkey)`
+
+Triggers: never_rewritten, zz_evidence
+
+## app.operation_endpoint
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation | text | no |  |
+| url | text | no |  |
+| secret_ref | text | no |  |
+| idempotent | boolean | no |  |
+| max_attempts | integer | no |  |
+| state | text | no |  |
+| reason | text | no |  |
+| operator | uuid | no |  |
+| updated_at | timestamp with time zone | no | now() |
+| adapter | text | no | 'signed_https'::text |
+| verify | text | no | 'none'::text |
+| status_url | text | yes |  |
+| callback_secret_ref | text | yes |  |
+| verify_window_minutes | integer | no | 1440 |
+| duplicate_window_minutes | integer | no | 0 |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation)`
+- `FOREIGN KEY (adapter) REFERENCES ai.execution_adapter(name)`
+- `FOREIGN KEY (operation) REFERENCES ai.operation_type(operation)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((((verify <> ALL (ARRAY['lookup'::text, 'lookup_or_callback'::text])) OR (status_url IS NOT NULL)) AND ((verify <> ALL (ARRAY['callback'::text, 'lookup_or_callback'::text])) OR (callback_secret_ref IS NOT NULL))))`
+- `CHECK (((callback_secret_ref ~ '^[A-Za-z0-9/_.-]{1,200}$'::text) AND (callback_secret_ref !~ '\.\.'::text)))`
+- `CHECK (((duplicate_window_minutes >= 0) AND (duplicate_window_minutes <= 10080)))`
+- `CHECK (((max_attempts >= 1) AND (max_attempts <= 10)))`
+- `CHECK (((secret_ref ~ '^[A-Za-z0-9/_.-]{1,200}$'::text) AND (secret_ref !~ '\.\.'::text)))`
+- `CHECK (((status_url ~ '^https://[a-z0-9.-]+(:[0-9]{2,5})?(/[A-Za-z0-9._~/-]*)?$'::text) AND (length(status_url) <= 500)))`
+- `CHECK (((url ~ '^https://[a-z0-9.-]+(:[0-9]{2,5})?(/[A-Za-z0-9._~/-]*)?$'::text) AND (length(url) <= 500)))`
+- `CHECK (((verify_window_minutes >= 5) AND (verify_window_minutes <= 10080)))`
+- `CHECK ((idempotent OR (max_attempts = 1)))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((state = ANY (ARRAY['ACTIVE'::text, 'DISABLED'::text])))`
+- `CHECK ((verify = ANY (ARRAY['none'::text, 'lookup'::text, 'callback'::text, 'lookup_or_callback'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, operation) (operation_endpoint_pkey)`
+
+Triggers: never_removed, operator_write, record_change
+
+## app.operation_evidence
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| operation_id | uuid | no |  |
+| source | text | no |  |
+| result | text | no |  |
+| reference | text | yes |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operation(tenant_id, id)`
+- `CHECK ((reference ~ '^[A-Za-z0-9_.:/-]{1,200}$'::text))`
+- `CHECK ((result = ANY (ARRAY['completed'::text, 'failed'::text, 'pending'::text, 'not_found'::text, 'unreadable'::text, 'contradiction'::text])))`
+- `CHECK ((source = ANY (ARRAY['lookup'::text, 'callback'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, operation_id, seq) (operation_evidence_of)`
+- `btree (tenant_id, seq) (operation_evidence_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.operation_health
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation | text | no |  |
+| failures | integer | no |  |
+| open_until | timestamp with time zone | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation)`
+
+Indexes:
+
+- `btree (tenant_id, operation) (operation_health_pkey)`
+
+Triggers: guard
+
+## app.operation_rule
+
+Owner: policy
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation | text | no |  |
+| version | integer | no |  |
+| enabled | boolean | no |  |
+| max_amount_minor | bigint | yes |  |
+| currency | text | yes |  |
+| approvals_required | integer | no |  |
+| approval_ttl_minutes | integer | no |  |
+| max_per_day | integer | no |  |
+| reason | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation, version)`
+- `FOREIGN KEY (operation) REFERENCES ai.operation_type(operation)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((approval_ttl_minutes >= 5) AND (approval_ttl_minutes <= 10080)))`
+- `CHECK (((approvals_required >= 1) AND (approvals_required <= 5)))`
+- `CHECK (((max_per_day >= 0) AND (max_per_day <= 10000)))`
+- `CHECK ((currency ~ '^[A-Z]{3}$'::text))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((max_amount_minor > 0))`
+
+Indexes:
+
+- `btree (tenant_id, operation, version) (operation_rule_pkey)`
+
+Triggers: guard
+
+## app.operation_suggestion
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| operation | text | no |  |
+| payload | jsonb | yes |  |
+| note | text | yes |  |
+| receipt_id | uuid | yes |  |
+| task_id | uuid | yes |  |
+| state | text | no | 'open'::text |
+| decided_by | uuid | yes |  |
+| decided_at | timestamp with time zone | yes |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (operation) REFERENCES ai.operation_type(operation)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((length(note) <= 500))`
+- `CHECK ((state = ANY (ARRAY['open'::text, 'accepted'::text, 'dismissed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (operation_suggestion_pkey)`
+
+Triggers: guard, guard_purge, guard_update
+
+## app.operation_verification
+
+Owner: execution
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| operation_id | uuid | no |  |
+| verdict | text | no |  |
+| evidence | text | no |  |
+| verified_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operation(tenant_id, id)`
+- `CHECK (((length(btrim(evidence)) >= 10) AND (length(btrim(evidence)) <= 1000)))`
+- `CHECK ((verdict = ANY (ARRAY['confirmed'::text, 'not_confirmed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, seq) (operation_verification_pkey)`
+
+Triggers: guard, zz_evidence
 
 ## app.policy_decision
 
@@ -1816,7 +5525,204 @@ Indexes:
 
 - `btree (tenant_id, id) (policy_decision_pkey)`
 
-Triggers: never_rewritten
+Triggers: never_rewritten, zz_evidence
+
+## app.privacy_deletion
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation_id | uuid | no |  |
+| request_id | uuid | no |  |
+| target_system | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation_id)`
+- `FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operation(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, request_id) REFERENCES app.privacy_request(tenant_id, id)`
+- `CHECK ((target_system ~ '^[A-Za-z0-9_.-]{2,60}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, request_id) (privacy_deletion_by_request)`
+- `btree (tenant_id, operation_id) (privacy_deletion_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.privacy_disclosure
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| kind | text | no |  |
+| request_id | uuid | yes |  |
+| taken_by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((kind = ANY (ARRAY['access_package'::text, 'evidence_package'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (privacy_disclosure_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.privacy_request
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| kind | text | no |  |
+| customer_id | uuid | yes |  |
+| received_via | text | no |  |
+| requester | text | no |  |
+| jurisdiction | text | no |  |
+| due_on | date | no |  |
+| due_basis | text | no |  |
+| state | text | no | 'received'::text |
+| verification | text | yes |  |
+| verified_by | uuid | yes |  |
+| decision_note | text | yes |  |
+| approved_by | uuid | yes |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+| closed_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
+- `CHECK (((length(btrim(decision_note)) >= 10) AND (length(btrim(decision_note)) <= 1000)))`
+- `CHECK (((length(btrim(due_basis)) >= 10) AND (length(btrim(due_basis)) <= 300)))`
+- `CHECK (((length(btrim(received_via)) >= 2) AND (length(btrim(received_via)) <= 60)))`
+- `CHECK (((length(btrim(verification)) >= 10) AND (length(btrim(verification)) <= 500)))`
+- `CHECK (((length(jurisdiction) >= 2) AND (length(jurisdiction) <= 10)))`
+- `CHECK ((kind = ANY (ARRAY['access'::text, 'rectification'::text, 'erasure'::text, 'restriction'::text, 'objection'::text, 'portability'::text, 'consent_withdrawal'::text, 'information'::text])))`
+- `CHECK ((requester = ANY (ARRAY['subject'::text, 'representative'::text])))`
+- `CHECK ((state = ANY (ARRAY['received'::text, 'verified'::text, 'in_review'::text, 'approved'::text, 'rejected'::text, 'executing'::text, 'closed'::text, 'partially_fulfilled'::text, 'withdrawn'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (privacy_request_pkey)`
+
+Triggers: guard, zz_deletions, zz_evidence
+
+## app.privacy_step
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| request_id | uuid | no |  |
+| system | text | no |  |
+| status | text | no |  |
+| evidence | text | yes |  |
+| found | integer | yes |  |
+| updated_by | uuid | no |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, request_id, system)`
+- `FOREIGN KEY (tenant_id, request_id) REFERENCES app.privacy_request(tenant_id, id)`
+- `CHECK ((length(evidence) <= 500))`
+- `CHECK ((status = ANY (ARRAY['pending'::text, 'verified'::text, 'attested'::text, 'blocked_hold'::text, 'awaiting_external'::text, 'not_applicable'::text])))`
+- `CHECK ((system ~ '^[a-z_]{2,40}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, request_id, system) (privacy_step_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.processing_restriction
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| customer_id | uuid | no |  |
+| processing | text | no |  |
+| restricted | boolean | no |  |
+| basis | text | no |  |
+| recorded_by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
+- `CHECK (((length(btrim(basis)) >= 10) AND (length(btrim(basis)) <= 500)))`
+- `CHECK ((processing = ANY (ARRAY['ai_processing'::text, 'reply_send'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, seq) (processing_restriction_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.reply_contact
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation_id | uuid | no |  |
+| receipt_id | uuid | no |  |
+| channel | text | no |  |
+| customer_id | uuid | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation_id, receipt_id)`
+- `CHECK ((channel = ANY (ARRAY['webhook'::text, 'email'::text, 'sms'::text, 'voice'::text, 'social'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, operation_id, receipt_id) (reply_contact_pkey)`
+
+## app.reply_fallback
+
+Owner: continuity
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| operation_id | uuid | no |  |
+| primary_id | uuid | no |  |
+| created_by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, operation_id)`
+- `CHECK ((primary_id <> operation_id))`
+
+Indexes:
+
+- `btree (tenant_id, operation_id) (reply_fallback_pkey)`
+
+Triggers: guard
 
 ## app.role_assignment
 
@@ -1847,7 +5753,7 @@ Indexes:
 - `btree (tenant_id, membership_id, role) WHERE (state = 'active'::text) (role_assignment_one_active)`
 - `btree (tenant_id, id) (role_assignment_pkey)`
 
-Triggers: admin_change_role_assignment, keep_administrator, role_assignment_audit, role_assignment_authorize, role_assignment_guard, role_assignment_no_truncate
+Triggers: admin_change_role_assignment, keep_administrator, revocation_waits, role_assignment_audit, role_assignment_authorize, role_assignment_guard, role_assignment_no_truncate
 
 ## app.security_event
 
@@ -1876,7 +5782,7 @@ Indexes:
 - `btree (tenant_id, actor_principal, occurred_at) WHERE (event_type = 'access.denied'::text) (security_event_denials)`
 - `btree (tenant_id, id) (security_event_pkey)`
 
-Triggers: security_event_rows, security_event_truncate
+Triggers: retention_remove, security_event_rows, security_event_truncate, zz_evidence
 
 ## app.send_policy
 
@@ -1905,6 +5811,1070 @@ Indexes:
 - `btree (tenant_id, version) (send_policy_pkey)`
 
 Triggers: guard
+
+## app.support_calendar
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| name | text | no |  |
+| timezone | text | no |  |
+| hours | jsonb | no |  |
+| holidays | date[] | no | '{}'::date[] |
+| version | integer | no | 1 |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80)))`
+
+Indexes:
+
+- `btree (tenant_id, id) (support_calendar_pkey)`
+
+Triggers: a_config, config_after
+
+## app.support_case
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| number | bigint | no |  |
+| reference | text | no |  |
+| state | text | no | 'new'::text |
+| outcome | text | yes |  |
+| subject | text | yes |  |
+| origin | text | no |  |
+| connection_id | uuid | yes |  |
+| sender_sha256 | text | yes |  |
+| customer_id | uuid | yes |  |
+| category_id | uuid | yes |  |
+| queue_id | uuid | yes |  |
+| assigned_to | uuid | yes |  |
+| impact | smallint | no | 2 |
+| urgency | smallint | no | 2 |
+| risk_flags | text[] | no | '{}'::text[] |
+| priority | smallint | no | 3 |
+| priority_override | boolean | no | false |
+| language | text | yes |  |
+| sla | jsonb | yes |  |
+| first_response_due | timestamp with time zone | yes |  |
+| resolution_due | timestamp with time zone | yes |  |
+| first_responded_at | timestamp with time zone | yes |  |
+| paused_at | timestamp with time zone | yes |  |
+| remaining_minutes | integer | yes |  |
+| warned_at | timestamp with time zone | yes |  |
+| response_breached_at | timestamp with time zone | yes |  |
+| resolution_breached_at | timestamp with time zone | yes |  |
+| created_at | timestamp with time zone | no | now() |
+| updated_at | timestamp with time zone | no | now() |
+| last_activity_at | timestamp with time zone | no | now() |
+| resolved_at | timestamp with time zone | yes |  |
+| closed_at | timestamp with time zone | yes |  |
+| reopen_count | integer | no | 0 |
+| reopened_at | timestamp with time zone | yes |  |
+| version | integer | no | 1 |
+
+Constraints:
+
+- `UNIQUE (tenant_id, number)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, category_id) REFERENCES app.support_category(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, queue_id) REFERENCES app.support_queue(tenant_id, id)`
+- `CHECK (((impact >= 1) AND (impact <= 4)))`
+- `CHECK (((priority >= 1) AND (priority <= 4)))`
+- `CHECK (((urgency >= 1) AND (urgency <= 4)))`
+- `CHECK ((language ~ '^[a-z]{2,3}$'::text))`
+- `CHECK ((length(subject) <= 200))`
+- `CHECK ((origin = ANY (ARRAY['message'::text, 'agent'::text])))`
+- `CHECK ((outcome = ANY (ARRAY['resolved'::text, 'duplicate'::text, 'merged'::text, 'invalid'::text, 'no_response'::text])))`
+- `CHECK ((risk_flags <@ ARRAY['security'::text, 'safety'::text, 'payment_dispute'::text, 'fraud'::text, 'data_exposure'::text, 'legal'::text, 'account_compromise'::text]))`
+- `CHECK ((state = ANY (ARRAY['new'::text, 'open'::text, 'in_progress'::text, 'waiting_customer'::text, 'waiting_internal'::text, 'waiting_external'::text, 'resolution_proposed'::text, 'resolved'::text, 'closed'::text, 'cancelled'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, resolution_due) WHERE (state <> ALL (ARRAY['resolved'::text, 'closed'::text, 'cancelled'::text])) (support_case_due)`
+- `btree (tenant_id, assigned_to, state) (support_case_mine)`
+- `btree (tenant_id, id) (support_case_pkey)`
+- `btree (tenant_id, queue_id, state, priority, created_at) (support_case_queue)`
+- `btree (tenant_id, connection_id, sender_sha256, last_activity_at) (support_case_sender)`
+- `btree (tenant_id, number) (support_case_tenant_id_number_key)`
+
+Triggers: a_case_guard, case_after
+
+## app.support_category
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| code | text | no |  |
+| name | text | no |  |
+| parent_id | uuid | yes |  |
+| queue_id | uuid | yes |  |
+| impact | smallint | no | 2 |
+| needs_verified_action | boolean | no | false |
+| needs_approval | boolean | no | false |
+| needs_customer_informed | boolean | no | true |
+| needs_customer_confirmation | boolean | no | false |
+| active | boolean | no | true |
+| version | integer | no | 1 |
+
+Constraints:
+
+- `UNIQUE (tenant_id, code)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, parent_id) REFERENCES app.support_category(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, queue_id) REFERENCES app.support_queue(tenant_id, id)`
+- `CHECK (((impact >= 1) AND (impact <= 4)))`
+- `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80)))`
+- `CHECK ((code ~ '^[a-z0-9_.]{2,60}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (support_category_pkey)`
+- `btree (tenant_id, code) (support_category_tenant_id_code_key)`
+
+Triggers: a_config, config_after
+
+## app.support_config_change
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| table_name | text | no |  |
+| operation | text | no |  |
+| detail | jsonb | no |  |
+| actor | uuid | yes |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+
+Indexes:
+
+- `btree (tenant_id, seq) (support_config_change_pkey)`
+
+Triggers: append_only, zz_evidence
+
+## app.support_counter
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| last | bigint | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id) (support_counter_pkey)`
+
+## app.support_queue
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| name | text | no |  |
+| restricted | boolean | no | false |
+| calendar_id | uuid | yes |  |
+| assignment | text | no | 'manual'::text |
+| capacity | integer | no | 20 |
+| required_skill | text | yes |  |
+| escalation_queue_id | uuid | yes |  |
+| active | boolean | no | true |
+| version | integer | no | 1 |
+
+Constraints:
+
+- `UNIQUE (tenant_id, name)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, calendar_id) REFERENCES app.support_calendar(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, escalation_queue_id) REFERENCES app.support_queue(tenant_id, id)`
+- `CHECK (((capacity >= 1) AND (capacity <= 500)))`
+- `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80)))`
+- `CHECK ((assignment = ANY (ARRAY['manual'::text, 'least_loaded'::text])))`
+- `CHECK ((required_skill ~ '^[a-z0-9_:-]{1,40}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (support_queue_pkey)`
+- `btree (tenant_id, name) (support_queue_tenant_id_name_key)`
+
+Triggers: a_config, config_after
+
+## app.support_queue_member
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| queue_id | uuid | no |  |
+| principal_id | uuid | no |  |
+| skills | text[] | no | '{}'::text[] |
+| available | boolean | no | true |
+| last_assigned_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, queue_id, principal_id)`
+- `FOREIGN KEY (tenant_id, queue_id) REFERENCES app.support_queue(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, queue_id, principal_id) (support_queue_member_pkey)`
+
+Triggers: a_config, config_after
+
+## app.support_settings
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| auto_intake | boolean | no | false |
+| intake_since | timestamp with time zone | yes |  |
+| reopen_days | integer | no | 14 |
+| default_queue_id | uuid | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, default_queue_id) REFERENCES app.support_queue(tenant_id, id)`
+- `CHECK (((reopen_days >= 0) AND (reopen_days <= 365)))`
+
+Indexes:
+
+- `btree (tenant_id) (support_settings_pkey)`
+
+Triggers: a_config, config_after
+
+## app.support_sla
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| priority | smallint | no |  |
+| first_response_minutes | integer | no |  |
+| resolution_minutes | integer | no |  |
+| warning_percent | smallint | no | 80 |
+| pause_on_customer | boolean | no | true |
+| pause_on_external | boolean | no | false |
+| version | integer | no | 1 |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, priority)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((first_response_minutes >= 1) AND (first_response_minutes <= 525600)))`
+- `CHECK (((priority >= 1) AND (priority <= 4)))`
+- `CHECK (((resolution_minutes >= 1) AND (resolution_minutes <= 525600)))`
+- `CHECK (((warning_percent >= 1) AND (warning_percent <= 99)))`
+
+Indexes:
+
+- `btree (tenant_id, priority) (support_sla_pkey)`
+
+Triggers: a_config, config_after
+
+## app.support_sweep
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| at | timestamp with time zone | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id) (support_sweep_pkey)`
+
+## app.support_template
+
+Owner: support
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| name | text | no |  |
+| language | text | no |  |
+| body | text | no |  |
+| active | boolean | no | true |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(body) >= 1) AND (length(body) <= 4000)))`
+- `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80)))`
+- `CHECK ((language ~ '^[a-z]{2,3}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (support_template_pkey)`
+
+Triggers: a_config, config_after
+
+## app.usage_counter
+
+Owner: commercial
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| entitlement | text | no |  |
+| period_start | timestamp with time zone | no |  |
+| used | bigint | no | 0 |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, entitlement, period_start)`
+
+Indexes:
+
+- `btree (tenant_id, entitlement, period_start) (usage_counter_pkey)`
+
+## app.usage_event
+
+Owner: commercial
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| meter | text | no |  |
+| meter_version | integer | no | 1 |
+| quantity | bigint | no |  |
+| source | text | no |  |
+| occurred_at | timestamp with time zone | no | now() |
+| recorded_at | timestamp with time zone | no | clock_timestamp() |
+| corrects | uuid | yes |  |
+| reason | text | yes |  |
+| actor | uuid | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, meter, source)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 300)))`
+- `CHECK ((length(source) <= 120))`
+- `CHECK ((quantity <> 0))`
+
+Indexes:
+
+- `btree (tenant_id, meter, occurred_at) (usage_by_period)`
+- `btree (tenant_id, id) (usage_event_pkey)`
+- `btree (tenant_id, meter, source) (usage_event_tenant_id_meter_source_key)`
+
+Triggers: guard
+
+## app.usage_peak
+
+Owner: commercial
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| entitlement | text | no |  |
+| period_start | timestamp with time zone | no |  |
+| peak | bigint | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, entitlement, period_start)`
+
+Indexes:
+
+- `btree (tenant_id, entitlement, period_start) (usage_peak_pkey)`
+
+## app.usage_reservation
+
+Owner: commercial
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| entitlement | text | no |  |
+| source | text | no |  |
+| period_start | timestamp with time zone | no |  |
+| state | text | no | 'reserved'::text |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, entitlement, source)`
+- `CHECK ((length(source) <= 120))`
+- `CHECK ((state = ANY (ARRAY['reserved'::text, 'consumed'::text, 'released'::text, 'refused'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, entitlement, source) (usage_reservation_pkey)`
+
+Triggers: announce
+
+## app.voice_campaign
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| name | text | no |  |
+| purpose | text | no |  |
+| status | text | no | 'draft'::text |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((length(btrim(name)) >= 3) AND (length(btrim(name)) <= 120)))`
+- `CHECK ((purpose ~ '^[a-z0-9_.-]{2,60}$'::text))`
+- `CHECK ((status = ANY (ARRAY['draft'::text, 'suspended'::text, 'closed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (voice_campaign_pkey)`
+
+## app.voice_handover
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| session_id | uuid | no |  |
+| state | text | no | 'requested'::text |
+| reason | text | no |  |
+| queue | text | yes |  |
+| requested_by | uuid | no |  |
+| accepted_by | uuid | yes |  |
+| outcome | text | yes |  |
+| requested_at | timestamp with time zone | no | now() |
+| accepted_at | timestamp with time zone | yes |  |
+| ended_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.voice_session(tenant_id, id)`
+- `CHECK ((length(queue) <= 60))`
+- `CHECK ((outcome ~ '^[a-z_]{2,60}$'::text))`
+- `CHECK ((reason ~ '^[a-z_]{2,60}$'::text))`
+- `CHECK ((state = ANY (ARRAY['requested'::text, 'accepted'::text, 'completed'::text, 'failed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, session_id) WHERE (state = ANY (ARRAY['requested'::text, 'accepted'::text])) (voice_handover_open)`
+- `btree (tenant_id, id) (voice_handover_pkey)`
+
+Triggers: zz_evidence
+
+## app.voice_language_decision
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| session_id | uuid | no |  |
+| seq | integer | no |  |
+| language | text | no |  |
+| outcome | text | no |  |
+| source | text | no |  |
+| evidence | jsonb | no |  |
+| reason | text | no |  |
+| overrides | integer | yes |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, session_id, seq)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.voice_session(tenant_id, id)`
+- `CHECK (((jsonb_typeof(evidence) = 'array'::text) AND (octet_length((evidence)::text) <= 8192)))`
+- `CHECK ((language ~ '^[a-z]{2,3}$'::text))`
+- `CHECK ((outcome = ANY (ARRAY['selected'::text, 'confirm'::text, 'fallback'::text, 'human'::text])))`
+- `CHECK ((reason ~ '^[a-z_]{2,60}$'::text))`
+- `CHECK ((source = ANY (ARRAY['explicit_request'::text, 'profile_preference'::text, 'confirmed_previous'::text, 'tenant_record'::text, 'speech_identification'::text, 'conversation_behaviour'::text, 'interaction_history'::text, 'tenant_default'::text, 'fallback_portfolio'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, session_id, seq) (voice_language_decision_pkey)`
+
+Triggers: zz_evidence
+
+## app.voice_operation
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| session_id | uuid | no |  |
+| operation_id | uuid | no |  |
+| linked_by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, session_id, operation_id)`
+- `FOREIGN KEY (tenant_id, operation_id) REFERENCES app.operation(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.voice_session(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, session_id, operation_id) (voice_operation_pkey)`
+
+Triggers: zz_evidence
+
+## app.voice_provider_event
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| provider | text | no |  |
+| event_id | text | no |  |
+| session_id | uuid | no |  |
+| type | text | no |  |
+| sequence | bigint | yes |  |
+| occurred_at | timestamp with time zone | no |  |
+| received_at | timestamp with time zone | no | now() |
+| body_sha256 | text | no |  |
+| result | text | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, provider, event_id)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.voice_session(tenant_id, id)`
+- `CHECK ((body_sha256 ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((event_id ~ '^[A-Za-z0-9._:-]{4,128}$'::text))`
+- `CHECK ((result = ANY (ARRAY['applied'::text, 'stale'::text])))`
+- `CHECK ((type = ANY (ARRAY['ringing'::text, 'answered'::text, 'media_started'::text, 'media_lost'::text, 'media_resumed'::text, 'transfer_started'::text, 'transfer_completed'::text, 'transfer_failed'::text, 'ended'::text, 'failed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, provider, event_id) (voice_provider_event_pkey)`
+
+## app.voice_session
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| direction | text | no |  |
+| state | text | no | 'created'::text |
+| state_version | integer | no | 1 |
+| announced | integer | no | 0 |
+| provider | text | no |  |
+| provider_ref | text | yes |  |
+| provider_sequence | bigint | yes |  |
+| endpoint | text | yes |  |
+| customer_id | uuid | yes |  |
+| assurance | text | no | 'none'::text |
+| conversation_id | uuid | yes |  |
+| campaign_id | uuid | yes |  |
+| recording | text | no | 'off'::text |
+| request_key | text | no |  |
+| request_sha256 | text | no |  |
+| correlation_id | uuid | no | gen_random_uuid() |
+| end_reason | text | yes |  |
+| reconciliation | text | yes |  |
+| opened_by | uuid | yes |  |
+| created_at | timestamp with time zone | no | now() |
+| connected_at | timestamp with time zone | yes |  |
+| progressed_at | timestamp with time zone | no | now() |
+| ended_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (provider, provider_ref)`
+- `UNIQUE (tenant_id, request_key)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (provider) REFERENCES platform.voice_provider(code)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, campaign_id) REFERENCES app.voice_campaign(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, conversation_id) REFERENCES app.conversation(tenant_id, id)`
+- `FOREIGN KEY (tenant_id, customer_id) REFERENCES app.customer_entity(tenant_id, id)`
+- `CHECK (((assurance = 'none'::text) OR (customer_id IS NOT NULL)))`
+- `CHECK (((ended_at IS NOT NULL) = (state = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text]))))`
+- `CHECK ((assurance = ANY (ARRAY['none'::text, 'claimed'::text])))`
+- `CHECK ((direction = ANY (ARRAY['inbound'::text, 'outbound'::text])))`
+- `CHECK ((end_reason ~ '^[a-z_]{2,40}$'::text))`
+- `CHECK ((endpoint ~ '^\+[1-9][0-9]{6,14}$'::text))`
+- `CHECK ((length(reconciliation) <= 500))`
+- `CHECK ((provider_ref ~ '^[A-Za-z0-9._:-]{4,128}$'::text))`
+- `CHECK ((recording = 'off'::text))`
+- `CHECK ((request_key ~ '^[A-Za-z0-9._:-]{8,128}$'::text))`
+- `CHECK ((state = ANY (ARRAY['created'::text, 'initializing'::text, 'ringing'::text, 'connected'::text, 'active'::text, 'interrupted'::text, 'transferring'::text, 'terminating'::text, 'completed'::text, 'failed'::text, 'cancelled'::text, 'unknown'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, progressed_at) WHERE (state <> ALL (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text])) (voice_session_open)`
+- `btree (tenant_id, id) (voice_session_pkey)`
+- `btree (provider, provider_ref) (voice_session_provider_provider_ref_key)`
+- `btree (tenant_id, request_key) (voice_session_tenant_id_request_key_key)`
+- `btree (tenant_id) WHERE (announced < state_version) (voice_session_unannounced)`
+
+Triggers: guard, sandbox_block, zz_commercial_voice, zz_evidence, zz_evidence_state
+
+## app.voice_turn
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| session_id | uuid | no |  |
+| seq | integer | no |  |
+| speaker | text | no |  |
+| language | text | yes |  |
+| provider | text | yes |  |
+| model_version | text | yes |  |
+| agent | text | yes |  |
+| interrupted | boolean | no | false |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, session_id, seq)`
+- `FOREIGN KEY (tenant_id, session_id) REFERENCES app.voice_session(tenant_id, id)`
+- `CHECK ((agent ~ '^[a-z0-9_]{2,60}@[0-9]{1,4}$'::text))`
+- `CHECK ((language ~ '^[a-z]{2,3}$'::text))`
+- `CHECK ((length(model_version) <= 60))`
+- `CHECK ((seq >= 1))`
+- `CHECK ((speaker = ANY (ARRAY['customer'::text, 'agent'::text, 'human'::text, 'system'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, session_id, seq) (voice_turn_pkey)`
+
+## app.webhook_delivery
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| endpoint_id | uuid | no |  |
+| event_id | uuid | no |  |
+| type | text | no |  |
+| body | jsonb | no |  |
+| state | text | no | 'pending'::text |
+| attempts | integer | no | 0 |
+| next_at | timestamp with time zone | no | now() |
+| last_status | integer | yes |  |
+| last_code | text | yes |  |
+| created_at | timestamp with time zone | no | now() |
+| delivered_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, endpoint_id, event_id)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, endpoint_id) REFERENCES app.webhook_endpoint(tenant_id, id)`
+- `CHECK ((length(last_code) <= 40))`
+- `CHECK ((state = ANY (ARRAY['pending'::text, 'delivered'::text, 'exhausted'::text, 'cancelled'::text])))`
+
+Indexes:
+
+- `btree (next_at) WHERE (state = 'pending'::text) (webhook_delivery_due)`
+- `btree (tenant_id, id) (webhook_delivery_pkey)`
+- `btree (tenant_id, endpoint_id, event_id) (webhook_delivery_tenant_id_endpoint_id_event_id_key)`
+
+## app.webhook_endpoint
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| url | text | no |  |
+| events | text[] | no |  |
+| state | text | no | 'active'::text |
+| secret_version | integer | no | 1 |
+| previous_until | timestamp with time zone | yes |  |
+| failures | integer | no | 0 |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((cardinality(events) > 0) AND (events <@ ARRAY['message.received'::text, 'action.state_changed'::text, 'workflow.finished'::text])))`
+- `CHECK (((url ~ '^https://[^\s@#]+$'::text) AND (length(url) <= 408)))`
+- `CHECK ((state = ANY (ARRAY['active'::text, 'paused'::text, 'removed'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (webhook_endpoint_pkey)`
+
+Triggers: guard
+
+## app.workflow_approval
+
+Owner: approval
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| run_id | uuid | no |  |
+| step | integer | no |  |
+| decision | text | no |  |
+| decided_by | uuid | no |  |
+| reason | text | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 1000)))`
+- `CHECK ((decision = ANY (ARRAY['approved'::text, 'rejected'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, run_id, step, decided_by) (workflow_approval_once)`
+- `btree (tenant_id, seq) (workflow_approval_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.workflow_definition
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| name | text | no |  |
+| version | integer | no |  |
+| steps | jsonb | no |  |
+| reason | text | no |  |
+| created_by | uuid | no |  |
+| created_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, name, version)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((name ~ '^[a-z][a-z0-9_-]{1,59}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, name, version) (workflow_definition_pkey)`
+
+Triggers: guard, zz_managed
+
+## app.workflow_fault
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| run_id | uuid | no |  |
+| failures | integer | no |  |
+| code | text | yes |  |
+| next_attempt_at | timestamp with time zone | no |  |
+| quarantined | boolean | no |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, run_id)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.workflow_run(tenant_id, id)`
+- `CHECK ((length(code) <= 40))`
+
+Indexes:
+
+- `btree (tenant_id, run_id) (workflow_fault_pkey)`
+
+Triggers: guard
+
+## app.workflow_history
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| seq | bigint | no | identity |
+| run_id | uuid | no |  |
+| step | integer | no |  |
+| state | text | no |  |
+| code | text | yes |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, seq)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.workflow_run(tenant_id, id)`
+
+Indexes:
+
+- `btree (tenant_id, seq) (workflow_history_pkey)`
+
+Triggers: guard, zz_evidence
+
+## app.workflow_run
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| name | text | no |  |
+| version | integer | no |  |
+| steps | jsonb | no |  |
+| payload | jsonb | yes |  |
+| state | text | no |  |
+| current_step | integer | no | 0 |
+| resume_at | timestamp with time zone | yes |  |
+| outcome_code | text | yes |  |
+| started_by | uuid | no |  |
+| reason | text | no |  |
+| created_at | timestamp with time zone | no | now() |
+| finished_at | timestamp with time zone | yes |  |
+| start_key | text | yes |  |
+| deadline_at | timestamp with time zone | yes |  |
+| suspended_at | timestamp with time zone | yes |  |
+| suspended_by | uuid | yes |  |
+| compensates | uuid | yes |  |
+| subject_id | uuid | yes |  |
+| consumed_events | uuid[] | no | '{}'::uuid[] |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id, name, version) REFERENCES app.workflow_definition(tenant_id, name, version)`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((outcome_code ~ '^[a-z0-9_]{1,40}$'::text))`
+- `CHECK ((start_key ~ '^[A-Za-z0-9_.:-]{8,200}$'::text))`
+- `CHECK ((state = ANY (ARRAY['running'::text, 'waiting_action'::text, 'waiting_approval'::text, 'waiting_time'::text, 'waiting_decision'::text, 'waiting_signal'::text, 'waiting_task'::text, 'waiting_event'::text, 'waiting_branch'::text, 'waiting_parallel'::text, 'needs_attention'::text, 'succeeded'::text, 'failed'::text, 'cancelled'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, compensates) WHERE ((compensates IS NOT NULL) AND (state <> ALL (ARRAY['failed'::text, 'cancelled'::text]))) (workflow_one_compensation)`
+- `btree (state, resume_at) WHERE (state <> ALL (ARRAY['succeeded'::text, 'failed'::text, 'cancelled'::text])) (workflow_queue)`
+- `btree (tenant_id, id) (workflow_run_pkey)`
+- `btree (tenant_id, start_key) WHERE (start_key IS NOT NULL) (workflow_run_start_key)`
+
+Triggers: a_compensation_waits, guard, never_removed, record, record_new, recorded, zz_commercial_runs, zz_evidence, zz_evidence_state
+
+## app.workflow_signal
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| run_id | uuid | no |  |
+| name | text | no |  |
+| idempotency_key | text | no |  |
+| note | text | yes |  |
+| sent_by | uuid | no |  |
+| received_at | timestamp with time zone | no | now() |
+| consumed_step | integer | yes |  |
+
+Constraints:
+
+- `UNIQUE (tenant_id, run_id, idempotency_key)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.workflow_run(tenant_id, id)`
+- `CHECK ((idempotency_key ~ '^[A-Za-z0-9_.:-]{8,200}$'::text))`
+- `CHECK ((length(note) <= 500))`
+- `CHECK ((name ~ '^[a-z][a-z0-9_]{1,59}$'::text))`
+
+Indexes:
+
+- `btree (tenant_id, id) (workflow_signal_pkey)`
+- `btree (tenant_id, run_id, idempotency_key) (workflow_signal_tenant_id_run_id_idempotency_key_key)`
+
+Triggers: guard, zz_evidence
+
+## app.workflow_task
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| id | uuid | no | gen_random_uuid() |
+| run_id | uuid | no |  |
+| step | integer | no |  |
+| title | text | no |  |
+| state | text | no | 'open'::text |
+| claimed_by | uuid | yes |  |
+| outcome | text | yes |  |
+| note | text | yes |  |
+| completed_by | uuid | yes |  |
+| completed_at | timestamp with time zone | yes |  |
+| due_at | timestamp with time zone | no |  |
+| created_at | timestamp with time zone | no | now() |
+| item | integer | no | 0 |
+
+Constraints:
+
+- `UNIQUE (tenant_id, run_id, step, item)`
+- `PRIMARY KEY (tenant_id, id)`
+- `FOREIGN KEY (tenant_id, run_id) REFERENCES app.workflow_run(tenant_id, id)`
+- `CHECK ((length(note) <= 1000))`
+- `CHECK ((outcome = ANY (ARRAY['done'::text, 'declined'::text])))`
+- `CHECK ((state = ANY (ARRAY['open'::text, 'claimed'::text, 'completed'::text, 'expired'::text, 'cancelled'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, id) (workflow_task_pkey)`
+- `btree (tenant_id, run_id, step, item) (workflow_task_step_item_key)`
+
+Triggers: guard, zz_evidence_state
+
+## app.workflow_version_state
+
+Owner: workflow
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| name | text | no |  |
+| version | integer | no |  |
+| state | text | no |  |
+| changed_by | uuid | no |  |
+| changed_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, name, version)`
+- `FOREIGN KEY (tenant_id, name, version) REFERENCES app.workflow_definition(tenant_id, name, version)`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'active'::text, 'retired'::text])))`
+
+Indexes:
+
+- `btree (tenant_id, name, version) (workflow_version_state_pkey)`
+
+Triggers: guard
+
+## app.workspace_person
+
+Owner: workspace
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| principal_id | uuid | no |  |
+| display_name | text | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, principal_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((display_name = btrim(display_name)) AND ((length(display_name) >= 2) AND (length(display_name) <= 60))))`
+
+Indexes:
+
+- `btree (tenant_id, lower(display_name)) (workspace_person_name)`
+- `btree (tenant_id, principal_id) (workspace_person_pkey)`
+
+## app.workspace_preference
+
+Owner: workspace
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| principal_id | uuid | no |  |
+| muted | text[] | no | '{}'::text[] |
+| refresh_seconds | integer | no | 30 |
+| saved_views | jsonb | no | '[]'::jsonb |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id, principal_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((jsonb_typeof(saved_views) = 'array'::text) AND (octet_length((saved_views)::text) <= 4000)))`
+- `CHECK (((refresh_seconds >= 15) AND (refresh_seconds <= 600)))`
+- `CHECK ((muted <@ ARRAY['assigned'::text, 'customer_reply'::text, 'reopened'::text, 'mention'::text, 'request_answered'::text]))`
+
+Indexes:
+
+- `btree (tenant_id, principal_id) (workspace_preference_pkey)`
+
+## app.workspace_settings
+
+Owner: workspace
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| assist_enabled | boolean | no | true |
+| stale_hours | integer | no | 24 |
+| unassigned_alert | integer | no | 10 |
+| approval_age_hours | integer | no | 4 |
+| version | integer | no | 1 |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((approval_age_hours >= 1) AND (approval_age_hours <= 720)))`
+- `CHECK (((stale_hours >= 1) AND (stale_hours <= 720)))`
+- `CHECK (((unassigned_alert >= 1) AND (unassigned_alert <= 100000)))`
+
+Indexes:
+
+- `btree (tenant_id) (workspace_settings_pkey)`
+
+Triggers: a_settings, zz_evidence
 
 ## app_private.tenant_keys
 
@@ -1997,7 +6967,7 @@ Indexes:
 
 - `btree (id) (admin_change_pkey)`
 
-Triggers: admin_change_rows, admin_change_truncate
+Triggers: admin_change_rows, admin_change_truncate, retention_remove, zz_evidence
 
 ## identity.external_identity
 
@@ -2070,7 +7040,7 @@ Indexes:
 - `btree (principal_id, role) WHERE (revoked_at IS NULL) (platform_role_one_active)`
 - `btree (id) (platform_role_pkey)`
 
-Triggers: platform_role_guard, platform_role_no_truncate
+Triggers: platform_role_guard, platform_role_log, platform_role_no_truncate, revocation_waits
 
 ## identity.principal
 
@@ -2094,7 +7064,7 @@ Indexes:
 
 - `btree (id) (principal_pkey)`
 
-Triggers: keep_administrator, principal_disabled, principal_disabled_is_final, principal_guard, principal_no_truncate
+Triggers: keep_administrator, principal_disabled, principal_disabled_credentials, principal_disabled_is_final, principal_guard, principal_log, principal_no_truncate, revocation_waits
 
 ## identity.privileged_grant
 
@@ -2138,7 +7108,7 @@ Indexes:
 - `btree (requester, tenant_id) WHERE (revoked_at IS NULL) (privileged_grant_lookup)`
 - `btree (id) (privileged_grant_pkey)`
 
-Triggers: privileged_grant_guard, privileged_grant_no_truncate
+Triggers: privileged_grant_guard, privileged_grant_log, privileged_grant_no_truncate, revocation_waits
 
 ## identity.role
 
@@ -2176,6 +7146,66 @@ Indexes:
 
 - `btree (role, permission) (role_permission_pkey)`
 
+## identity.security_log
+
+Owner: BC-02 identity-access
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | bigint | no | identity |
+| occurred_at | timestamp with time zone | no | now() |
+| event_type | text | no |  |
+| principal_id | uuid | yes |  |
+| actor | uuid | yes |  |
+| tenant_id | uuid | yes |  |
+| ref_id | uuid | yes |  |
+| detail | text | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK ((event_type = ANY (ARRAY['signin.failed'::text, 'session.opened'::text, 'session.refreshed'::text, 'session.logout'::text, 'session.replay'::text, 'session.ended'::text, 'session.refresh_refused'::text, 'grant.requested'::text, 'grant.break_glass'::text, 'grant.approved'::text, 'grant.revoked'::text, 'grant.reviewed'::text, 'platform_role.granted'::text, 'platform_role.revoked'::text, 'principal.disabled'::text, 'credential.issued'::text, 'credential.revoked'::text, 'service.refused'::text])))`
+- `CHECK ((length(detail) <= 300))`
+
+Indexes:
+
+- `btree (id) (security_log_pkey)`
+- `btree (event_type, occurred_at) (security_log_recent)`
+- `btree (tenant_id, id) WHERE (tenant_id IS NOT NULL) (security_log_tenant)`
+
+Triggers: retention_remove, security_log_rows, security_log_truncate
+
+## identity.service_credential
+
+Owner: BC-02 identity-access
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| principal_id | uuid | no |  |
+| secret_hash | text | no |  |
+| label | text | no |  |
+| created_at | timestamp with time zone | no | now() |
+| expires_at | timestamp with time zone | no |  |
+| revoked_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `UNIQUE (secret_hash)`
+- `PRIMARY KEY (id)`
+- `FOREIGN KEY (principal_id) REFERENCES identity.principal(id)`
+- `CHECK (((length(btrim(label)) >= 1) AND (length(btrim(label)) <= 100)))`
+- `CHECK ((expires_at > created_at))`
+- `CHECK ((secret_hash ~ '^[0-9a-f]{64}$'::text))`
+
+Indexes:
+
+- `btree (id) (service_credential_pkey)`
+- `btree (principal_id) WHERE (revoked_at IS NULL) (service_credential_principal)`
+- `btree (secret_hash) (service_credential_secret_hash_key)`
+
+Triggers: service_credential_guard, service_credential_log, service_credential_no_truncate
+
 ## identity.session
 
 Owner: BC-02 identity-access
@@ -2200,6 +7230,7 @@ Constraints:
 - `CHECK (((absolute_expires_at > issued_at) AND (absolute_expires_at <= (issued_at + '12:00:00'::interval))))`
 - `CHECK (((idle_seconds >= 1) AND (idle_seconds <= 1800)))`
 - `CHECK ((assurance = ANY (ARRAY['password'::text, 'mfa'::text])))`
+- `CHECK ((cardinality(previous_hashes) <= 1000)) NOT VALID`
 - `CHECK ((current_hash ~ '^[0-9a-f]{64}$'::text))`
 
 Indexes:
@@ -2208,7 +7239,7 @@ Indexes:
 - `btree (id) (session_pkey)`
 - `btree (principal_id) WHERE (revoked_at IS NULL) (session_principal)`
 
-Triggers: session_guard, session_no_truncate, session_requires_active
+Triggers: retention_remove, session_guard, session_log, session_no_truncate, session_requires_active
 
 ## identity_resolution.fact_attribute
 
@@ -2228,6 +7259,392 @@ Constraints:
 Indexes:
 
 - `btree (name) (fact_attribute_pkey)`
+
+## platform.analytics_read
+
+Owner: analytics
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| operator | uuid | no |  |
+| what | text | no |  |
+| at | timestamp with time zone | no | clock_timestamp() |
+
+## platform.app
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| publisher_id | uuid | no |  |
+| name | text | no |  |
+| description | text | no |  |
+| redirect_uris | text[] | no |  |
+| scopes | text[] | no |  |
+| secret_hash | text | no |  |
+| state | text | no | 'draft'::text |
+| created_by | uuid | no |  |
+| reviewed_by | uuid | yes |  |
+| review_note | text | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((cardinality(redirect_uris) >= 1) AND (cardinality(redirect_uris) <= 5)))`
+- `CHECK (((cardinality(scopes) > 0) AND (scopes <@ ARRAY['cases.read'::text, 'cases.write'::text])))`
+- `CHECK (((length(btrim(description)) >= 20) AND (length(btrim(description)) <= 500)))`
+- `CHECK (((length(btrim(name)) >= 2) AND (length(btrim(name)) <= 60)))`
+- `CHECK ((length(review_note) <= 500))`
+- `CHECK ((secret_hash ~ '^[0-9a-f]{64}$'::text))`
+- `CHECK ((state = ANY (ARRAY['draft'::text, 'submitted'::text, 'listed'::text, 'rejected'::text, 'suspended'::text])))`
+
+Indexes:
+
+- `btree (id) (app_pkey)`
+
+Triggers: guard
+
+## platform.deployment_region
+
+Owner: regions
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | boolean | no | true |
+| region | text | no |  |
+| operator | uuid | no |  |
+| db_user | name | no | SESSION_USER |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `FOREIGN KEY (region) REFERENCES platform.region(id)`
+- `CHECK (id)`
+
+Indexes:
+
+- `btree (id) (deployment_region_pkey)`
+
+Triggers: append_only, operator_record
+
+## platform.oauth_code
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| hash | text | no |  |
+| app_id | uuid | no |  |
+| tenant_id | uuid | no |  |
+| client_id | uuid | no |  |
+| redirect_uri | text | no |  |
+| challenge | text | no |  |
+| expires_at | timestamp with time zone | no |  |
+| used_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (hash)`
+- `FOREIGN KEY (app_id) REFERENCES platform.app(id)`
+
+Indexes:
+
+- `btree (hash) (oauth_code_pkey)`
+
+## platform.oauth_token
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| hash | text | no |  |
+| kind | text | no |  |
+| app_id | uuid | no |  |
+| tenant_id | uuid | no |  |
+| client_id | uuid | no |  |
+| family | text | no |  |
+| expires_at | timestamp with time zone | no |  |
+| used_at | timestamp with time zone | yes |  |
+| revoked_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (hash)`
+- `FOREIGN KEY (app_id) REFERENCES platform.app(id)`
+- `CHECK ((kind = ANY (ARRAY['access'::text, 'refresh'::text])))`
+
+Indexes:
+
+- `btree (client_id) (oauth_token_client)`
+- `btree (family) (oauth_token_family)`
+- `btree (hash) (oauth_token_pkey)`
+
+## platform.ops_action
+
+Owner: reliability
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| incident_id | uuid | no |  |
+| description | text | no |  |
+| owner | text | no |  |
+| due_on | date | no |  |
+| evidence | text | yes |  |
+| done_at | timestamp with time zone | yes |  |
+| operator | uuid | no |  |
+| done_by | uuid | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `FOREIGN KEY (incident_id) REFERENCES platform.ops_incident(id)`
+- `CHECK (((length(btrim(description)) >= 10) AND (length(btrim(description)) <= 500)))`
+- `CHECK (((length(btrim(evidence)) >= 20) AND (length(btrim(evidence)) <= 1000)))`
+- `CHECK (((length(btrim(owner)) >= 2) AND (length(btrim(owner)) <= 100)))`
+
+Indexes:
+
+- `btree (incident_id) (ops_action_by_incident)`
+- `btree (id) (ops_action_pkey)`
+
+Triggers: guard, zz_evidence
+
+## platform.ops_incident
+
+Owner: reliability
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| severity | text | no |  |
+| capability | text | no |  |
+| title | text | no |  |
+| state | text | no | 'detected'::text |
+| detected_at | timestamp with time zone | no |  |
+| operator | uuid | no |  |
+| state_by | uuid | yes |  |
+| opened_at | timestamp with time zone | no | now() |
+| closed_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((length(btrim(title)) >= 5) AND (length(btrim(title)) <= 200)))`
+- `CHECK ((capability ~ '^[a-z_]{2,40}$'::text))`
+- `CHECK ((severity = ANY (ARRAY['critical'::text, 'high'::text, 'medium'::text, 'low'::text])))`
+- `CHECK ((state = ANY (ARRAY['detected'::text, 'triaged'::text, 'mitigating'::text, 'recovered'::text, 'verified'::text, 'closed'::text])))`
+
+Indexes:
+
+- `btree (id) (ops_incident_pkey)`
+
+Triggers: guard, zz_evidence
+
+## platform.ops_incident_entry
+
+Owner: reliability
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| seq | bigint | no | identity |
+| incident_id | uuid | no |  |
+| kind | text | no |  |
+| note | text | no |  |
+| operator | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (seq)`
+- `FOREIGN KEY (incident_id) REFERENCES platform.ops_incident(id)`
+- `CHECK (((length(btrim(note)) >= 10) AND (length(btrim(note)) <= 2000)))`
+- `CHECK ((kind = ANY (ARRAY['timeline'::text, 'impact'::text, 'detection'::text, 'root_cause'::text, 'contributing'::text, 'failed_control'::text, 'recovery'::text, 'data_integrity'::text, 'security_privacy'::text, 'customer_impact'::text, 'communication'::text, 'review'::text])))`
+
+Indexes:
+
+- `btree (seq) (ops_incident_entry_pkey)`
+
+Triggers: guard, zz_evidence
+
+## platform.public_event
+
+Owner: developer
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| type | text | no |  |
+| version | integer | no |  |
+| public_type | text | no |  |
+| fields | text[] | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (type, version)`
+
+Indexes:
+
+- `btree (type, version) (public_event_pkey)`
+
+## platform.recovery_exercise
+
+Owner: reliability
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| kind | text | no |  |
+| result | text | no |  |
+| started_at | timestamp with time zone | no |  |
+| finished_at | timestamp with time zone | no |  |
+| restore_point_at | timestamp with time zone | yes |  |
+| reference | text | no |  |
+| operator | uuid | yes |  |
+| recorded_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((length(btrim(reference)) >= 5) AND (length(btrim(reference)) <= 300)))`
+- `CHECK (((operator IS NOT NULL) OR (kind = 'backup'::text)))`
+- `CHECK ((finished_at >= started_at))`
+- `CHECK ((kind = ANY (ARRAY['backup'::text, 'restore_drill'::text, 'restore'::text, 'chaos'::text, 'load'::text])))`
+- `CHECK ((result = ANY (ARRAY['passed'::text, 'failed'::text])))`
+
+Indexes:
+
+- `btree (id) (recovery_exercise_pkey)`
+
+Triggers: guard, zz_evidence
+
+## platform.recovery_hold
+
+Owner: reliability
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | bigint | no | identity |
+| reason | text | no |  |
+| placed_at | timestamp with time zone | no | now() |
+| released_by | uuid | yes |  |
+| released_at | timestamp with time zone | yes |  |
+| release_note | text | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((length(btrim(reason)) >= 10) AND (length(btrim(reason)) <= 500)))`
+- `CHECK (((length(btrim(release_note)) >= 20) AND (length(btrim(release_note)) <= 1000)))`
+
+Indexes:
+
+- `btree (id) (recovery_hold_pkey)`
+
+Triggers: guard, zz_evidence
+
+## platform.region
+
+Owner: regions
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | text | no |  |
+| location | text | no |  |
+| state | text | no | 'provisioning'::text |
+| evidence | text | yes |  |
+| requested_by | uuid | no |  |
+| approved_by | uuid | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((length(btrim(evidence)) >= 20) AND (length(btrim(evidence)) <= 1000)))`
+- `CHECK (((length(btrim(location)) >= 2) AND (length(btrim(location)) <= 100)))`
+- `CHECK ((id ~ '^[a-z]{2}(-[a-z0-9]+){1,3}$'::text))`
+- `CHECK ((state = ANY (ARRAY['provisioning'::text, 'validating'::text, 'active'::text, 'degraded'::text, 'maintenance'::text, 'draining'::text, 'disabled'::text, 'decommissioned'::text])))`
+
+Indexes:
+
+- `btree (id) (region_pkey)`
+
+Triggers: guard
+
+## platform.residency_profile
+
+Owner: regions
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| key | text | no |  |
+| version | integer | no |  |
+| ai_regions | text[] | no | '{}'::text[] |
+| external_delivery | boolean | no |  |
+| note | text | no |  |
+| requested_by | uuid | no |  |
+| approved_by | uuid | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (key, version)`
+- `CHECK (((length(btrim(note)) >= 10) AND (length(btrim(note)) <= 500)))`
+- `CHECK ((key ~ '^[a-z][a-z0-9_]{1,40}$'::text))`
+- `CHECK ((version >= 1))`
+
+Indexes:
+
+- `btree (key, version) (residency_profile_pkey)`
+
+Triggers: guard
+
+## platform.sandbox
+
+Owner: regions
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| parent_id | uuid | no |  |
+| created_by | uuid | no |  |
+| expires_at | timestamp with time zone | no |  |
+| closed_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (parent_id) REFERENCES platform.tenant(id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id) (sandbox_pkey)`
+
+## platform.security_check
+
+Owner: governance
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| operator | uuid | no |  |
+| result | text | no |  |
+| checks | jsonb | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((jsonb_typeof(checks) = 'array'::text) AND (octet_length((checks)::text) <= 12000)))`
+- `CHECK ((result = ANY (ARRAY['passed'::text, 'failed'::text])))`
+
+Indexes:
+
+- `btree (id) (security_check_pkey)`
+
+Triggers: guard, zz_evidence
 
 ## platform.tenant
 
@@ -2290,6 +7707,67 @@ Indexes:
 
 Triggers: tenant_event_guard, tenant_event_no_truncate, tenant_event_origin
 
+## platform.tenant_move
+
+Owner: regions
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| tenant_id | uuid | no |  |
+| from_region | text | no |  |
+| to_region | text | no |  |
+| state | text | no | 'requested'::text |
+| reason | text | no |  |
+| requested_by | uuid | no |  |
+| approved_by | uuid | yes |  |
+| verified | jsonb | yes |  |
+| updated_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `CHECK (((length(btrim(reason)) >= 20) AND (length(btrim(reason)) <= 500)))`
+- `CHECK ((from_region <> to_region))`
+- `CHECK ((state = ANY (ARRAY['requested'::text, 'frozen'::text, 'incoming'::text, 'moved'::text, 'completed'::text, 'aborted'::text])))`
+
+Indexes:
+
+- `btree (tenant_id) WHERE (state = ANY (ARRAY['requested'::text, 'frozen'::text, 'incoming'::text])) (tenant_move_open)`
+- `btree (id) (tenant_move_pkey)`
+
+Triggers: guard
+
+## platform.tenant_region
+
+Owner: regions
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| id | uuid | no | gen_random_uuid() |
+| tenant_id | uuid | no |  |
+| region | text | no |  |
+| profile_key | text | no |  |
+| profile_version | integer | no |  |
+| requested_by | uuid | no |  |
+| approved_by | uuid | yes |  |
+| approved_at | timestamp with time zone | yes |  |
+| superseded_at | timestamp with time zone | yes |  |
+
+Constraints:
+
+- `PRIMARY KEY (id)`
+- `FOREIGN KEY (profile_key, profile_version) REFERENCES platform.residency_profile(key, version)`
+- `FOREIGN KEY (region) REFERENCES platform.region(id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+
+Indexes:
+
+- `btree (tenant_id) WHERE ((approved_at IS NOT NULL) AND (superseded_at IS NULL)) (tenant_region_current)`
+- `btree (id) (tenant_region_pkey)`
+
+Triggers: guard
+
 ## platform.tenant_transition
 
 Owner: BC-01 tenancy
@@ -2306,3 +7784,114 @@ Constraints:
 Indexes:
 
 - `btree (from_state, to_state) (tenant_transition_pkey)`
+
+## platform.voice_language
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| seq | bigint | no | identity |
+| language | text | no |  |
+| locale | text | no | ''::text |
+| provider | text | no |  |
+| model_version | text | no |  |
+| facet | text | no |  |
+| status | text | no |  |
+| evidence | text | yes |  |
+| limitations | text | yes |  |
+| decided_by | uuid | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (seq)`
+- `FOREIGN KEY (provider) REFERENCES platform.voice_provider(code)`
+- `CHECK (((length(model_version) >= 1) AND (length(model_version) <= 60)))`
+- `CHECK (((status <> 'qualified'::text) OR (length(btrim(COALESCE(evidence, ''::text))) >= 20)))`
+- `CHECK ((facet = ANY (ARRAY['speech_to_text'::text, 'text_to_speech'::text, 'language_identification'::text, 'conversation'::text, 'code_switching'::text, 'safety'::text, 'domain_vocabulary'::text])))`
+- `CHECK ((language ~ '^[a-z]{2,3}$'::text))`
+- `CHECK ((length(evidence) <= 1000))`
+- `CHECK ((length(limitations) <= 1000))`
+- `CHECK ((locale ~ '^([A-Z]{2}|[0-9]{3})?$'::text))`
+- `CHECK ((status = ANY (ARRAY['declared'::text, 'testing'::text, 'qualified'::text, 'suspended'::text])))`
+
+Indexes:
+
+- `btree (seq) (voice_language_pkey)`
+
+## platform.voice_provider
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| code | text | no |  |
+| category | text | no |  |
+| adapter | text | no |  |
+| capabilities | jsonb | no |  |
+| regions | text[] | no |  |
+| state | text | no | 'disabled'::text |
+| health | text | no | 'unknown'::text |
+| health_at | timestamp with time zone | yes |  |
+| changed_by | uuid | no |  |
+| reason | text | no |  |
+| changed_at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (code)`
+- `CHECK (((jsonb_typeof(capabilities) = 'object'::text) AND (octet_length((capabilities)::text) <= 8192)))`
+- `CHECK (((length(adapter) >= 1) AND (length(adapter) <= 60)))`
+- `CHECK ((cardinality(regions) > 0))`
+- `CHECK ((category = ANY (ARRAY['telephony'::text, 'realtime_speech'::text, 'speech_to_text'::text, 'text_to_speech'::text, 'language_identification'::text, 'reasoning'::text])))`
+- `CHECK ((code ~ '^[a-z][a-z0-9_-]{1,40}$'::text))`
+- `CHECK ((health = ANY (ARRAY['unknown'::text, 'healthy'::text, 'degraded'::text, 'down'::text])))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+- `CHECK ((state = ANY (ARRAY['disabled'::text, 'enabled'::text, 'suspended'::text])))`
+
+Indexes:
+
+- `btree (code) (voice_provider_pkey)`
+
+## platform.voice_tenant
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| tenant_id | uuid | no |  |
+| enabled | boolean | no |  |
+| max_concurrent | integer | no |  |
+| suspended | boolean | no | false |
+| changed_by | uuid | no |  |
+| reason | text | no |  |
+| at | timestamp with time zone | no | now() |
+
+Constraints:
+
+- `PRIMARY KEY (tenant_id)`
+- `FOREIGN KEY (tenant_id) REFERENCES platform.tenant(id)`
+- `CHECK (((max_concurrent >= 0) AND (max_concurrent <= 100000)))`
+- `CHECK ((length(btrim(reason)) >= 10))`
+
+Indexes:
+
+- `btree (tenant_id) (voice_tenant_pkey)`
+
+## platform.voice_transition
+
+Owner: voice
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| from_state | text | no |  |
+| to_state | text | no |  |
+
+Constraints:
+
+- `PRIMARY KEY (from_state, to_state)`
+
+Indexes:
+
+- `btree (from_state, to_state) (voice_transition_pkey)`

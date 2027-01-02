@@ -135,8 +135,13 @@ CREATE TRIGGER tax BEFORE UPDATE ON commercial.invoice FOR EACH ROW WHEN (OLD.st
 
 CREATE FUNCTION commercial.credit_tax() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
-  SELECT floor((NEW.amount_minor::numeric * i.tax_minor * 2 + i.total_minor) / (i.total_minor::numeric * 2))::bigint
-    INTO NEW.tax_minor FROM commercial.invoice i WHERE i.id = NEW.invoice_id AND i.total_minor > 0;
+  -- the tax on everything credited so far, less what earlier credits already took: rounding each one separately drifts,
+  -- and an invoice credited in full would not give back exactly its tax
+  SELECT floor(((NEW.amount_minor + c.amount)::numeric * i.tax_minor * 2 + i.total_minor) / (i.total_minor::numeric * 2))::bigint - c.tax
+    INTO NEW.tax_minor FROM commercial.invoice i,
+      LATERAL (SELECT coalesce(sum(n.amount_minor), 0)::bigint AS amount, coalesce(sum(n.tax_minor), 0)::bigint AS tax
+               FROM commercial.credit_note n WHERE n.invoice_id = i.id AND n.id <> NEW.id AND n.approved_by IS NOT NULL) c
+    WHERE i.id = NEW.invoice_id AND i.total_minor > 0;
   RETURN NEW;
 END
 $$;

@@ -920,4 +920,6 @@ $("show-agents").addEventListener("click", run(openAgents));
 $("show-sending").addEventListener("click", run(openSending));
 $("show-sources").addEventListener("click", run(openSources));
 $("show-knowledge").addEventListener("click", run(openKnowledge));
-if ($("tenant").value) run(listRecords)();
+// an application waiting for an answer opens the consent screen instead (marketplace-views.js)
+const consentWaiting = new URLSearchParams(window.location.search).has("authorize") || sessionStorage.getItem("mr-consent");
+if ($("tenant").value && !consentWaiting) run(listRecords)();

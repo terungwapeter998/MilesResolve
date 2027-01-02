@@ -49,7 +49,7 @@ for (const name of ["openai", "anthropic", "gemini"] as const) {
 
   test(`${name}: sorts failures without repeating anything the provider said`, async () => {
     for (const [status, category] of [[400, "invalid_request"], [401, "authentication"], [403, "permission"], [429, "rate_limited"],
-      [500, "unavailable"], [503, "overloaded"]] as const) {
+      [500, "unavailable"], [503, "unavailable"], [529, "overloaded"]] as const) {
       const p = createProvider(name, KEY, answer(status, { error: { message: "secret text in message" } }, { "retry-after": "2" }).fn);
       await assert.rejects(p.generate(request, signal()), (e: ProviderError) =>
         e.category === category && e.retryAfterMs === 2000 && !e.message.includes("secret"));

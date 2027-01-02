@@ -2,7 +2,10 @@
 // Marketplace, consent and sandboxes. An application sends a person here with ?authorize=<app>&redirect_uri=..&scope=..
 // &state=..&code_challenge=..; nothing happens until they press Allow. Server text is written as text, never markup.
 (() => {
-  const asked = new URLSearchParams(window.location.search);
+  // Signing in returns to the bare address, so what the application asked for is kept for this tab until it is answered.
+  if (new URLSearchParams(window.location.search).has("authorize")) sessionStorage.setItem("mr-consent", window.location.search);
+  const asked = new URLSearchParams(sessionStorage.getItem("mr-consent") || "");
+  const answered = () => sessionStorage.removeItem("mr-consent");
   const button = (label, work) => h("button", { type: "button", onclick: run(work) }, label);
   const once = (title, value) => h("div", null, h("h3", null, title), h("p", null, "Copy it now. It is not shown again."),
     h("p", null, h("code", null, value)));
@@ -20,8 +23,9 @@
       h("div", { class: "actions" }, button("Allow", async () => {
         const done = await api(`/api/marketplace/apps/${app.id}/authorize`,
           { redirectUri: redirect, scopes, challenge: asked.get("code_challenge") || "", state: asked.get("state") || "" });
+        answered();
         window.location.assign(done.redirect);
-      }), button("Refuse", async () => { window.location.assign("/"); })));
+      }), button("Refuse", async () => { answered(); window.location.assign("/"); })));
   }
 
   async function open(notice) {
@@ -77,4 +81,5 @@
   }
 
   document.getElementById("show-marketplace").addEventListener("click", run(() => open()));
+  if (asked.get("authorize") && document.getElementById("tenant").value) run(() => open())();
 })();

@@ -44,6 +44,7 @@ import { analyticsRoutes } from "./analytics-routes.ts";
 import { governanceRoutes } from "./governance-routes.ts";
 import { commercialRoutes } from "./commercial-routes.ts";
 import { developerRoutes } from "./developer-routes.ts";
+import { voiceRoutes } from "./voice-routes.ts";
 import { IdempotencyConflict, InvalidParameters } from "../../modules/authorization/api/index.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -199,6 +200,7 @@ const routes: [method: string, path: RegExp, run: (tx: Tx, input: Input) => Prom
   ...governanceRoutes,
   ...commercialRoutes,
   ...developerRoutes,
+  ...voiceRoutes,
   ["GET", /^\/api\/messages$/, messages],
   ["GET", /^\/api\/messages\/([^/]+)$/, message],
   ["POST", /^\/api\/messages\/([^/]+)\/link$/, async (tx, i) => {
@@ -343,6 +345,8 @@ export function failure(error: unknown): [status: number, message: string] {
   if (code === "23505") return [409, "that already belongs to another record"];
   if (code === "53400") return [409, "the subscription does not allow any more of these: see Subscription"];
   if (code === "23514" || code === "23503") return [409, "the request breaks a data rule"];
+  if (code === "40001" && message?.startsWith("voice: ")) return [409, message];
+  if (code === "22023" && message?.startsWith("voice: ")) return [/no such/.test(message) ? 404 : 400, message];
   if (/^no such /.test(message ?? "")) return [404, message!];
   return [500, "something went wrong; nothing was changed"];
 }
@@ -399,9 +403,13 @@ export function createConsoleHandler(deps: {
     if (!token) return send(401, { error: "sign in first" });
     try {
       let body: Record<string, unknown> = {};
-      if (req.method === "POST") body = await readJson(req, DOCUMENT_ROUTE.test(url.pathname) ? MAX_DOCUMENT_BODY
-        : POLICY_ROUTE.test(url.pathname) ? MAX_POLICY_BODY
-          : CONFIGURATION_ROUTE.test(url.pathname) ? MAX_CONFIGURATION_BODY : MAX_BODY);
+      if (req.method === "POST") {
+        const limit = DOCUMENT_ROUTE.test(url.pathname) ? MAX_DOCUMENT_BODY : POLICY_ROUTE.test(url.pathname) ? MAX_POLICY_BODY
+          : CONFIGURATION_ROUTE.test(url.pathname) ? MAX_CONFIGURATION_BODY : MAX_BODY;
+        // Anything larger than an ordinary request is read only once the token has proved genuine, not merely well shaped.
+        if (limit > MAX_BODY) await withTenant(deps.appPool, token, (tx) => tx.query("SELECT app.current_tenant()"));
+        body = await readJson(req, limit);
+      }
       // A PDF is read before the work's transaction opens, because it can take seconds, and only for someone who may add it.
       if (body.format === "pdf" && DOCUMENT_ROUTE.test(url.pathname)) {
         await withTenant(deps.appPool, token, (tx) => tx.query("SELECT app.require('knowledge.write')"));

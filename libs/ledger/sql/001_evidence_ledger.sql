@@ -469,6 +469,7 @@ BEGIN
       PERFORM app.require('evidence.govern');
       NEW.erased_by := who;
     ELSE
+      PERFORM app.require('evidence.govern'); -- destroying it is the same act whether or not it is due
       SELECT r.days INTO keep FROM ledger.retention r WHERE r.tenant_id = NEW.tenant_id AND r.class = target.class ORDER BY r.at DESC LIMIT 1;
       IF keep IS NULL OR target.sealed_at > now() - make_interval(days => keep) THEN
         RAISE EXCEPTION 'evidence: its retention period has not ended' USING ERRCODE = '55000';
@@ -614,7 +615,8 @@ BEGIN
     EXECUTE format('CREATE POLICY tenant_read ON ledger.%I FOR SELECT TO mr_app
       USING (tenant_id = app.current_tenant() AND (SELECT ledger.may_read()))', t);
   END LOOP;
-  FOREACH t IN ARRAY ARRAY['verification', 'annotation', 'discrepancy', 'hold', 'retention', 'erasure', 'access', 'export'] LOOP
+  -- not 'verification': only the verifier says whether the chain held, never a session that could be asked to
+  FOREACH t IN ARRAY ARRAY['annotation', 'discrepancy', 'hold', 'retention', 'erasure', 'access', 'export'] LOOP
     EXECUTE format('CREATE POLICY tenant_write ON ledger.%I FOR INSERT TO mr_app WITH CHECK (tenant_id = app.current_tenant())', t);
   END LOOP;
   FOREACH t IN ARRAY ARRAY['intake', 'evidence', 'payload', 'head', 'checkpoint', 'verification'] LOOP
@@ -656,7 +658,7 @@ GRANT SELECT ON ledger.erasure TO mr_ledger;
 
 GRANT SELECT ON ledger.intake, ledger.evidence, ledger.payload, ledger.checkpoint, ledger.verification, ledger.annotation,
   ledger.discrepancy, ledger.hold, ledger.retention, ledger.erasure, ledger.access, ledger.export, ledger.installed TO mr_app;
-GRANT INSERT ON ledger.verification, ledger.annotation, ledger.discrepancy, ledger.hold, ledger.retention, ledger.erasure, ledger.access,
+GRANT INSERT ON ledger.annotation, ledger.discrepancy, ledger.hold, ledger.retention, ledger.erasure, ledger.access,
   ledger.export TO mr_app;
 GRANT UPDATE (state, method, resolution) ON ledger.discrepancy TO mr_app;
 GRANT UPDATE (release_reason) ON ledger.hold TO mr_app;

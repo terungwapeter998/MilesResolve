@@ -70,6 +70,9 @@ export const PERMISSIONS = [
   "commercial.manage",
   "developer.read",
   "developer.manage",
+  "voice.read",
+  "voice.operate",
+  "voice.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -80,9 +83,9 @@ export const ROLES: Readonly<Record<string, readonly Permission[]>> = {
   api_case_reader: ["support.read"], // what an API client's scope gives its service account (Phase 29)
   api_case_writer: ["support.read", "support.work"],
   support_agent: ["customer.read", "customer.write", "ai.use", "ai.read", "ai.review", "knowledge.read", "action.read", "action.request",
-    "decision.evaluate", "authorization.request", "workflow.operate", "support.read", "support.work"],
+    "decision.evaluate", "authorization.request", "workflow.operate", "support.read", "support.work", "voice.read", "voice.operate"],
   support_manager: ["support.read", "support.work", "support.manage", "support.configure", "support.review", "analytics.read",
-    "analytics.export"],
+    "analytics.export", "voice.read"],
   authorization_approver: ["authorization.read", "authorization.approve", "config.read"], // sees what is to be approved
   config_author: ["config.read", "config.author"],
   config_publisher: ["config.read", "config.publish", "authorization.request"],

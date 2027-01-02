@@ -114,8 +114,14 @@ export async function waitFacts(tx: Tx, run: LockedRun) {
   }
   if ((run.state === "waiting_decision" && step?.kind === "decision") || (run.state === "waiting_branch" && step?.kind === "branch")) {
     const found = rows<{ outcome: string }>(await tx.query(
-      `SELECT outcome FROM app.decision_record WHERE subject_type = 'workflow_run' AND subject_id = $1 AND decision_type = $2
-       ORDER BY evaluated_at DESC LIMIT 1`, [run.id, step.decisionType]))[0];
+      // the same rule as the database guard: a type asked a second time is answered only by a decision made since
+      `SELECT x.outcome FROM app.decision_record x JOIN app.workflow_run r ON r.id = $1::uuid
+       WHERE x.subject_type = 'workflow_run' AND x.subject_id = $1 AND x.decision_type = $2
+         AND (NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.steps) WITH ORDINALITY e
+                          WHERE e.ordinality - 1 < r.current_step AND e.value ->> 'decisionType' = $2)
+              OR x.evaluated_at > (SELECT max(h.at) FROM app.workflow_history h
+                                   WHERE h.run_id = r.id AND h.step = r.current_step AND h.state = r.state))
+       ORDER BY x.evaluated_at DESC LIMIT 1`, [run.id, step.decisionType]))[0];
     return { decisionOutcome: found?.outcome ?? null };
   }
   if (run.state === "waiting_signal" && step?.kind === "signal") {
@@ -157,13 +163,18 @@ export async function sendSignal(tx: Tx, runId: string, name: string, key: strin
 }
 
 export async function claimTask(tx: Tx, id: string) {
-  await tx.query("UPDATE app.workflow_task SET state = 'claimed' WHERE id = $1", [id]);
+  await changed(tx, "UPDATE app.workflow_task SET state = 'claimed' WHERE id = $1 RETURNING id", [id]);
 }
 export async function releaseTask(tx: Tx, id: string) {
-  await tx.query("UPDATE app.workflow_task SET state = 'open' WHERE id = $1", [id]);
+  await changed(tx, "UPDATE app.workflow_task SET state = 'open' WHERE id = $1 RETURNING id", [id]);
+}
+// an update that the caller's rights or a wrong id reduce to nothing must not be reported as done
+async function changed(tx: Tx, sql: string, values: unknown[]) {
+  const done = (await tx.query(sql, values)) as { rows: unknown[] };
+  if (done.rows.length === 0) throw new Error("no such task");
 }
 export async function completeTask(tx: Tx, id: string, outcome: "done" | "declined", note: string) {
-  await tx.query("UPDATE app.workflow_task SET state = 'completed', outcome = $2, note = $3 WHERE id = $1", [id, outcome, note]);
+  await changed(tx, "UPDATE app.workflow_task SET state = 'completed', outcome = $2, note = $3 WHERE id = $1 RETURNING id", [id, outcome, note]);
 }
 
 export async function suspendRun(tx: Tx, runId: string, suspend: boolean) {

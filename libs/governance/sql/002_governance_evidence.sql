@@ -13,7 +13,9 @@ BEGIN;
 
 -- ---- asking another system to erase ---------------------------------------------------------------------------------------
 -- One receiving endpoint per workspace, as for every operation; targetSystem tells the receiver which system is meant.
+-- the migration has no operator session, so the two operator checks are off for this statement only
 ALTER TABLE ai.operation_type DISABLE TRIGGER operator_write;
+ALTER TABLE ai.operation_type DISABLE TRIGGER record_change;
 INSERT INTO ai.operation_type (operation, fields, state, reason) VALUES
   ('privacy.erasure_request', '{
      "requestReference": {"kind": "reference", "required": true},
@@ -22,6 +24,7 @@ INSERT INTO ai.operation_type (operation, fields, state, reason) VALUES
      "note":             {"kind": "text",      "required": false, "max": 500}}',
    'DISABLED', 'off until an operator enables it');
 ALTER TABLE ai.operation_type ENABLE TRIGGER operator_write;
+ALTER TABLE ai.operation_type ENABLE TRIGGER record_change;
 
 GRANT REFERENCES ON app.operation TO mr_owner;
 SET ROLE mr_owner;

@@ -13,6 +13,15 @@ compose run --rm -T --no-deps -e PRIMARY="$primary" -v "$here/secrets/replicatio
     [ -z "$(ls -A "$data")" ] || { echo "the database volume is not empty: remove it deliberately first" >&2; exit 2; }
     PGPASSWORD="$(cat /run/replication)" PGSSLMODE=verify-ca PGSSLROOTCERT=/run/ca.pem \
       pg_basebackup -h "$PRIMARY" -U mr_replicator -D "$data" -S mr_standby -R -X stream -P
+    # -R records the path used here, which exists only in this container; the server has the same certificate under /certs
+    sed -i "s#/run/ca.pem#/certs/ca.pem#g" "$data/postgresql.auto.conf"
     chown -R postgres:postgres "$data" && chmod 700 "$data"'
 compose up -d --wait --no-deps database
-compose exec -T database psql -U postgres -d mr -Atc "SELECT CASE WHEN pg_is_in_recovery() THEN 'following the primary' ELSE 'NOT a standby' END"
+# being in recovery only says it is not writable: that it is receiving from the primary is a separate fact
+for _ in $(seq 30); do
+  streaming="$(compose exec -T database psql -U postgres -d mr -Atc "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'")"
+  [ "$streaming" = "1" ] && { echo "following the primary"; exit 0; }
+  sleep 2
+done
+echo "NOT following the primary: see 'docker compose logs database'. A failover now would lose everything since the copy." >&2
+exit 1

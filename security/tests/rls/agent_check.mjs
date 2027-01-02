@@ -41,7 +41,7 @@ const bossB = await person(B, "tenant_admin");
 
 let failed = 0;
 async function check(name, fn) {
-  try { await fn(); console.log(`PASS ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack?.split("\n").slice(0, 4).join(" | ")}`); }
+  try { await fn(); console.log(`PASS ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack?.split("\n").slice(0, 24).join(" | ")}`); }
 }
 
 // ---- platform set-up -----------------------------------------------------------------------------------------------------------
@@ -110,7 +110,7 @@ function model(over = {}) {
   return { seen, name: "openai", capabilities: new Set(["structured_output"]), async generate(r) {
     seen.push(r);
     await over.during?.(r.schema.name);
-    const out = r.schema.name === "agent_plan" ? over.plan ?? PLAN : over.compose ?? { reply: "A colleague will confirm this.", needsHuman: false };
+    const out = r.schema.name === "agent_plan" ? over.plan ?? PLAN : over.compose ?? { reply: "A colleague will confirm this.", needsHuman: false, asksCustomer: false };
     return { finish: "complete", text: JSON.stringify(out), toolCalls: [], usage, model: r.model, requestId: "req" };
   } };
 }
@@ -134,7 +134,8 @@ async function go(over, receipt, who) {
 // ---- the good path -------------------------------------------------------------------------------------------------------------
 await check("a run reads with the requester's rights, drafts, records each step and sends nothing", async () => {
   const r = await go();
-  assert.deepEqual([r.task.status, r.run.state, r.run.requested_by], ["succeeded", "completed", staff]);
+  assert.deepEqual([r.task.status, r.run.state, r.run.requested_by], ["succeeded", "completed", staff],
+    `${r.task.outcome} ${r.run?.reason} steps=${await stepsOf(r.id)}`);
   assert.deepEqual(await stepsOf(r.id), ["customer.context.read:succeeded", "knowledge.search:succeeded", "reply.propose:succeeded"]);
   assert.equal(r.draft.state, "pending");
   assert.equal((await sql(admin, "SELECT count(*)::int AS n FROM app.context_access WHERE principal_id = $1", [staff]))[0].n > 0, true);
@@ -233,12 +234,12 @@ await check("definitions are versioned, immutable and written only by an operato
 });
 await check("a run keeps the definition it started under", async () => {
   await asOperator(`INSERT INTO ai.agent_version (agent, version, purpose, tools, max_steps, max_duration_ms, operator, reason)
-    VALUES ('support_reply', 2, 'support_reply', '{customer.context.read,knowledge.search,reply.propose}', 5, 60000, $1, 'second version')`, [operator]);
+    VALUES ('support_reply', 3, 'support_reply', '{customer.context.read,knowledge.search,reply.propose}', 5, 60000, $1, 'third version')`, [operator]);
   const r = await go({ during: async (name) => { if (name === "agent_plan") {
-    await asOperator("UPDATE ai.agent SET version = 2, reason = 'moved by the test', operator = $1", [operator]);
+    await asOperator("UPDATE ai.agent SET version = 3, reason = 'moved by the test', operator = $1", [operator]);
   } } });
-  assert.equal(r.run.agent_version, 1);
-  await assert.rejects(sql(admin, "UPDATE app.agent_run SET agent_version = 2 WHERE task_id = $1", [r.id]), /keeps the definition|not reopened/);
+  assert.equal(r.run.agent_version, 2); // what the migrations ship
+  await assert.rejects(sql(admin, "UPDATE app.agent_run SET agent_version = 3 WHERE task_id = $1", [r.id]), /keeps the definition|not reopened/);
 });
 
 // ---- cancellation and stale workers -----------------------------------------------------------------------------------------------

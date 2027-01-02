@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from run_data_integrity_tests import BEFORE, PHASE7
-from run_rls_tests import A, B, CATALOGUE, HERE, Cluster
+from run_rls_tests import A, B, CATALOGUE, FULL_SCHEMA, HERE, Cluster
 from run_signed_context_tests import KEY1, mint, with_token
 
 BACKLOG = ("SELECT consumer, state, count(*) AS deliveries, count(DISTINCT tenant_id) AS tenants, "
@@ -95,20 +95,17 @@ def sql_cases(db):
         ("the platform role cannot read event content", "SELECT data FROM app.event", "mr_platform", denied, None),
         ("events cannot be edited, even by a superuser", "UPDATE app.event SET data = '{}'", "postgres", "never changed", None),
         ("events cannot be truncated", "TRUNCATE app.event CASCADE", "postgres", "never changed", None),
-        ("deliveries cannot be deleted", "DELETE FROM app.event_delivery", "postgres", "never removed", None),
+        ("deliveries cannot be deleted", "DELETE FROM app.event_delivery", "postgres", "removed only by retention", None),
         ("a receipt cannot be rewritten", "UPDATE app.inbound_receipt SET status = 'accepted', reason = NULL, body_sha256 = repeat('1', 64)",
          "postgres", "only the content can be erased", None),
         ("not even a superuser erases content without a record", "UPDATE app.inbound_receipt SET body = NULL",
          "postgres", "needs a recorded erasure", None),
-        *[("catalogue: " + name, f"SELECT count(*) FROM ({query}) x WHERE x::text !~ '(membership_principal_fk|role_assignment_role_fkey|"
-           f"readable|administrator_guard|relay_keys|operator_redrive|operator_log|ingress_route|operator_manage|"
-           f"operator_hold|operator_erasure|operator_content|retention_receipts|retention_connections|retention_holds|"
-           f"retention_log|operator_session_lookup|"
-           # Phase 9 and AI: maintenance discovery and erasure (their column grants are tested in those suites), and two
-           # references to platform-wide catalogues. Phase 11: the worker's narrower read policies (run_knowledge_tests.py)
-           f"retention_erased_customers|retention_tenants|retention_links|monitoring|retention_erases|operator_erases|"
-           f"queue_discovery|system_reads|citable_lookup|customer_fact_attribute_fkey|ai_attempt_model_fkey)'", "postgres", None, ["0"])
-          for name, query in CATALOGUE.items()],
+        # later modules add platform catalogues, narrower policies and guard functions: for those the property is checked
+        *[("catalogue: " + name, f"SELECT count(*) FROM ({query}) x WHERE x::text !~ 'api_client_principal_id_key'", "postgres", None, ["0"])
+          for name, query in CATALOGUE.items()
+          if name != "no security definer function" and not name.startswith(("every policy", "every foreign key"))],
+        *[("schema: " + name, f"SELECT count(*) FROM ({query}) x", "postgres", None, [str(len(allowed))])
+          for name, (query, allowed) in FULL_SCHEMA.items()],
     ]
 
 

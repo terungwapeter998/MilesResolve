@@ -54,12 +54,16 @@ async function carryOut(db: Db, r: Request, now: Date): Promise<string> {
     if (!live) return "no subscription";
     if (r.kind === "cancel" && live.state === "pending_payment") {
       await db.query("UPDATE commercial.subscription SET state = 'cancelled', reason = 'withdrawn before payment' WHERE id = $1", [live.id]);
-      await db.query("UPDATE commercial.invoice SET state = 'void' WHERE subscription_id = $1 AND state = 'draft'", [live.id]);
+      await db.query(`UPDATE commercial.invoice i SET state = 'void' WHERE i.subscription_id = $1 AND i.state IN ('draft', 'open')
+        AND NOT EXISTS (SELECT 1 FROM commercial.payment p WHERE p.invoice_id = i.id AND p.state NOT IN ('failed'))`, [live.id]);
     } else await db.query("UPDATE commercial.subscription SET cancel_at_period_end = $2 WHERE id = $1", [live.id, r.kind === "cancel"]);
     return "";
   }
   const plan = r.planKey && r.planVersion ? await planOf(db, r.planKey, r.planVersion) : undefined;
   if (!plan) return "that plan is not on sale";
+  // an earlier version stays published for those already on it; nobody newly takes it
+  if (rows(await db.query("SELECT 1 FROM commercial.plan WHERE key = $1 AND version > $2 AND state = 'published'",
+    [plan.key, plan.version])).length > 0) return "a newer version of that plan is on sale: choose it";
   if (r.kind === "subscribe") {
     if (live) return "already subscribed: change the plan instead";
     const trial = plan.trialDays > 0 && rows(await db.query(
@@ -180,6 +184,9 @@ export async function applyEvents(deps: Deps): Promise<number> {
     let result = "bad_signature";
     if (verifySignature(e.provider, secrets, e.body, e.signature, Math.floor(e.at.getTime() / 1000))
         && readEvent(e.provider, e.body)?.paymentId === e.paymentId) result = await check(deps, e.paymentId);
+    // The provider told us something it does not yet confirm when asked. Nothing else asks again about a payment already
+    // marked failed, so the event stays open for a day rather than a late success being lost.
+    if ((result === "waiting" || result === "unknown") && (deps.now ?? (() => new Date()))().getTime() - e.at.getTime() < 86_400_000) continue;
     await deps.db.query("UPDATE commercial.provider_event SET applied_at = now(), result = $3 WHERE provider = $1 AND event_id = $2",
       [e.provider, e.eventId, result.slice(0, 60)]);
     done++;
@@ -211,15 +218,18 @@ export async function rollPeriods(deps: Deps): Promise<number> {
     `SELECT id FROM commercial.subscription WHERE state IN ('trialing', 'active', 'past_due', 'suspended') AND period_end <= $1
      ORDER BY period_end LIMIT 50`, [now]));
   for (const { id } of ended) {
+    // each on its own: one that cannot be billed must not stop everybody after it
     await deps.transaction(async (db) => {
       const s = rows<{ id: string; tenant: string; account: string; state: string; planKey: string; planVersion: number; anchor: Date;
-        from: Date; to: Date; cancel: boolean; nextKey: string | null; nextVersion: number | null }>(await db.query(
+        from: Date; to: Date; cancel: boolean; nextKey: string | null; nextVersion: number | null; openedKey: string;
+        openedVersion: number }>(await db.query(
         `SELECT id, tenant_id AS tenant, account_id AS account, state, plan_key AS "planKey", plan_version AS "planVersion", anchor,
+           period_plan_key AS "openedKey", period_plan_version AS "openedVersion",
            period_start AS "from", period_end AS "to", cancel_at_period_end AS cancel, next_plan_key AS "nextKey",
            next_plan_version AS "nextVersion" FROM commercial.subscription WHERE id = $1 AND period_end <= $2 FOR UPDATE`, [id, now]))[0];
       if (!s) return;
       const closed = rows<Plan>(await db.query("SELECT name, currency, billing, amount_minor AS amount FROM commercial.plan WHERE key = $1 AND version = $2",
-        [s.planKey, s.planVersion]))[0]!;
+        [s.openedKey, s.openedVersion]))[0]!;
       const lines: Line[] = [];
       if (s.state !== "trialing") {
         const limits = rows<{ entitlement: string; limit: string | null; mode: "hard" | "soft"; unit: string; price: string; used: string }>(
@@ -227,7 +237,7 @@ export async function rollPeriods(deps: Deps): Promise<number> {
               coalesce((SELECT sum(u.quantity) FROM app.usage_event u WHERE u.tenant_id = $3 AND u.meter = l.entitlement
                 AND u.occurred_at >= $4 AND u.occurred_at < $5), 0) AS used
             FROM commercial.plan_limit l WHERE l.plan_key = $1 AND l.plan_version = $2 ORDER BY l.entitlement`,
-            [s.planKey, s.planVersion, s.tenant, s.from, s.to]));
+            [s.openedKey, s.openedVersion, s.tenant, s.from, s.to]));
         for (const l of limits) {
           const limit: Limit = { entitlement: l.entitlement, limit: l.limit === null ? null : BigInt(l.limit), mode: l.mode,
             overageUnit: BigInt(l.unit), overageMinor: BigInt(l.price) };
@@ -238,7 +248,7 @@ export async function rollPeriods(deps: Deps): Promise<number> {
         const prices = rows<{ entitlement: string; model: "graduated" | "volume"; tiers: Tier[]; quantity: string }>(await db.query(
           `SELECT entitlement, model, tiers, commercial.billable_quantity($3, entitlement, $4, $5) AS quantity
            FROM commercial.plan_price WHERE plan_key = $1 AND plan_version = $2 ORDER BY entitlement`,
-          [s.planKey, s.planVersion, s.tenant, s.from, s.to]));
+          [s.openedKey, s.openedVersion, s.tenant, s.from, s.to]));
         for (const p of prices) lines.push(...tiered(p.entitlement, p.model, p.tiers, BigInt(p.quantity)));
       }
       if (s.cancel || s.state === "suspended") {
@@ -258,6 +268,8 @@ export async function rollPeriods(deps: Deps): Promise<number> {
       if (s.state === "trialing") await db.query("UPDATE commercial.subscription SET state = 'past_due', reason = 'trial ended' WHERE id = $1", [s.id]);
       lines.unshift(planLine(next.name, `${key}:${version}`, BigInt(next.amount), s.to, end));
       await draft(db, s, "renewal", next.currency, s.to, end, lines);
+    }).catch((error: unknown) => {
+      deps.log("commercial.roll_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
     });
   }
   return ended.length;
@@ -272,6 +284,13 @@ export async function ageDebts(deps: Deps): Promise<number> {
     WHERE s.state IN ('past_due', 'pending_payment')
       AND EXISTS (SELECT 1 FROM commercial.invoice i WHERE i.subscription_id = s.id AND i.state = 'open' AND i.due_on < current_date)
     RETURNING 1`);
+  // An overdue invoice that was voided is no longer owed. Only for a subscription that has paid before: one that never
+  // paid must not become active because its first invoice was cancelled.
+  await deps.db.query(`UPDATE commercial.subscription s SET state = 'active', reason = 'nothing is overdue any more'
+    WHERE s.state IN ('past_due', 'suspended') AND s.reason = 'an invoice is overdue'
+      AND EXISTS (SELECT 1 FROM commercial.invoice i WHERE i.subscription_id = s.id AND i.state = 'void' AND i.due_on < current_date)
+      AND EXISTS (SELECT 1 FROM commercial.invoice i WHERE i.subscription_id = s.id AND i.state = 'paid')
+      AND NOT EXISTS (SELECT 1 FROM commercial.invoice i WHERE i.subscription_id = s.id AND i.state = 'open' AND i.due_on < current_date)`);
   return rows(late).length + rows(stopped).length;
 }
 

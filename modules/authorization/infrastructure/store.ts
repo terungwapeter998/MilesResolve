@@ -132,12 +132,17 @@ export async function approvalRequests(tx: Tx) {
 }
 
 export async function claimRequest(tx: Tx, id: string) {
-  await tx.query("UPDATE app.authz_request SET claimed_by = app.current_principal() WHERE id = $1", [id]);
+  await changed(tx, "UPDATE app.authz_request SET claimed_by = app.current_principal() WHERE id = $1 RETURNING id", id);
   return { id };
 }
 export async function cancelRequest(tx: Tx, id: string) {
-  await tx.query("UPDATE app.authz_request SET state = 'cancelled' WHERE id = $1", [id]);
+  await changed(tx, "UPDATE app.authz_request SET state = 'cancelled' WHERE id = $1 RETURNING id", id);
   return { id };
+}
+// an update that the caller's rights or a wrong id reduce to nothing must not be reported as done
+async function changed(tx: Tx, sql: string, id: string) {
+  const done = (await tx.query(sql, [id])) as { rows: unknown[] };
+  if (done.rows.length === 0) throw new Error("no such approval request");
 }
 export async function vote(tx: Tx, id: string, decision: "approved" | "rejected" | "revoked", reason: string) {
   await tx.query(

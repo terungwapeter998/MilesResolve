@@ -261,7 +261,8 @@ BEGIN
   END IF;
   NEW.version := v.version;
   NEW.sha256 := v.sha256;
-  NEW.risk := v.risk;
+  -- weighed again now: what a configuration touches can have become riskier since it was submitted
+  NEW.risk := greatest(v.risk, app.config_risk(NEW.tenant_id, NEW.config_id, v.compiled));
   NEW.actor := who;
   NEW.at := now();
   active := app.config_active(NEW.tenant_id, NEW.config_id, NEW.environment);
@@ -300,7 +301,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM app.authz_grant g WHERE g.tenant_id = NEW.tenant_id AND g.id = NEW.grant_id
        AND g.principal_id = who AND g.resource_type = 'configuration' AND g.resource_id = v.id::text
        AND g.consumed_at = now()
-       AND (g.operation = 'configuration.publish_critical' OR (v.risk < 4 AND g.operation = 'configuration.publish'))) THEN
+       AND (g.operation = 'configuration.publish_critical' OR (NEW.risk < 4 AND g.operation = 'configuration.publish'))) THEN
     RAISE EXCEPTION 'authorization denied: production needs an approval of this version used now' USING ERRCODE = '42501';
   END IF;
   IF EXISTS (SELECT 1 FROM app.authz_grant g
@@ -392,7 +393,9 @@ END
 $$;
 
 -- ---- a workflow name under configuration governance is defined only by publishing it ---------------------------------------
-CREATE FUNCTION app.config_workflow_managed() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog
+-- Reads with the owner's rights: someone who may release a workflow but not read configuration must not, for that reason,
+-- be told the name is free. The tenant is still named in every predicate.
+CREATE FUNCTION app.config_workflow_managed() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
 AS $$
 BEGIN
   -- SECURITY NOTE: the test reads what exists, not a setting the caller could make.
@@ -408,6 +411,7 @@ BEGIN
   RETURN NEW;
 END
 $$;
+REVOKE ALL ON FUNCTION app.config_workflow_managed() FROM PUBLIC;
 CREATE TRIGGER zz_managed BEFORE INSERT ON app.workflow_definition FOR EACH ROW EXECUTE FUNCTION app.config_workflow_managed();
 
 -- ---- evidence (Phase 19) ---------------------------------------------------------------------------------------------------

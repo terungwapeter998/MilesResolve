@@ -12,7 +12,7 @@
     return el;
   };
   const words = (v) => v.replaceAll("_", " ");
-  const KIND = { workflow: "Workflow", sla_targets: "Service levels", policy_parameters: "Policy parameters" };
+  const KIND = { workflow: "Workflow", sla_targets: "Service levels", policy_parameters: "Policy parameters", voice_policy: "Voice settings" };
   const clone = (v) => JSON.parse(JSON.stringify(v));
   let schema = null;
   const base = (id, v, suffix = "") => `/api/configurations/${id}/versions/${v}${suffix}`;
@@ -117,7 +117,8 @@
     let revision = v.revision;
     const results = h("div", { role: "status", "aria-live": "polite" });
     const note = input({ maxlength: 500, value: v.note });
-    const editor = c.kind === "workflow" ? canvas(content, draft) : c.kind === "sla_targets" ? targets(content, draft) : parameters(content, draft);
+    const editor = c.kind === "workflow" ? canvas(content, draft) : c.kind === "sla_targets" ? targets(content, draft)
+      : c.kind === "voice_policy" ? voiceSettings(content, draft) : parameters(content, draft);
     const save = async () => {
       const saved = await api(base(c.id, version), { revision, content: editor.read(), note: note.value });
       revision = saved.revision;
@@ -194,6 +195,29 @@
       })] : []));
     draw();
     return { node, read: () => content };
+  }
+
+  function voiceSettings(content, enabled) {
+    const off = enabled ? {} : { disabled: true };
+    const text = (value) => input({ value: String(value), ...off });
+    const yesNo = (value) => select([["false", "No"], ["true", "Yes"]], String(value), off);
+    const fields = {
+      inbound: yesNo(content.inbound), outbound: yesNo(content.outbound), timeZone: text(content.timeZone),
+      from: text(content.callingHours.from), to: text(content.callingHours.to), defaultLanguage: text(content.defaultLanguage),
+      fallbackLanguages: text(content.fallbackLanguages.join(", ")), retentionDays: text(content.retentionDays),
+    };
+    const labels = { inbound: "Answer incoming calls", outbound: "Place outgoing calls", timeZone: "Time zone",
+      from: "Call from (hour)", to: "Call until (hour)", defaultLanguage: "Default language code",
+      fallbackLanguages: "Fallback language codes, separated by commas", retentionDays: "Days to keep telephone numbers" };
+    const node = h("div", null, h("p", { class: "tag" }, "Calls are never recorded. An operator also has to enable voice for this workspace."),
+      ...Object.entries(fields).map(([name, control]) => field(labels[name], control)));
+    const read = () => ({
+      inbound: fields.inbound.value === "true", outbound: fields.outbound.value === "true", timeZone: fields.timeZone.value.trim(),
+      callingHours: { from: Number(fields.from.value), to: Number(fields.to.value) }, defaultLanguage: fields.defaultLanguage.value.trim(),
+      fallbackLanguages: fields.fallbackLanguages.value.split(",").map((l) => l.trim()).filter(Boolean),
+      retentionDays: Number(fields.retentionDays.value),
+    });
+    return { node, read };
   }
 
   function parameters(content, enabled) {

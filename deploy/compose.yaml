@@ -95,6 +95,9 @@ services:
       # Connectors stay off unless this names a directory of provider credentials, for example /srv/connector-secrets.
       # Their webhook secrets go under ./secrets/connections, which the intake reads; it never sees these credentials.
       MR_CONNECTOR_SECRETS_DIR: ${MR_CONNECTOR_SECRETS_DIR:-}
+      # Voice provider credentials, one directory a workspace. Off unless named, for example /srv/voice-secrets.
+      MR_VOICE_SECRETS_DIR: ${MR_VOICE_SECRETS_DIR:-}
+      MR_VOICE_STUCK_MINUTES: ${MR_VOICE_STUCK_MINUTES:-30}
       # certificates whose time left is reported (mr_certificate_expiry_seconds)
       MR_WATCH_CERTS: /run/secrets/pg_cert
       # Payments stay off unless this names a directory holding paystack, stripe and stripe-webhook key files, for example
@@ -109,7 +112,7 @@ services:
       # (openssl rand -hex 32 > deploy/secrets/webhooks/master). The console needs the same file.
       MR_WEBHOOK_KEY_FILE: ${MR_WEBHOOK_KEY_FILE:-}
     secrets: [pg_ca, pg_cert, mr_relay, mr_app, mr_maintenance, mr_content, token.key]
-    volumes: ["./secrets/ai:/srv/ai-keys:ro", "./secrets/actions:/srv/action-secrets:ro", "./secrets/connectors:/srv/connector-secrets:ro", "./secrets/payments:/srv/payment-secrets:ro", "./secrets/webhooks:/srv/webhook-keys:ro"]
+    volumes: ["./secrets/ai:/srv/ai-keys:ro", "./secrets/actions:/srv/action-secrets:ro", "./secrets/connectors:/srv/connector-secrets:ro", "./secrets/payments:/srv/payment-secrets:ro", "./secrets/webhooks:/srv/webhook-keys:ro", "./secrets/voice:/srv/voice-secrets:ro"]
   # The public API (Phase 29): docker compose -f deploy/compose.yaml --profile api up
   api:
     <<: *app
@@ -122,6 +125,7 @@ services:
       PGSSLROOTCERT: /run/secrets/pg_ca
       MR_HOST: 0.0.0.0
       MR_PORT: "8090"
+      MR_TRUST_PROXY: ${MR_TRUST_PROXY:-0}
       MR_ADMIN_HOST: 0.0.0.0
       MR_ADMIN_PORT: "9090"
       MR_ENVIRONMENT: ${MR_ENVIRONMENT:-evaluation}

@@ -17,7 +17,7 @@ import traceback
 import time
 import uuid
 
-from run_rls_tests import A, B, CATALOGUE, HERE, Cluster
+from run_rls_tests import A, B, CATALOGUE, FULL_SCHEMA, HERE, Cluster
 from run_signed_context_tests import KEY1, MIGRATION as MIGRATION_001, craft, mint, with_token
 from run_tenant_registry_tests import MIGRATION_002
 from schema_files import LATER
@@ -30,12 +30,48 @@ MIGRATION_ID2 = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY_2")
 MIGRATION_ID3 = pathlib.Path(os.environ.get("MR_MIGRATION_IDENTITY_3")
                              or HERE.parents[2] / "libs" / "identity" / "sql" / "003_step_up_delegation_and_audit_gaps.sql")
 CATALOGUE_CHECKS = [n for n in CATALOGUE if n != "no security definer function"]
-ALL_PERMISSIONS = ["ai.administer", "ai.read", "ai.review", "ai.use",
-                   "customer.administer", "customer.erase", "customer.merge", "customer.read", "customer.read_sensitive",
-                   "customer.verify", "customer.write",  # Phase 9
-                   "knowledge.publish", "knowledge.read", "knowledge.write",  # Phase 11
-                   "membership.change_status", "membership.invite", "membership.read", "role.assign", "role.revoke",
-                   "security_event.read"]
+ALL_PERMISSIONS = sorted("""
+    action.approve action.read action.request ai.administer ai.read ai.review ai.use analytics.export analytics.manage
+    analytics.read authorization.administer authorization.approve authorization.read authorization.request commercial.manage
+    commercial.read config.author config.publish config.read customer.administer customer.erase customer.merge customer.read
+    customer.read_sensitive customer.verify customer.write decision.attest decision.evaluate decision.read
+    decision_policy.approve decision_policy.author decision_policy.publish decision_policy.read developer.manage developer.read
+    evaluation.adjudicate evaluation.annotate evaluation.approve evaluation.held_out evaluation.publish evaluation.read
+    evaluation.run evidence.export evidence.govern evidence.read evidence.reconcile integration.manage integration.read
+    knowledge.publish knowledge.read knowledge.write membership.change_status membership.invite membership.read policy.manage
+    privacy.approve privacy.export privacy.manage privacy.read role.assign role.revoke security_event.read support.configure
+    support.manage support.read support.review support.work workflow.operate""".split())
+MFA_PERMISSIONS = sorted("""
+    action.approve ai.administer analytics.manage authorization.administer authorization.approve commercial.manage
+    config.publish customer.administer customer.erase customer.merge customer.read_sensitive customer.verify
+    decision_policy.approve decision_policy.publish developer.manage evidence.export evidence.govern evidence.read
+    integration.manage knowledge.publish membership.change_status policy.manage privacy.approve privacy.export privacy.manage
+    role.assign role.revoke support.configure""".split())
+# every role but tenant_admin, which holds all of them
+ROLES = {name: sorted(held.split()) for name, held in {
+    "action_approver": "action.approve action.read ai.read",
+    "api_case_reader": "support.read",
+    "api_case_writer": "support.read support.work",
+    "authorization_admin": "authorization.administer authorization.read",
+    "authorization_approver": "authorization.approve authorization.read config.read",
+    "config_author": "config.author config.read",
+    "config_publisher": "authorization.request config.publish config.read",
+    "evaluation_author": "evaluation.annotate evaluation.read evaluation.run",
+    "evaluation_lead": "evaluation.adjudicate evaluation.approve evaluation.publish evaluation.read",
+    "evaluation_reviewer": "evaluation.annotate evaluation.held_out evaluation.read",
+    "evidence_auditor": "evidence.export evidence.read",
+    "evidence_officer": "evidence.govern evidence.read evidence.reconcile",
+    "identity_steward": "customer.merge customer.read customer.read_sensitive customer.verify customer.write",
+    "knowledge_editor": "knowledge.read knowledge.write",
+    "knowledge_publisher": "knowledge.publish knowledge.read",
+    "member": "membership.read",
+    "membership_manager": "membership.change_status membership.invite membership.read role.assign",
+    "policy_approver": "decision.read decision_policy.approve decision_policy.publish decision_policy.read",
+    "policy_author": "decision_policy.author decision_policy.read",
+    "support_agent": "action.read action.request ai.read ai.review ai.use authorization.request customer.read customer.write "
+                     "decision.evaluate knowledge.read support.read support.work workflow.operate",
+    "support_manager": "analytics.export analytics.read support.configure support.manage support.read support.review support.work",
+}.items()}
 
 
 def tests(db):
@@ -206,16 +242,9 @@ def tests(db):
 
     def role_catalogue():
         sees("SELECT permission FROM identity.role_permission WHERE role = 'tenant_admin' ORDER BY 1", ALL_PERMISSIONS, "mr_identity")
-        sees("SELECT permission FROM identity.role_permission WHERE role = 'membership_manager' ORDER BY 1",
-             ["membership.change_status", "membership.invite", "membership.read", "role.assign"], "mr_identity")
-        sees("SELECT permission FROM identity.role_permission WHERE role = 'member'", ["membership.read"], "mr_identity")
-        sees("SELECT permission FROM identity.role_permission WHERE role = 'support_agent' ORDER BY 1",
-             ["ai.read", "ai.review", "ai.use", "customer.read", "customer.write", "knowledge.read"], "mr_identity")
-        for role, permissions in (("knowledge_editor", ["knowledge.read", "knowledge.write"]),
-                                  ("knowledge_publisher", ["knowledge.publish", "knowledge.read"])):
+        for role, permissions in ROLES.items():
             sees(f"SELECT permission FROM identity.role_permission WHERE role = '{role}' ORDER BY 1", permissions, "mr_identity")
-        sees("SELECT permission FROM identity.role_permission WHERE role = 'identity_steward' ORDER BY 1",
-             ["customer.merge", "customer.read", "customer.read_sensitive", "customer.verify", "customer.write"], "mr_identity")
+        sees("SELECT count(DISTINCT role)::text FROM identity.role_permission", [str(len(ROLES) + 1)], "mr_identity")
 
     yield "TEST", "roles map to exactly the permissions documented, with no wildcard", role_catalogue
 
@@ -568,7 +597,7 @@ def tests(db):
 
     def audit_append_only():
         refused("UPDATE app.security_event SET detail = 'x'", "security event: append only", "postgres")
-        refused("DELETE FROM app.security_event", "security event: append only", "postgres")
+        refused("DELETE FROM app.security_event", "removed only by retention", "postgres")
         refused("TRUNCATE app.security_event", "security event: append only", "postgres")
 
     yield "TEST", "events are append-only even for a superuser", audit_append_only
@@ -664,7 +693,7 @@ def tests(db):
         refused(f"UPDATE identity.session SET assurance = 'mfa' WHERE id = '{sid}'", "permission denied", "mr_identity")
         refused(f"UPDATE identity.session SET idle_seconds = 1800 WHERE id = '{sid}'", "permission denied", "mr_identity")
         refused(f"DELETE FROM identity.session WHERE id = '{sid}'", "permission denied", "mr_identity")
-        refused(f"DELETE FROM identity.session WHERE id = '{sid}'", "session: rows are never deleted", "postgres")
+        refused(f"DELETE FROM identity.session WHERE id = '{sid}'", "removed only by retention", "postgres")
         assert refresh(sid, "i0", "i1") == "ok"
         refused(f"UPDATE identity.session SET previous_hashes = '{{}}' WHERE id = '{sid}'", "used token hashes are kept", "mr_identity")
         refused(f"INSERT INTO identity.session (principal_id, assurance, absolute_expires_at, idle_seconds, current_hash) "
@@ -844,9 +873,7 @@ def tests(db):
 
     # ---- step-up authentication (migration 003) -----------------------------------------------------------------------------
     def stepup_flags():
-        sees("SELECT code FROM identity.permission WHERE requires_mfa ORDER BY 1",
-             ["ai.administer", "customer.administer", "customer.erase", "customer.merge", "customer.read_sensitive", "customer.verify",
-              "knowledge.publish", "membership.change_status", "role.assign", "role.revoke"], "postgres")
+        sees("SELECT code FROM identity.permission WHERE requires_mfa ORDER BY 1", MFA_PERMISSIONS, "postgres")
 
     yield "TEST", "exactly the role-changing and status-changing permissions need a level-2 session", stepup_flags
 
@@ -1115,7 +1142,7 @@ def tests(db):
         mid = n()
         assert as_a(MGR, f"INSERT INTO app.membership (tenant_id, principal_id) VALUES ('{A}', '{principal()}')")[0]
         assert n() == mid, "runtime-role changes are recorded as security events, not here"
-        for sql, needle in (("UPDATE identity.admin_change SET detail = 'x'", "append only"), ("DELETE FROM identity.admin_change", "append only"),
+        for sql, needle in (("UPDATE identity.admin_change SET detail = 'x'", "append only"), ("DELETE FROM identity.admin_change", "removed only by retention"),
                             ("TRUNCATE identity.admin_change", "append only")):
             refused(sql, needle, "postgres")
         for role in ("mr_app", "mr_identity", "mr_platform"):
@@ -1150,9 +1177,14 @@ def tests(db):
     yield "TEST", "at READ COMMITTED a revoked role stops working within the same transaction, at its next statement", read_committed_revocation
 
     def repeatable_read_staleness():
-        assert isolation_run("REPEATABLE READ") == ["ALLOW", "ALLOW"]
+        try:
+            isolation_run("REPEATABLE READ")
+        except AssertionError as refusal:
+            assert "need read committed or serializable" in str(refusal), refusal
+        else:
+            raise AssertionError("a fixed snapshot would keep a revoked role working, and the decision was still made")
 
-    yield "HAZARD", "at REPEATABLE READ a revoked role keeps working until the transaction ends (the snapshot is fixed); runtime code must stay at READ COMMITTED", \
+    yield "TEST", "a transaction with a fixed snapshot is refused access decisions, so it cannot keep a revoked role working", \
         repeatable_read_staleness
 
     def isolation_cannot_be_raised_after_tenant_set():
@@ -1165,54 +1197,17 @@ def tests(db):
         isolation_cannot_be_raised_after_tenant_set
 
     # ---- privileges and catalogue on the full migrated schema ---------------------------------------------------------
-    # Two checks have exactly-named, individually asserted exceptions; every other catalogue check must be empty.
-    EXCEPTIONS = {
-        "every foreign key includes tenant_id": ["ai_attempt_model_fkey", "customer_fact_attribute_fkey", "membership_principal_fk",
-                                                  "role_assignment_role_fkey"],
-        "every policy is exactly the tenant predicate, except the dispatcher on the outbox":
-            [  # Phase 8: keys, routing, retention and erasure, exercised in run_event_tests.py
-             "ai_proposal.operator_erases", "ai_proposal.retention_erases", "ai_task.queue_discovery",  # run_ai_tests.py
-             "action.queue_discovery", "delivery_endpoint.operator_manages",  # run_action_tests.py
-             "content_erasure.operator_erasure",
-             "content_erasure.retention_log",
-             "content_hold.operator_hold",
-             "content_hold.retention_holds",
-             "customer_entity.retention_erased_customers",
-             "customer_erasure.monitoring",
-             "customer_merge.monitoring",
-             "customer_retention.retention_tenants",
-             "duplicate_candidate.monitoring",
-             "event_delivery.operator_redrive",
-             "event_delivery.relay_keys",
-             "event_replay.operator_log",
-             "identity_decision.monitoring",
-             "inbound_connection.ingress_route",
-             "inbound_connection.operator_manage",
-             "inbound_connection.retention_connections",
-             "inbound_receipt.operator_content",
-             "inbound_receipt.retention_receipts",
-             "interaction_customer.retention_links",
-             "interaction_sender.operator_erases",
-             "interaction_sender.retention_erases",
-             "interpretation.operator_erases",  # run_interpretation_tests.py
-             "interpretation.retention_erases",
-             # Phase 11: reading needs a knowledge permission, exercised in run_knowledge_tests.py
-             "knowledge_document.readable",
-             "knowledge_document.system_reads",
-             "knowledge_passage.readable",
-             "knowledge_retrieval.readable",
-             "knowledge_source.readable",
-             "knowledge_source.system_reads",
-             "knowledge_version.readable",
-             "knowledge_version.system_reads",
-             "membership.administrator_guard",
-             "role_assignment.administrator_guard",
-             "security_event.readable",
-            ],
-    }
+    # The inventory checks of the first migrations are replaced, for the two that later modules outgrow, by run_rls_tests.FULL_SCHEMA.
     for name in CATALOGUE_CHECKS:
+        if name.startswith(("every policy", "every foreign key")):
+            continue
+        # principal ids are unique across the platform, so the index that says so has no tenant in it
+        allowed = ["app.api_client_principal_id_key"] if name == "every unique index includes tenant_id" else []
         yield "TEST", "migrated schema keeps: " + name, \
-            lambda name=name: sees(f"SELECT * FROM ({CATALOGUE[name]}) found ORDER BY 1", EXCEPTIONS.get(name, []), "postgres")
+            lambda name=name, allowed=allowed: sees(f"SELECT * FROM ({CATALOGUE[name]}) found ORDER BY 1", allowed, "postgres")
+    for name, (query, allowed) in FULL_SCHEMA.items():
+        yield "TEST", "migrated schema keeps: " + name, \
+            lambda query=query, allowed=allowed: sees(query, allowed, "postgres")
 
     yield "TEST", "the two foreign keys without tenant_id point at global catalogues in the identity schema, not at tenant data", lambda: sees(
         "SELECT k.conname || '>' || k.confrelid::regclass FROM pg_constraint k WHERE k.conname IN "
@@ -1222,16 +1217,6 @@ def tests(db):
     yield "TEST", "the event read gate only narrows the tenant predicate; the guard policies are read-only and for mr_guard alone", lambda: sees(
         "SELECT qual FROM pg_policies WHERE schemaname = 'app' AND tablename = 'security_event' AND policyname = 'readable'",
         ["((tenant_id = app.current_tenant()) AND (app.decide('security_event.read'::text) = 'ALLOW'::text))"], "postgres")
-
-    yield "TEST", "migrated schema: security definer functions are exactly the six allow-listed ones", lambda: sees(
-        "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
-        "WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
-        ["app_verify.verify_active_tenant", "app_verify.verify_tenant", "identity_audit.record", "identity_audit.record_denial",
-         "identity_guard.keep_administrator", "knowledge_guard.has_citable"], "postgres")
-
-    yield "TEST", "migrated schema: no security definer function in the app or identity schemas", lambda: sees(
-        "SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
-        "WHERE p.prosecdef AND n.nspname IN ('app', 'identity')", [], "postgres")
 
     yield "TEST", "migrated schema: no login or runtime role has a privilege attribute or role membership", lambda: sees(
         "SELECT rolname FROM pg_roles r WHERE rolname IN ('mr_app', 'mr_dispatcher', 'mr_platform', 'mr_identity', "

@@ -51,6 +51,16 @@ export function instrument(surface: string, handler: Handler, o: Measured, maxIn
       if (res.statusCode >= 500 || latency > 1000) runIn(trace, () => o.log("http.request", fields));
       else o.metrics.log("http.request", fields);
     });
-    return handler(req, res);
+    // every handler reads the address with new URL; one that cannot be read is answered here, not thrown inside them
+    if (!URL.canParse(req.url ?? "/", "http://local")) {
+      res.writeHead(400).end();
+      return;
+    }
+    // the servers do not await: without this a rejected handler would end the process
+    return Promise.resolve().then(() => handler(req, res)).catch((error) => {
+      o.log("http.unhandled", { surface, code: String((error as { code?: unknown } | undefined)?.code ?? "error").slice(0, 20) });
+      if (!res.headersSent) res.writeHead(500).end();
+      else res.destroy();
+    });
   });
 }

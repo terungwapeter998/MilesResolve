@@ -1,0 +1,11 @@
+{
+  "$comment": "A voice session changed state. No number, customer or anything said.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sessionId", "direction", "state"],
+  "properties": {
+    "sessionId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+    "state": { "type": "string", "enum": ["created", "initializing", "ringing", "connected", "active", "interrupted", "transferring", "terminating", "completed", "failed", "cancelled", "unknown"] }
+  }
+}

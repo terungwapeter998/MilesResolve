@@ -25,7 +25,7 @@ has() { [ -f "$from/$1" ] || [ -f "$from/$1.age" ]; }
 # prove the key opens the dump before anything is destroyed
 take mr.dump > /dev/null
 
-compose --profile console --profile idp stop ingest worker ledger console keycloak
+compose --profile console --profile idp --profile api stop ingest worker ledger console api keycloak
 compose up -d --wait database
 # what was erased and held since the backup is only in the database about to be replaced: save it first, if it still answers
 journal="lifecycle-journal-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
@@ -44,6 +44,8 @@ fi
 compose run --rm setup
 compose exec -T database psql -U postgres -d mr -v ON_ERROR_STOP=1 -q -c \
   "INSERT INTO platform.recovery_hold (reason) VALUES ('database restored from $(basename "$from") at $started')"
+# a dump carries no database-level privileges, and setup does not re-run a migration already applied (tenant-context 003)
+compose exec -T database psql -U postgres -d mr -v ON_ERROR_STOP=1 -q -c "REVOKE TEMPORARY ON DATABASE mr FROM PUBLIC"
 echo "Restored, with a recovery hold. BEFORE releasing it: this backup may hold data erased since it was taken, lack holds placed"
 echo "since, and list actions as unsent that were sent. Replay the lifecycle journal (node apps/operator/cli.ts lifecycle-replay"
 echo "<journal>), redo what it lists, check revoked access, and ask each receiver about actions still open."

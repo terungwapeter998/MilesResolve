@@ -64,7 +64,8 @@ export function paystack(key: string, send: Send = exchange): Provider {
       if (data?.status === "success" && Number.isSafeInteger(data.amount) && typeof data.currency === "string") {
         return { outcome: "paid", amountMinor: BigInt(data.amount), currency: data.currency };
       }
-      return { outcome: data?.status === "failed" || data?.status === "abandoned" ? "failed" : data?.status ? "waiting" : "unknown" };
+      // "abandoned" is a checkout nobody has finished yet: its page still takes money, so a second one must not be opened
+      return { outcome: data?.status === "failed" ? "failed" : data?.status ? "waiting" : "unknown" };
     },
   };
 }

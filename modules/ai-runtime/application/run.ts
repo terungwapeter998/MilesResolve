@@ -260,9 +260,11 @@ async function attempt(deps: Deps, plan: Call, m: ModelRecord, signal?: AbortSig
        RETURNING id, input_micros_per_mtok::float8 AS "inputPrice", output_micros_per_mtok::float8 AS "outputPrice"`,
       [plan.id, m.id, costMicros(worstInput, maxOutputTokens, m), plan.routeVersion, plan.promptVersion, plan.kind ?? plan.task]))[0]!));
   } catch (error) { // the database's budget, concurrency and allow-list checks
-    const reason = (error as { code?: string; message: string }).code === "55000" ? (error as Error).message : null;
+    const code = (error as { code?: string }).code;
+    // A refusal on residency or sandbox grounds is an answer too: rethrown, the task stayed running and was retried for ever.
+    const reason = code === "55000" ? (error as Error).message : code === "42501" ? "not_permitted" : null;
     if (!reason) throw error;
-    return { failed: reason, next: reason === "model_not_allowed" || reason === "spend_limit" };
+    return { failed: reason, next: reason === "model_not_allowed" || reason === "spend_limit" || reason === "not_permitted" };
   }
 
   const started = Date.now();
@@ -394,7 +396,9 @@ const DONE = "";
 async function cached(tx: Tx, plan: Plan): Promise<{ answer: string; model: ModelRecord } | undefined> {
   const hit = rows<{ answer: string; model: string }>(await tx.query(
     `SELECT answer, model FROM app.ai_response_cache WHERE task = $1 AND prompt_version = $2 AND input_sha256 = $3 AND model = ANY ($4)
-     ORDER BY array_position($4, model) LIMIT 1`, [plan.task, plan.promptVersion, plan.cacheKey, plan.models.map((m) => m.id)]))[0];
+       AND NOT app.ai_task_restricted(app.current_tenant(), $5) -- a restriction since it was kept: ask again, and be refused
+     ORDER BY array_position($4, model) LIMIT 1`,
+    [plan.task, plan.promptVersion, plan.cacheKey, plan.models.map((m) => m.id), plan.id]))[0];
   if (!hit) return undefined;
   await tx.query(`UPDATE app.ai_task SET routing = routing || '{"cached": true}' WHERE id = $1 AND status = 'running'`, [plan.id]);
   return { answer: hit.answer, model: plan.models.find((m) => m.id === hit.model)! };

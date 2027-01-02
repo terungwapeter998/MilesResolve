@@ -20,7 +20,7 @@ test("missing, extra, wrongly typed and malformed fields are each refused", () =
   assert.ok(check([good]).length > 0);
 });
 test("an unknown type or version is an error, never accepted by default", () => {
-  assert.ok(validateData("interaction.received", 2, good).length > 0);
+  assert.ok(validateData("interaction.received", 3, good).length > 0); // 2 is published; 3 is not
   assert.ok(validateData("nope.happened", 1, good).length > 0);
   assert.ok(validateData("../../package", 1, good).length > 0);
 });

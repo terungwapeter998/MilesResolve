@@ -3,7 +3,7 @@
 // Run by run_console_tests.py. usage: node console_check.mjs <port>
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import pg from "pg";
 import { mintTenantToken } from "../../../libs/tenant-context/src/token.ts";
@@ -11,14 +11,14 @@ import { withTenant } from "../../../libs/tenant-context/src/with-tenant.ts";
 import { createConsoleHandler } from "../../../apps/console/api.ts";
 import { enqueue, request } from "../../../modules/ai-runtime/api/index.ts";
 import { createRun, moveRun } from "../../../modules/agent-runtime/api/index.ts";
-import { merge, resolve, reverseMerge } from "../../../modules/customer/api/index.ts";
+import { addRelationship, createCustomer, merge, resolve, reverseMerge } from "../../../modules/customer/api/index.ts";
 import { createDocument, publishVersion, registerSource as knowledgeSource, submitVersion, withdrawVersion } from "../../../modules/knowledge/api/index.ts";
 import { ingest, signWebhook } from "../../../modules/interaction/api/index.ts";
 
 const port = Number(process.argv[2]);
 const KEY = Buffer.from(process.env.MR_TEST_KEY, "hex");
 const A = "aaaaaaaa-0000-0000-0000-000000000000";
-const [admin, app, ingressPool] = ["postgres", "mr_app", "mr_ingress"]
+const [admin, app, ingressPool, contentPool] = ["postgres", "mr_app", "mr_ingress", "mr_content"]
   .map((user) => new pg.Pool({ host: "127.0.0.1", port, database: "mr", user, max: 6 }));
 const token = (principalId) =>
   mintTenantToken({ tenantId: A, kid: "k1", key: KEY, now: Math.floor(Date.now() / 1000), ...(principalId ? { principalId, mfa: true } : {}) });
@@ -134,6 +134,15 @@ const [toApprove, toRefuse, toRevoke, toCancel, toSettle] = [await send("awaitin
 await sql("ALTER TABLE app.action ENABLE TRIGGER USER");
 await sql("ALTER TABLE app.ai_proposal ENABLE TRIGGER USER");
 
+const [{ id: connectionId }] = await sql("SELECT id FROM app.inbound_connection WHERE tenant_id = $1 LIMIT 1", [A]);
+const [{ id: identitySourceId }] = await sql("SELECT id FROM app.identity_source WHERE tenant_id = $1 AND account = 'console-crm'", [A]);
+const organisation = await inTenant(steward, (tx) => createCustomer(tx, "organisation"));
+const person2 = await customer();
+await inTenant(steward, (tx) => addRelationship(tx, { personId: person2, organisationId: organisation, relation: "owner",
+  sourceId: identitySourceId }));
+const [{ id: related }] = await sql("SELECT id FROM app.customer_relationship WHERE person_id = $1", [person2]);
+const cancellable = await inTenant(undefined, async (tx) => enqueue(tx, "triage", await receive(), randomUUID()));
+
 // ---- the routes, each with a request that succeeds for the person named ---------------------------------------------------------
 const policy = { enabled: false, automaticTriage: false, providers: [], maxClassification: "personal", maxRetentionDays: null,
   monthlyBudgetMicros: 0, maxRequestMicros: 0 };
@@ -142,6 +151,12 @@ const routes = [
   ["GET", `/api/customers/${shown}/context`, agent],
   ["GET", `/api/customers/${shown}/context?sensitive=1`, steward],
   ["GET", `/api/customers/${to}/merges`, steward],
+  ["GET", "/api/messages", agent],
+  ["GET", `/api/messages/${receipt}`, agent],
+  ["POST", `/api/messages/${await receive()}/link`, boss, { customerId: shown }],
+  ["POST", `/api/messages/${await receive()}/customer`, boss, { kind: "individual" }],
+  ["GET", "/api/identity/uncertain", steward],
+  ["GET", `/api/trace/${randomUUID()}`, agent],
   ["GET", "/api/duplicates", steward],
   ["GET", `/api/compare?a=${left}&b=${right}`, steward],
   ["GET", `/api/merges/${reversed}/arrivals`, steward],
@@ -194,13 +209,30 @@ const routes = [
   ["POST", `/api/knowledge/versions/${toWithdraw}/withdraw`, publisher, { reason: why }],
   ["POST", `/api/knowledge/versions/${toPurge}/purge`, publisher, {}],
   ["POST", `/api/knowledge/sources/${spare}/revoke`, publisher, { reason: why }],
+  ["GET", "/api/connections", boss],
+  ["POST", "/api/connections", boss, { channel: "webhook", secretName: "console_new", label: "New", maxPerMinute: 10, retentionDays: 30 }],
+  ["POST", `/api/connections/${connectionId}`, boss, { label: "Renamed", maxPerMinute: 10, retentionDays: 30 }],
+  ["GET", "/api/manual-sources", steward],
+  ["POST", "/api/customers", steward, { kind: "individual" }],
+  ["POST", `/api/customers/${shown}/identifiers`, steward, { kind: "email", value: "added@console.test", sourceId: identitySourceId }],
+  ["POST", `/api/customers/${shown}/facts`, steward, { attribute: "company_name", value: "Acme", sourceId: identitySourceId }],
+  ["POST", "/api/relationships", steward, { personId: shown, organisationId: organisation, relation: "owner", sourceId: identitySourceId }],
+  ["POST", `/api/relationships/${related}/end`, steward, {}],
+  ["GET", `/api/customers/${shown}/export`, boss],
+  ["GET", `/api/customers/${to}/reassignments`, steward],
+  ["POST", "/api/reassignments/LATEST/undo", steward, { reason: why }],
+  ["POST", "/api/duplicates/scan", steward, {}],
+  ["POST", `/api/ai/tasks/${cancellable}/cancel`, agent, {}],
+  ["POST", `/api/agent/handoffs/${handed}/assign`, boss, { dueAt: "2030-01-01T00:00:00Z" }],
+  ["POST", `/api/sources/${identitySourceId}/revoke`, boss, {}],
+  ["POST", `/api/connections/${connectionId}/revoke`, boss, {}],
 ];
 
 let failed = 0;
 async function check(name, fn) {
-  try { await fn(); console.log(`PASS ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack?.split("\n").slice(0, 4).join(" | ")}`); }
+  try { await fn(); console.log(`PASS ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack?.split("\n").slice(0, 60).join(" | ")}`); }
 }
-const server = createServer(createConsoleHandler({ appPool: app, auth: async (_q, res) => void res.end(), log: () => {} }));
+const server = createServer(createConsoleHandler({ appPool: app, contentPool, auth: async (_q, res) => void res.end(), log: () => {} }));
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const call = async ([method, path], who, body) => {
   const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method,
@@ -214,20 +246,48 @@ await check("the table above covers every route the console declares", async () 
   const declared = [...source.matchAll(/\[\s*"(GET|POST|PUT|PATCH|DELETE)",\s*\/(\^.*?\$)\/,/g)];
   assert.ok(declared.length >= 18, `only ${declared.length} routes read from api.ts: has the route table changed shape?`);
   assert.equal(declared.length, [...source.matchAll(/\[\s*"(GET|POST|PUT|PATCH|DELETE)",/g)].length, "a route was not understood");
-  for (const [, method, pattern] of declared) {
-    assert.ok(routes.some(([m, path]) => m === method && new RegExp(pattern).test(path.split("?")[0])), `no case for ${method} ${pattern}`);
-  }
+  const missing = declared.filter(([, method, pattern]) => !routes.some(([m, path]) => m === method && new RegExp(pattern).test(path.split("?")[0])));
+  assert.deepEqual(missing.map(([, method, pattern]) => `${method} ${pattern}`), []);
 });
 
 for (const route of routes) {
   const [method, path, allowed, body] = route;
   const name = `${method} ${path.replaceAll(/[0-9a-f-]{36}/g, ":id")}${body?.task ? ` (${body.task})` : ""}`;
   await check(`${name}: refused to a member without permission, answered to one with it`, async () => {
+    if (path.includes("LATEST")) { // what an earlier case in this table made
+      const [made] = await sql("SELECT id FROM app.customer_reassignment WHERE tenant_id = $1 LIMIT 1", [A]);
+      route[1] = path.replace("LATEST", made.id);
+    }
     assert.deepEqual(await call(route, member, body), { status: 403, body: { error: "you do not have permission to do this" } });
     const ok = await call(route, allowed, body);
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
   });
 }
+
+// Every route in every route file, not only those with a case above: someone who may only see who is in the workspace gets
+// nothing out of any of them. Ids are random, so a success here would mean the route answered without asking first.
+await check("no console route answers a member who holds only membership.read", async () => {
+  const dir = new URL("../../../apps/console/", import.meta.url);
+  const answered = [];
+  let seen = 0;
+  for (const file of readdirSync(dir).filter((f) => f === "api.ts" || f.endsWith("-routes.ts"))) {
+    for (const [, method, pattern] of readFileSync(new URL(file, dir), "utf8").matchAll(/\[\s*"(GET|POST|PUT|PATCH|DELETE)",\s*\/(\^.*?\$)\/,/g)) {
+      const path = pattern.slice(1, -1).replaceAll("\\/", "/").replaceAll(/\((?:\?:)?(\[[^)]*\][^)]*)\)/g, () => randomUUID())
+        .replaceAll(/\(([a-z_|.-]+)\)/g, (_, words) => words.split("|")[0]);
+      const { status, body } = await call([method, path], member, method === "GET" ? undefined : {});
+      seen++;
+      if (status < 300 || status >= 500) answered.push(`${method} ${path.replaceAll(/[0-9a-f-]{36}/g, ":id")} -> ${status} ${JSON.stringify(body).slice(0, 80)}`);
+    }
+  }
+  assert.ok(seen > 300, `only ${seen} routes found`);
+  // Answered without a permission by design: the caller's own things, platform catalogues, and lists that row security
+  // filters. Anything else that answers must be added here with a reason, or refused.
+  const own = [/^GET \/api\/authorization\/(operations|decisions(\/:id)?) /, /^GET \/api\/evaluation\/runs\/:id\/regression /,
+    /^GET \/api\/integrations /, /^(GET|POST) \/api\/(support|workspace)\/notifications(\/:id(\/dismiss)?)? /,
+    /^GET \/api\/workspace\/(me|reviews|settings) /];
+  for (let i = answered.length - 1; i >= 0; i--) if (own.some((r) => r.test(answered[i])) && / -> 2/.test(answered[i])) answered.splice(i, 1);
+  assert.deepEqual(answered, [], `\n${answered.join("\n")}`);
+});
 
 const get = (path, who) => call(["GET", path], who);
 const post = (path, who, body) => call(["POST", path], who, body);

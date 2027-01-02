@@ -21,6 +21,7 @@ OWNER = {
     "reliability": "reliability",
     "commercial": "commercial",
     "developer": "developer",
+    "voice": "voice",
 }
 ALLOWED = {
     # a send reads the approved draft, its approval, its destination and the message it answers

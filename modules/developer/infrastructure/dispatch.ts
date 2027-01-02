@@ -19,7 +19,7 @@ export async function deliver(db: Db, master: string, log: (name: string, fields
     WITH ready AS (
       SELECT d.tenant_id, d.id, row_number() OVER (PARTITION BY d.tenant_id, d.endpoint_id ORDER BY d.next_at) AS nth, d.next_at
       FROM app.webhook_delivery d JOIN app.webhook_endpoint e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id AND e.state = 'active'
-      WHERE d.state = 'pending' AND d.next_at <= now() ORDER BY d.next_at LIMIT 500),
+      WHERE d.state = 'pending' AND d.next_at <= now() AND app.webhook_may_send(d.tenant_id) ORDER BY d.next_at LIMIT 500),
     taken AS (
       SELECT d.tenant_id, d.id FROM app.webhook_delivery d
       JOIN ready r ON r.tenant_id = d.tenant_id AND r.id = d.id AND r.nth <= 5

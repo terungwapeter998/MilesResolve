@@ -622,6 +622,68 @@ CREATE TRIGGER governance_hold BEFORE UPDATE OF result ON app.interpretation FOR
 CREATE TRIGGER governance_hold BEFORE UPDATE OF result ON app.interpretation_correction FOR EACH ROW WHEN (NEW.result IS NULL)
   EXECUTE FUNCTION app.held_keeps_derived();
 
+-- retention 002, with governance holds excluded. Excluded in the selection, not by a trigger, so that held rows cannot fill
+-- every batch and stop the purge for everyone else.
+CREATE OR REPLACE FUNCTION retention.purge_derived(p_batch integer) RETURNS integer LANGUAGE plpgsql SET search_path = pg_catalog
+AS $$
+DECLARE
+  old   timestamptz := retention.cutoff('ai_content');
+  total integer := 0;
+  n     integer;
+BEGIN
+  IF old IS NULL THEN
+    RETURN 0;
+  END IF;
+  DELETE FROM app.ai_response_cache t WHERE (t.tenant_id, t.task, t.model, t.prompt_version, t.input_sha256) IN (
+    SELECT x.tenant_id, x.task, x.model, x.prompt_version, x.input_sha256 FROM app.ai_response_cache x
+    WHERE x.created_at < old
+      AND NOT EXISTS (SELECT 1 FROM app.content_hold h WHERE h.tenant_id = x.tenant_id AND h.receipt_id = x.receipt_id AND h.released_at IS NULL)
+      AND NOT app.governance_held(x.tenant_id, x.receipt_id)
+    LIMIT p_batch);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  total := total + n;
+  DELETE FROM app.ai_summary t WHERE (t.tenant_id, t.task_id) IN (
+    SELECT x.tenant_id, x.task_id FROM app.ai_summary x
+    WHERE x.created_at < old
+      AND NOT app.governance_held(x.tenant_id, NULL)
+      AND NOT EXISTS (SELECT 1 FROM app.ai_summary_source s WHERE s.tenant_id = x.tenant_id AND s.task_id = x.task_id
+                      AND (app.governance_held(s.tenant_id, s.receipt_id)
+                        OR EXISTS (SELECT 1 FROM app.content_hold h
+                                   WHERE h.tenant_id = s.tenant_id AND h.receipt_id = s.receipt_id AND h.released_at IS NULL)))
+    LIMIT p_batch);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  total := total + n;
+  UPDATE app.operation_suggestion t SET payload = NULL WHERE (t.tenant_id, t.id) IN (
+    SELECT x.tenant_id, x.id FROM app.operation_suggestion x
+    WHERE x.payload IS NOT NULL AND x.created_at < old
+      AND NOT EXISTS (SELECT 1 FROM app.content_hold h WHERE h.tenant_id = x.tenant_id AND h.receipt_id = x.receipt_id AND h.released_at IS NULL)
+      AND NOT app.governance_held(x.tenant_id, x.receipt_id)
+    LIMIT p_batch);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN total + n;
+END
+$$;
+
+-- chat replies and files are removed after 30 days by a plain update; a hold on the workspace or on any message of the chat
+-- keeps them. Runs with the rights of the schema owner so that it can see every hold.
+CREATE FUNCTION app.held_keeps_chat() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  IF app.governance_held(OLD.tenant_id, NULL) OR EXISTS (
+       SELECT 1 FROM app.chat_message m WHERE m.tenant_id = OLD.tenant_id AND m.session_id = OLD.session_id
+         AND (app.governance_held(m.tenant_id, m.receipt_id)
+           OR EXISTS (SELECT 1 FROM app.content_hold h
+                      WHERE h.tenant_id = m.tenant_id AND h.receipt_id = m.receipt_id AND h.released_at IS NULL))) THEN
+    RETURN NULL; -- leave the row as it is
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION app.held_keeps_chat() FROM PUBLIC;
+CREATE TRIGGER governance_hold BEFORE UPDATE OF body ON app.chat_reply FOR EACH ROW
+  WHEN (current_user = 'mr_maintenance' AND NEW.body IS NULL) EXECUTE FUNCTION app.held_keeps_chat();
+CREATE TRIGGER governance_hold BEFORE UPDATE OF body ON app.chat_attachment FOR EACH ROW
+  WHEN (current_user = 'mr_maintenance' AND NEW.body IS NULL) EXECUTE FUNCTION app.held_keeps_chat();
+
 -- a workspace hold also stops the purging of audit records and events
 CREATE OR REPLACE FUNCTION retention.held(p_tenant uuid) RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = pg_catalog
 AS $$
@@ -683,14 +745,21 @@ GRANT EXECUTE ON FUNCTION app.supplier_approved(uuid, text, text) TO mr_app;
 
 -- raised with code 55000 and a short reason, which the AI runtime records as why the task was refused.
 -- Runs as the caller: a definer function owned by mr_owner would be shown no rows by forced row security, and pass all.
+-- Whether anyone whose words a task would use has restricted it: the message it is about, and every message a summary of
+-- several draws on. Asked before a model is called and before a kept answer is given again.
+CREATE FUNCTION app.ai_task_restricted(p_tenant uuid, p_task uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
+  SELECT EXISTS (SELECT 1 FROM (SELECT t.receipt_id FROM app.ai_task t WHERE t.tenant_id = p_tenant AND t.id = p_task
+                                UNION SELECT s.receipt_id FROM app.ai_summary_source s WHERE s.tenant_id = p_tenant AND s.task_id = p_task) used
+             JOIN app.interaction_customer x ON x.tenant_id = p_tenant AND x.receipt_id = used.receipt_id
+             JOIN LATERAL (SELECT p.restricted FROM app.processing_restriction p WHERE p.tenant_id = p_tenant
+                           AND p.customer_id IN (SELECT app.governance_family(p_tenant, x.customer_id))
+                           AND p.processing = 'ai_processing' ORDER BY p.seq DESC LIMIT 1) latest ON true
+             WHERE latest.restricted)
+$$;
+
 CREATE FUNCTION app.ai_disclosure_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM app.ai_task t
-             JOIN app.interaction_customer x ON x.tenant_id = t.tenant_id AND x.receipt_id = t.receipt_id
-             JOIN LATERAL (SELECT p.restricted FROM app.processing_restriction p WHERE p.tenant_id = t.tenant_id
-                           AND p.customer_id IN (SELECT app.governance_family(t.tenant_id, x.customer_id))
-                           AND p.processing = 'ai_processing' ORDER BY p.seq DESC LIMIT 1) latest ON true
-             WHERE t.tenant_id = NEW.tenant_id AND t.id = NEW.task_id AND latest.restricted) THEN
+  IF app.ai_task_restricted(NEW.tenant_id, NEW.task_id) THEN
     RAISE EXCEPTION 'processing_restricted' USING ERRCODE = '55000';
   END IF;
   IF EXISTS (SELECT 1 FROM app.governance_setting s WHERE s.tenant_id = NEW.tenant_id AND s.require_approved_supplier)
@@ -739,6 +808,63 @@ END
 $$;
 CREATE TRIGGER restriction BEFORE UPDATE OF state ON app.operation FOR EACH ROW EXECUTE FUNCTION app.restriction_stops_reply();
 
+-- What a person said about being contacted is about the person, not about one of their records: merging two records must not
+-- lose a withdrawal. The latest statement for each channel, across every record merged into this one, is the one that holds.
+CREATE OR REPLACE FUNCTION app.contact_withdrawn(p_customer uuid, p_channel text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM (SELECT DISTINCT ON (p.channel) p.channel, p.status FROM app.contact_preference p
+                   WHERE p.customer_id IN (SELECT app.governance_family(c.tenant_id, c.id) FROM app.customer_entity c WHERE c.id = p_customer)
+                     AND p.channel IN (p_channel, 'any') ORDER BY p.channel, p.seq DESC) latest
+    WHERE latest.status = 'withdrawn')
+$$;
+
+-- The other way a reply leaves (app.action, an approved draft) answers to the same three things as app.operation does:
+-- withdrawn contact, a restriction on replying, and a person having taken the conversation over.
+CREATE FUNCTION app.action_respects_contact() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+  customer uuid;
+  channel  text;
+  handler  uuid;
+  why      text[] := '{}';
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NOT (NEW.state = 'executing' AND OLD.state = 'approved') THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  SELECT x.customer_id INTO customer FROM app.interaction_customer x WHERE x.tenant_id = NEW.tenant_id AND x.receipt_id = NEW.receipt_id;
+  SELECT n.channel INTO channel FROM app.inbound_connection n WHERE n.tenant_id = NEW.tenant_id AND n.id = NEW.connection_id;
+  IF app.contact_withdrawn(customer, channel) THEN
+    why := why || 'contact_withdrawn'::text;
+  END IF;
+  IF coalesce((SELECT p.restricted FROM app.processing_restriction p WHERE p.tenant_id = NEW.tenant_id
+               AND p.customer_id IN (SELECT app.governance_family(NEW.tenant_id, customer))
+               AND p.processing = 'reply_send' ORDER BY p.seq DESC LIMIT 1), false) THEN
+    why := why || 'processing_restricted'::text;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NOT coalesce((SELECT app.authz_holds(a.decided_by, 'action.approve') FROM app.approval a
+        WHERE a.tenant_id = NEW.tenant_id AND a.action_id = NEW.id ORDER BY a.seq DESC LIMIT 1), false) THEN
+    why := why || 'approver_not_permitted'::text;
+  END IF;
+  handler := app.human_has_conversation(NEW.receipt_id);
+  IF handler IS NOT NULL AND handler IS DISTINCT FROM NEW.requested_by THEN
+    why := why || 'taken_over'::text;
+  END IF;
+  IF cardinality(why) > 0 THEN
+    NEW.state := 'denied';
+    NEW.refusals := NEW.refusals || why;
+    IF TG_OP = 'UPDATE' THEN
+      NEW.started_at := NULL;
+      NEW.finished_at := now();
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$$;
+-- named to run after "guard", which has by then filled in what was asked for
+CREATE TRIGGER y_contact BEFORE INSERT OR UPDATE OF state ON app.action FOR EACH ROW EXECUTE FUNCTION app.action_respects_contact();
+
 RESET ROLE;
 
 -- a hold over a customer is found through the link from their messages, also by the operator who erases one
@@ -759,6 +885,16 @@ BEGIN
     SELECT 'content_erasure', e.tenant_id, e.receipt_id, e.at FROM app.content_erasure e
     UNION ALL SELECT 'customer_erasure', e.tenant_id, e.customer_id, e.at FROM app.customer_erasure e
     UNION ALL SELECT 'hold_' || h.scope, h.tenant_id, h.subject_id, h.placed_at FROM app.governance_hold h WHERE h.released_at IS NULL
+    -- what people asked us to stop doing, where it still stands: a restore would otherwise quietly start doing it again
+    UNION ALL SELECT 'restriction_' || r.processing, r.tenant_id, r.customer_id, r.at FROM
+      (SELECT DISTINCT ON (p.tenant_id, p.customer_id, p.processing) p.* FROM app.processing_restriction p
+       ORDER BY p.tenant_id, p.customer_id, p.processing, p.seq DESC) r WHERE r.restricted
+    UNION ALL SELECT 'consent_withdrawn', c.tenant_id, c.customer_id, c.at FROM
+      (SELECT DISTINCT ON (x.tenant_id, x.customer_id, x.purpose) x.* FROM app.consent_record x
+       ORDER BY x.tenant_id, x.customer_id, x.purpose, x.seq DESC) c WHERE c.status = 'withdrawn'
+    UNION ALL SELECT 'contact_withdrawn_' || w.channel, w.tenant_id, w.customer_id, w.at FROM
+      (SELECT DISTINCT ON (y.tenant_id, y.customer_id, y.channel) y.* FROM app.contact_preference y
+       ORDER BY y.tenant_id, y.customer_id, y.channel, y.seq DESC) w WHERE w.status = 'withdrawn'
     ORDER BY 4;
 END
 $$;

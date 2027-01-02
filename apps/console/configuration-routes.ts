@@ -46,7 +46,7 @@ const object = (v: unknown) => {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new BadRequest("send an object");
   return v as Record<string, unknown>;
 };
-const KINDS = ["workflow", "sla_targets", "policy_parameters"] as const;
+const KINDS = ["workflow", "sla_targets", "policy_parameters", "voice_policy"] as const;
 const note = (v: unknown) => text(v, 3, 500, "a note about the change");
 const name = (v: unknown) => {
   if (typeof v !== "string" || !/^[a-z][a-z0-9_-]{2,59}$/.test(v)) throw new BadRequest("the name: 3 to 60 lower-case letters, digits, - or _");

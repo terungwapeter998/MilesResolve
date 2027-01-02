@@ -354,4 +354,21 @@ GRANT EXECUTE ON FUNCTION app.register_app(text, text, text[], text[], text), ap
 GRANT EXECUTE ON FUNCTION app.oauth_exchange(uuid, text, text, text, text, text, text), app.oauth_refresh(uuid, text, text, text, text),
   app.oauth_revoke(uuid, text, text), app.oauth_authenticate(text) TO mr_ingress;
 
+-- Asked at the moment of sending: an event queued yesterday does not leave a workspace that today is suspended, has moved or
+-- is moving, belongs to another region, or may no longer deliver outside.
+CREATE FUNCTION app.webhook_may_send(p_tenant uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT EXISTS (SELECT 1 FROM platform.tenant t WHERE t.id = p_tenant AND t.state = 'active')
+    AND NOT EXISTS (SELECT 1 FROM platform.sandbox s JOIN platform.tenant p ON p.id = s.parent_id
+                    WHERE s.tenant_id = p_tenant AND p.state <> 'active')
+    AND NOT EXISTS (SELECT 1 FROM platform.tenant_move m WHERE m.tenant_id = p_tenant AND m.state IN ('frozen', 'incoming', 'moved'))
+    AND NOT EXISTS (SELECT 1 FROM platform.tenant_region a
+                    WHERE a.tenant_id = coalesce((SELECT s.parent_id FROM platform.sandbox s WHERE s.tenant_id = p_tenant), p_tenant)
+                      AND a.approved_at IS NOT NULL AND a.superseded_at IS NULL
+                      AND a.region IS DISTINCT FROM (SELECT d.region FROM platform.deployment_region d))
+    AND coalesce((platform.profile_of(p_tenant)).external_delivery, true)
+$$;
+REVOKE ALL ON FUNCTION app.webhook_may_send(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.webhook_may_send(uuid) TO mr_maintenance;
+
 COMMIT;

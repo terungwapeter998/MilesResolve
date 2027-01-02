@@ -11,7 +11,8 @@ export const CLASSES = {
     "app.workflow_run", "app.workflow_signal", "app.workflow_task", "app.decision_record", "app.authz_request", "app.eval_case",
     "app.eval_item", "app.eval_sample", "app.chat_message", "app.chat_reply", "app.chat_attachment", "app.support_case",
     "app.case_note", "app.case_draft", "app.case_resolution", "app.case_request", "app.external_record", "app.event",
-    "app.privacy_request", "app.privacy_step", "app.consent_record", "app.processing_restriction", "app.governance_incident_entry"],
+    "app.privacy_request", "app.privacy_step", "app.consent_record", "app.processing_restriction", "app.governance_incident_entry",
+    "app.voice_session"],
   /** relates to a person, without their words */
   personal: ["app.membership", "app.role_assignment", "app.delegation", "identity.principal", "identity.external_identity",
     "app.interaction_customer", "app.customer_merge", "app.customer_erasure", "app.context_access", "app.content_access",
@@ -20,14 +21,19 @@ export const CLASSES = {
     "app.attachment_access", "app.delivery_receipt", "app.reply_fallback", "app.ai_translation_request", "app.support_queue_member",
     "app.case_interaction", "app.case_link", "app.case_mention", "app.case_notification", "app.case_history", "app.case_review",
     "app.case_classification", "app.case_escalation", "app.case_operation", "app.workspace_person", "app.workspace_preference",
-    "app.assist_feedback", "app.access_review", "app.access_review_item", "app.privacy_deletion", "app.privacy_disclosure"],
+    "app.assist_feedback", "app.access_review", "app.access_review_item", "app.privacy_deletion", "app.privacy_disclosure",
+    "app.voice_turn", "app.voice_language_decision", "app.voice_handover", "app.voice_operation", "app.voice_provider_event",
+    "app.voice_environment", "app.voice_provisioning", "app.voice_provisioning_step"],
   /** secrets, sessions, and what proves who did what */
   security: ["app_private.tenant_keys", "identity.session", "identity.privileged_grant", "identity.platform_role",
     "identity.service_credential", "identity.admin_change", "identity.security_log", "app.security_event", "app.inbound_connection",
     "app.delivery_endpoint", "app.operation_endpoint", "app.integration_installation", "app.integration_webhook", "app.chat_route",
     "app.governance_hold", "app.governance_incident", "platform.security_check",
     "commercial.account", "commercial.payment", "commercial.provider_event", "app.api_client", "app.webhook_endpoint",
-    "platform.app", "platform.oauth_code", "platform.oauth_token"],
+    "platform.app", "platform.oauth_code", "platform.oauth_token",
+    // the evidence ledger: who did what and the proof of it, payloads included
+    "ledger.evidence", "ledger.payload", "ledger.intake", "ledger.annotation", "ledger.access", "ledger.export", "ledger.erasure",
+    "ledger.hold", "ledger.discrepancy", "ledger.checkpoint", "ledger.head", "ledger.verification"],
   /** a workspace's own business: rules, configuration, records of work and figures */
   confidential: ["platform.tenant", "platform.tenant_transition", "platform.tenant_lifecycle_event", "app.idempotency_record",
     "events.subscription", "app.event_delivery", "app.event_replay", "app.content_hold", "app.content_erasure", "app.identity_source",
@@ -50,14 +56,15 @@ export const CLASSES = {
     "platform.recovery_hold", "platform.ops_incident", "platform.ops_incident_entry", "platform.ops_action", "platform.recovery_exercise",
     "commercial.subscription", "commercial.subscription_event", "commercial.entitlement_grant", "commercial.request", "commercial.invoice", "commercial.invoice_line", "commercial.credit_note", "commercial.billing_exception", "commercial.account_tenant", "app.usage_event", "app.usage_counter", "app.usage_peak", "commercial.outbox", "commercial.notice", "commercial.revenue_entry", "app.usage_reservation",
     "app.api_window", "app.api_request", "app.webhook_delivery", "platform.region", "platform.residency_profile",
-    "platform.deployment_region", "platform.tenant_region", "platform.tenant_move", "platform.sandbox"],
+    "platform.deployment_region", "platform.tenant_region", "platform.tenant_move", "platform.sandbox", "ledger.retention",
+    "app.voice_campaign", "platform.voice_tenant", "app.voice_provider_config", "app.voice_resource"],
   /** the platform's own reference data and rules */
-  internal: ["platform.public_event", "commercial.entitlement_kind","commercial.plan", "commercial.plan_limit", "commercial.plan_price", "commercial.invoice_counter", "commercial.tax_rate", "commercial.seller", "identity.permission", "identity.role", "identity.role_permission", "events.event_type", "identity_resolution.fact_attribute",
+  internal: ["platform.public_event", "platform.voice_provider", "platform.voice_language", "platform.voice_transition", "platform.voice_lifecycle","commercial.entitlement_kind","commercial.plan", "commercial.plan_limit", "commercial.plan_price", "commercial.invoice_counter", "commercial.tax_rate", "commercial.seller", "identity.permission", "identity.role", "identity.role_permission", "events.event_type", "identity_resolution.fact_attribute",
     "ai.provider", "ai.model", "ai.prompt", "ai.route", "ai.evaluation", "ai.change", "ai.tool_block", "ai.agent", "ai.agent_version",
-    "ai.action_type", "ai.spend", "ai.provider_hour", "ai.spend_limit", "ai.reconciliation", "ai.evaluation_spend", "ai.model_capability",
+    "ai.action_type", "ai.spend", "ai.provider_hour", "ai.spend_limit", "ai.reconciliation", "ai.evaluation_spend",
     "ai.usage_correction", "ai.two_person", "ai.publication_proposal", "ai.operation_type", "ai.workflow_switch",
     "ai.platform_policy_version", "ai.authz_operation", "ai.execution_adapter", "ai.evaluation_workspace", "retention.setting",
-    "retention.change", "platform.analytics_read"],
+    "retention.change", "platform.analytics_read", "ledger.class", "ledger.producer", "ledger.installed", "integration.connector"],
 } as const;
 
 export type DataClass = keyof typeof CLASSES;

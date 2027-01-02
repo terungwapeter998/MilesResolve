@@ -14,7 +14,8 @@ const added = read("customer/sql/001_customer_identity.sql") // permissions and 
   + read("integration/sql/001_integration.sql") + read("configuration/sql/001_configuration.sql")
   + read("analytics/sql/001_analytics.sql")
   + read("governance/sql/001_governance.sql") + read("commercial/sql/001_commercial.sql") // later commercial migrations add no permissions
-  + read("developer/sql/001_developer.sql");
+  + read("developer/sql/001_developer.sql") + read("voice/sql/001_voice.sql")
+  + read("voice/sql/002_provisioning.sql");
 
 test("the TypeScript permission list equals the permissions seeded in the migration", () => {
   const block = /INSERT INTO identity\.permission \(code, description\) VALUES([\s\S]*?);/.exec(sql)?.[1] ?? "";

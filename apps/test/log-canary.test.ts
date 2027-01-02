@@ -125,7 +125,8 @@ async function run(app: string, env: Record<string, string>, until: string[], po
 }
 
 test("the worker process logs codes only when the database fails under it", async () => {
-  const names = ["worker.failed", "customer.expiry_failed", "ai.run_failed"];
+  // a database it cannot read holds the recovery gate closed: sweeps that send or delete stay still and say why
+  const names = ["recovery.gate_failed", "worker.held", "worker.failed", "support.run_failed"];
   const output = await run("worker", { MR_POLL_MS: "20", MR_AI_OPENAI_KEY_FILE: file("openai.key", SECRET) }, names);
   clean(output, ["process.started", ...names]);
 });
@@ -144,13 +145,24 @@ test("the intake process logs neither the message, its headers, its signature no
   clean(output, ["ingest.failed", "ingest.rejected"]);
 });
 
-test("the console process logs neither the token, the request nor the client secret", async () => {
+const consoleEnv = (during: "0" | "1") => {
   const oidc = "https://id.example.test";
-  const output = await run("console", {
+  return {
     MR_PUBLIC_URL: "http://127.0.0.1:1", MR_OIDC_PROVIDER: "test", MR_OIDC_ISSUER: oidc, MR_OIDC_CLIENT_ID: "console",
     MR_OIDC_CLIENT_SECRET_FILE: file("oidc.secret", SECRET), MR_OIDC_AUTHORIZATION_URL: `${oidc}/auth`,
-    MR_OIDC_TOKEN_URL: `${oidc}/token`, MR_OIDC_JWKS_URL: `${oidc}/certs`,
-  }, ["console.failed"], async (port) => {
+    MR_OIDC_TOKEN_URL: `${oidc}/token`, MR_OIDC_JWKS_URL: `${oidc}/certs`, MR_CONSOLE_DURING_HOLD: during,
+  };
+};
+
+test("a console that cannot tell whether a recovery hold is on serves nothing, and says so", async () => {
+  const output = await run("console", consoleEnv("0"), ["recovery.gate_failed"], async (port) => {
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/customers?q=${CANARY}`)).status, 503);
+  });
+  clean(output, ["recovery.gate_failed"]);
+});
+
+test("the console process logs neither the token, the request nor the client secret", async () => {
+  const output = await run("console", consoleEnv("1"), ["console.failed"], async (port) => {
     const res = await fetch(`http://127.0.0.1:${port}/api/customers?q=${CANARY}`, { headers: { authorization: `Bearer ${SECRET}` } });
     assert.equal(res.status, 500);
     assert.ok(!(await res.text()).includes(CANARY));

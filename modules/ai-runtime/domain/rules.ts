@@ -119,7 +119,9 @@ export function mismatch(schema: Schema, value: unknown, path = "$"): string | n
   return null;
 }
 
-const LINK = /\b(?:https?:\/\/|www\.)\S+/i;
+const linksIn = (text: string) => (text.match(/\b(?:https?:\/\/|www\.)[^\s<>"'()[\]]+/gi) ?? []).map((l) => l.replace(/[.,;:!?]+$/, ""));
+/** A link nobody gave: compared whole, so that a shortened or a second link does not pass on the strength of another. */
+const newLink = (out: string, sent: string) => { const given = new Set(linksIn(sent)); return linksIn(out).some((l) => !given.has(l)); };
 /** Shape, length, consistency and business rules. `sent` is what the model was given. */
 export function validate(task: TaskName, text: string, sent: string): { ok: true; value: Record<string, unknown> } | { ok: false; problem: string } {
   let value: Record<string, unknown>;
@@ -131,7 +133,7 @@ export function validate(task: TaskName, text: string, sent: string): { ok: true
   if (task === "translate") {
     if (!/^[a-z]{2,3}$/.test(value.language as string) || (value.translation as string).trim() === "") return { ok: false, problem: "empty" };
     // a translation may carry a link over, never introduce one
-    if (LINK.test(value.translation as string) && !LINK.test(sent)) return { ok: false, problem: "added_link" };
+    if (newLink(value.translation as string, sent)) return { ok: false, problem: "added_link" };
     return { ok: true, value };
   }
   if (task === "conversation_summary") {
@@ -139,8 +141,7 @@ export function validate(task: TaskName, text: string, sent: string): { ok: true
     if (points.length === 0 || points.length > 20) return { ok: false, problem: "empty" };
     for (const p of points) {
       if (p.text.trim() === "" || p.text.length > 500) return { ok: false, problem: "too_long" };
-      const link = LINK.exec(p.text)?.[0];
-      if (link && !sent.includes(link)) return { ok: false, problem: "new_link" };
+      if (newLink(p.text, sent)) return { ok: false, problem: "new_link" };
       // Every point rests on messages that were given, each named once.
       if (p.messages.length === 0 || new Set(p.messages).size !== p.messages.length
           || p.messages.some((m) => !/^M\d{1,3}$/.test(m) || !sent.includes(`<message id="${m}">`))) {
@@ -158,8 +159,7 @@ export function validate(task: TaskName, text: string, sent: string): { ok: true
     const reply = value.reply as string;
     if (reply.trim() === "") return { ok: false, problem: "empty" };
     // A link the customer did not send is how injected text gets data out, or a customer phished.
-    const link = LINK.exec(reply)?.[0];
-    if (link && !sent.includes(link)) return { ok: false, problem: "new_link" };
+    if (newLink(reply, sent)) return { ok: false, problem: "new_link" };
     if (/\b(we have|i have|i've|we've)\s+(refunded|cancelled|credited|changed|reset|sent)\b/i.test(reply)) return { ok: false, problem: "claims_an_action" };
   }
   return { ok: true, value };

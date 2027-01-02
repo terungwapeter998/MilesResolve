@@ -15,9 +15,10 @@ const appPool = pool("mr_app"), ingressPool = pool("mr_ingress");
 const handler = createApiHandler({
   appPool, ingress: ingressPool, mintToken: tokenMinter(), log,
   allow: createLimiter({ perMinute: num("MR_MAX_PER_IP_PER_MINUTE", 600) }),
+  trustProxy: env("MR_TRUST_PROXY", "0") === "1",
 });
 // after a restore, keys revoked since the backup are live again, so nothing is answered until the hold is released
-const held = createRecoveryGate(appPool);
+const held = createRecoveryGate(appPool, { onError: () => log("recovery.gate_failed") });
 const gated: typeof handler = async (req, res) => {
   if (await held()) return void res.writeHead(503, { "retry-after": "300" }).end();
   return handler(req, res);

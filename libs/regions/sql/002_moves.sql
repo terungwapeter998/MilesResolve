@@ -115,6 +115,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM platform.sandbox s WHERE s.tenant_id = tenant AND (s.expires_at <= now() OR s.closed_at IS NOT NULL)) THEN
     RAISE EXCEPTION 'tenant rejected: sandbox-ended' USING ERRCODE = '28000';
   END IF;
+  -- a sandbox lives only as long as its parent may
+  IF EXISTS (SELECT 1 FROM platform.sandbox s JOIN platform.tenant p ON p.id = s.parent_id
+             WHERE s.tenant_id = tenant AND p.state <> 'active') THEN
+    RAISE EXCEPTION 'tenant rejected: not-active' USING ERRCODE = '28000';
+  END IF;
   IF EXISTS (SELECT 1 FROM platform.tenant_region a JOIN platform.region r ON r.id = a.region
              WHERE a.tenant_id = coalesce((SELECT s.parent_id FROM platform.sandbox s WHERE s.tenant_id = tenant), tenant)
                AND a.approved_at IS NOT NULL AND a.superseded_at IS NULL

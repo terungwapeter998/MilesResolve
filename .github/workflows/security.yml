@@ -24,7 +24,7 @@ jobs:
       - run: python3 security/tools/scan_secrets.py --worktree
   tenant-isolation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -54,6 +54,12 @@ jobs:
       - run: python3 security/tests/rls/run_agent_tests.py
       - run: python3 security/tests/rls/run_action_tests.py
       - run: python3 security/tests/rls/run_operator_tests.py
+      - run: python3 security/tests/rls/run_configuration_tests.py
+      - run: python3 security/tests/rls/run_continuity_tests.py
+      - run: python3 security/tests/rls/run_phase30_tests.py
+      - run: python3 security/tests/rls/run_move_tests.py
+      - run: python3 security/tests/rls/run_voice_tests.py
+      - run: python3 security/tests/rls/run_ai_perf.py
       - run: python3 security/tests/rls/data_dictionary.py --check
   identity-provider:
     runs-on: ubuntu-24.04

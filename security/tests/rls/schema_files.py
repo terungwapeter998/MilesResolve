@@ -89,4 +89,6 @@ LATER = [
     LIBS / "developer" / "sql" / "001_developer.sql",
     LIBS / "regions" / "sql" / "002_moves.sql",
     LIBS / "developer" / "sql" / "002_apps_sandbox.sql",
+    LIBS / "voice" / "sql" / "001_voice.sql",
+    LIBS / "voice" / "sql" / "002_provisioning.sql",
 ]

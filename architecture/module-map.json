@@ -24,7 +24,8 @@
     "execution": { "allow": [] },
     "workflow": { "allow": [] },
     "evaluation": { "allow": [] },
-    "authorization": { "allow": [] }
+    "authorization": { "allow": [] },
+    "voice": { "allow": ["interaction"] }
   },
   "shared": ["libs"],
   "forbidTransitive": [],

@@ -5,6 +5,7 @@ import { checkBackup, checkDatabase, checkHost, DATABASE_FACTS, NOT_OBSERVABLE, 
 import { documentProblems, runPolicyTests, type PolicyDocument } from "../../modules/policy/api/index.ts";
 import { env, pool } from "../shared/runtime.ts";
 import { overage, tiered, total } from "../../modules/commercial/api/index.ts";
+import { declarationProblems } from "../../modules/voice/api/index.ts";
 
 const [command, ...args] = process.argv.slice(2);
 const db = pool("mr_platform");
@@ -51,6 +52,43 @@ const commands: Record<string, () => Promise<unknown>> = {
       ON CONFLICT (class) DO UPDATE SET days = EXCLUDED.days, operator = EXCLUDED.operator, reason = EXCLUDED.reason`,
       [args[0], days, operator(), args[2]]));
   },
+  // ---- voice (MR-VCE). Off everywhere until a workspace is enabled here.
+  voice: () => write(async (q) => {
+    console.table(await q("SELECT code, category, adapter, state, health, regions FROM platform.voice_provider ORDER BY code"));
+    console.table(await q("SELECT tenant_id, enabled, suspended, max_concurrent, reason, at FROM platform.voice_tenant ORDER BY at DESC"));
+    console.table(await q(`SELECT DISTINCT ON (language, locale, provider, model_version, facet) language, locale, provider,
+      model_version, facet, status, at FROM platform.voice_language ORDER BY language, locale, provider, model_version, facet, seq DESC`));
+  }),
+  // voice-enable <tenant> <on|off|suspend> <max concurrent calls> <reason>
+  "voice-enable": () => {
+    need(4);
+    if (!["on", "off", "suspend"].includes(args[1]!)) throw new Error("say on, off or suspend");
+    return write((q) => q("SELECT platform.voice_enable($1, $2, $3, $4, $5, $6)",
+      [operator(), args[0], args[1] !== "off", Number(args[2]), args[1] === "suspend", args.slice(3).join(" ")]));
+  },
+  // voice-provider <code> <category> <adapter> <regions, comma list> <disabled|enabled|suspended> <capabilities.json> <reason>
+  "voice-provider": () => {
+    need(7);
+    const capabilities = JSON.parse(readFileSync(args[5]!, "utf8"));
+    const problems = declarationProblems(capabilities);
+    if (problems.length > 0) throw new Error(problems.join("; "));
+    return write((q) => q("SELECT platform.voice_set_provider($1, $2, $3, $4, $5, $6, $7, $8)", [operator(), args[0], args[1], args[2],
+      JSON.stringify(capabilities), args[3]!.split(","), args[4], args.slice(6).join(" ")]));
+  },
+  // voice-qualify <language> <locale|-> <provider> <model> <facet> <declared|testing|qualified|suspended> <evidence> [limitations]
+  "voice-qualify": () => {
+    need(7);
+    return write((q) => q("SELECT platform.voice_qualify($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [operator(), args[0], args[1] === "-" ? "" : args[1], args[2], args[3], args[4], args[5], args[6], args[7] ?? null]));
+  },
+  // voice-allocate <tenant> <type> <provider> <region> <reference>: a number or connection the platform holds for a workspace
+  "voice-allocate": () => {
+    need(5);
+    return write(async (q) => console.table(await q("SELECT platform.voice_allocate($1, $2, $3, $4, $5, $6) AS resource",
+      [operator(), args[0], args[1], args[2], args[3], args[4]])));
+  },
+  // voice-problems: provisioning that failed, stopped or is not moving
+  "voice-problems": () => write(async (q) => console.table(await q("SELECT * FROM platform.voice_problems($1)", [operator()]))),
   // analytics [days]: weekly totals across workspaces, only where at least five contributed
   analytics: () => write(async (q) => console.table(await q("SELECT * FROM platform.analytics_measures($1, $2)", [operator(), Number(args[0] ?? 90)]))),
   // analytics-usage [days]: volumes and calculated model cost per workspace
