@@ -1,6 +1,7 @@
 // Console routes for voice provisioning. The database holds every rule and permission; this only checks the shape of what
 // arrives. No route returns a credential or its name, and none accepts a workspace: that comes from the session.
 import * as voice from "../../modules/voice/api/index.ts";
+import { versionOf } from "../../modules/configuration/api/index.ts";
 import { BadRequest } from "./api.ts"; // used only inside handlers, so the two files may import each other
 
 type Tx = { query(text: string, params?: unknown[]): Promise<unknown> };
@@ -38,6 +39,26 @@ export const voiceRoutes: [method: string, path: RegExp, run: (tx: Tx, input: In
     ({ operationId: await voice.requestOperation(tx, key(i.body.requestKey), "deprovision", null) })],
   ["GET", /^\/api\/voice\/admission$/, (tx, i) => voice.admission(tx,
     oneOf(i.query.get("direction"), ["inbound", "outbound"] as const), code(i.query.get("provider")))],
+
+  ["GET", /^\/api\/voice\/conversations$/, (tx) => voice.conversations(tx)],
+  ["GET", /^\/api\/voice\/conversations\/([^/]+)\/replies$/, (tx, i) => voice.conversationReplies(tx, uuid(i.ids[0]))],
+
+  // offline simulation of one submitted agent version; the result is what lets it be promoted
+  ["POST", /^\/api\/voice\/agents\/([^/]+)\/versions\/(\d{1,6})\/evaluate$/, async (tx, i) => {
+    const v = await versionOf(tx, uuid(i.ids[0]), Number(i.ids[1]));
+    if (v.kind !== "voice_agent" || v.state !== "submitted") throw new BadRequest("submit the agent version first");
+    const result = await voice.runSuite(v.compiled as unknown as voice.AgentRelease);
+    await voice.recordEvaluation(tx, v.id, v.sha256, result);
+    return result;
+  }],
+  ["GET", /^\/api\/voice\/agents\/([^/]+)\/versions\/(\d{1,6})\/evaluations$/, async (tx, i) =>
+    voice.evaluations(tx, (await versionOf(tx, uuid(i.ids[0]), Number(i.ids[1]))).id)],
+
+  // the number dialled must already be one the customer is known by, and the source number is the platform's choice
+  ["POST", /^\/api\/voice\/calls$/, async (tx, i) => ({ id: await voice.requestCall(tx, { requestKey: key(i.body.requestKey),
+    customerId: uuid(i.body.customerId), endpoint: matching(i.body.number, /^\+[1-9][0-9]{6,14}$/, "write the number in full, with +"),
+    purpose: matching(i.body.purpose, /^[a-z0-9_.-]{2,60}$/, "the consent purpose is missing or malformed") }) })],
+  ["POST", /^\/api\/voice\/calls\/([^/]+)\/end$/, (tx, i) => voice.endCall(tx, uuid(i.ids[0]), "ended_by_agent")],
 
   ["GET", /^\/api\/voice\/providers$/, (tx) => voice.providerConfigs(tx)],
   ["POST", /^\/api\/voice\/providers$/, async (tx, i) => ({ id: await voice.saveProviderConfig(tx, {

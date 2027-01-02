@@ -91,4 +91,10 @@ LATER = [
     LIBS / "developer" / "sql" / "002_apps_sandbox.sql",
     LIBS / "voice" / "sql" / "001_voice.sql",
     LIBS / "voice" / "sql" / "002_provisioning.sql",
+    LIBS / "voice" / "sql" / "003_telephony.sql",
+    LIBS / "voice" / "sql" / "004_media.sql",
+    LIBS / "voice" / "sql" / "005_agents.sql",
+    LIBS / "ai-runtime" / "sql" / "014_live_turns.sql",
+    LIBS / "knowledge" / "sql" / "005_live_retrieval.sql",
+    LIBS / "voice" / "sql" / "006_conversation.sql",
 ]

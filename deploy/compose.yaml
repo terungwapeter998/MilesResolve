@@ -62,10 +62,45 @@ services:
       MR_TOKEN_KEY_FILE: /run/secrets/token.key
       MR_TOKEN_KID: ${MR_TOKEN_KID:-k1}
       MR_PASSWORD_FILE_MR_INGRESS: /run/secrets/mr_ingress
+      # Telephone webhooks. Off unless both are set: the public https address the carrier is given, and the directory of voice
+      # credentials (/srv/voice-secrets). Checking a carrier's signature needs its auth token, in this public process too.
+      MR_VOICE_PUBLIC_URL: ${MR_VOICE_PUBLIC_URL:-}
+      MR_VOICE_SECRETS_DIR: ${MR_VOICE_SECRETS_DIR:-}
+      MR_VOICE_MEDIA_URL: ${MR_VOICE_MEDIA_URL:-}
     secrets: [pg_ca, mr_ingress, token.key]
-    volumes: ["./secrets/connections:/srv/connection-secrets:ro"]
+    volumes: ["./secrets/connections:/srv/connection-secrets:ro", "./secrets/voice:/srv/voice-secrets:ro"]
     # Only the loopback interface: put a TLS-terminating proxy in front, or set MR_TLS_CERT_FILE and MR_TLS_KEY_FILE.
     ports: ["127.0.0.1:8080:8080"]
+  # Live call audio (MR-VCE Phase 4): --profile media. Reached through the proxy at the intake's name. There is no
+  # conversation engine yet, so it refuses every connection unless MR_VOICE_MEDIA_PROMPT names an evaluation phrase.
+  media:
+    <<: *app
+    profiles: [media]
+    command: ["node", "apps/media/main.ts"]
+    environment:
+      PGHOST: database
+      PGDATABASE: mr
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/pg_ca
+      MR_HOST: 0.0.0.0
+      MR_PORT: "8085"
+      MR_ADMIN_HOST: 0.0.0.0
+      MR_ADMIN_PORT: "9090"
+      MR_ENVIRONMENT: ${MR_ENVIRONMENT:-evaluation}
+      MR_VERSION: ${MR_VERSION:-unversioned}
+      MR_PASSWORD_FILE_MR_INGRESS: /run/secrets/mr_ingress
+      MR_VOICE_SECRETS_DIR: /srv/voice-secrets
+      MR_VOICE_MAX_STREAMS: ${MR_VOICE_MAX_STREAMS:-100}
+      MR_VOICE_STT_MODEL: ${MR_VOICE_STT_MODEL:-}
+      MR_VOICE_TTS_MODEL: ${MR_VOICE_TTS_MODEL:-}
+      MR_VOICE_TTS_VOICE: ${MR_VOICE_TTS_VOICE:-}
+      MR_VOICE_MEDIA_PROMPT: ${MR_VOICE_MEDIA_PROMPT:-}
+      # model keys for the conversation engine, named as for the worker; unset means no agent can answer
+      MR_AI_OPENAI_KEY_FILE: ${MR_AI_OPENAI_KEY_FILE:-}
+      MR_AI_ANTHROPIC_KEY_FILE: ${MR_AI_ANTHROPIC_KEY_FILE:-}
+      MR_AI_GEMINI_KEY_FILE: ${MR_AI_GEMINI_KEY_FILE:-}
+    secrets: [pg_ca, mr_ingress]
+    volumes: ["./secrets/voice:/srv/voice-secrets:ro", "./secrets/ai:/srv/ai-secrets:ro"]
   worker:
     <<: *app
     command: ["node", "apps/worker/main.ts"]
@@ -98,6 +133,9 @@ services:
       # Voice provider credentials, one directory a workspace. Off unless named, for example /srv/voice-secrets.
       MR_VOICE_SECRETS_DIR: ${MR_VOICE_SECRETS_DIR:-}
       MR_VOICE_STUCK_MINUTES: ${MR_VOICE_STUCK_MINUTES:-30}
+      # calls are dialled only when the carrier can report back to this address
+      MR_VOICE_PUBLIC_URL: ${MR_VOICE_PUBLIC_URL:-}
+      MR_VOICE_MEDIA_URL: ${MR_VOICE_MEDIA_URL:-}
       # certificates whose time left is reported (mr_certificate_expiry_seconds)
       MR_WATCH_CERTS: /run/secrets/pg_cert
       # Payments stay off unless this names a directory holding paystack, stripe and stripe-webhook key files, for example

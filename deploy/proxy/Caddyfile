@@ -29,5 +29,7 @@ https://{$MR_API_HOST} {
 
 https://{$MR_INGEST_HOST} {
 	tls /certs/fullchain.pem /certs/privkey.pem
+	# live call audio, when the media profile runs
+	reverse_proxy /v1/voice/media/* media:8085
 	reverse_proxy ingest:8080
 }

@@ -9,6 +9,8 @@ scrape_configs:
     static_configs: [{ targets: ["ingest:9090"] }]
   - job_name: milesresolve-worker
     static_configs: [{ targets: ["worker:9090"] }]
+  - job_name: media # only with --profile media; its absence is not a fault otherwise
+    static_configs: [{ targets: ["media:9090"] }]
   - job_name: api # only with --profile api; its absence is not a fault otherwise
     static_configs: [{ targets: ["api:9090"] }]
   - job_name: milesresolve-ledger

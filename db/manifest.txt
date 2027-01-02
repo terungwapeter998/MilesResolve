@@ -85,3 +85,9 @@ libs/regions/sql/002_moves.sql
 libs/developer/sql/002_apps_sandbox.sql
 libs/voice/sql/001_voice.sql
 libs/voice/sql/002_provisioning.sql
+libs/voice/sql/003_telephony.sql
+libs/voice/sql/004_media.sql
+libs/voice/sql/005_agents.sql
+libs/ai-runtime/sql/014_live_turns.sql
+libs/knowledge/sql/005_live_retrieval.sql
+libs/voice/sql/006_conversation.sql

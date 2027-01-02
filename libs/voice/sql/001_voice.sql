@@ -399,6 +399,13 @@ BEGIN
 END
 $$;
 
+-- Whose secret a signed event was checked with: the one place that says. p_new: for something that did not exist before.
+CREATE FUNCTION app.voice_connection_tenant(p_connection uuid, p_new boolean) RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT c.tenant_id FROM app.inbound_connection c WHERE c.id = p_connection AND c.channel = 'voice' AND c.state = 'active'
+$$;
+REVOKE ALL ON FUNCTION app.voice_connection_tenant(uuid, boolean) FROM PUBLIC;
+
 -- An incoming call, announced by a verified provider event. The workspace comes from the connection, never from the payload.
 CREATE FUNCTION app.voice_open_inbound(p_connection uuid, p_provider text, p_ref text, p_endpoint text) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
@@ -408,8 +415,7 @@ DECLARE
   key    text := 'in:' || encode(sha256(convert_to(p_provider || '|' || p_ref, 'UTF8')), 'hex');
   made   uuid;
 BEGIN
-  SELECT c.tenant_id INTO tenant FROM app.inbound_connection c
-  WHERE c.id = p_connection AND c.channel = 'voice' AND c.state = 'active';
+  tenant := app.voice_connection_tenant(p_connection, true);
   IF tenant IS NULL THEN
     RAISE EXCEPTION 'voice: no such connection' USING ERRCODE = '22023';
   END IF;
@@ -470,7 +476,7 @@ $$;
 
 -- A verified provider event. Applied at most once; one that arrives late or makes no sense is kept and changes nothing.
 CREATE FUNCTION app.voice_apply_event(p_connection uuid, p_provider text, p_event text, p_ref text, p_type text, p_sequence bigint,
-  p_occurred timestamptz, p_sha text, p_client uuid DEFAULT NULL) RETURNS text
+  p_occurred timestamptz, p_sha text, p_client uuid DEFAULT NULL, p_detail text DEFAULT NULL) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE
   tenant uuid;
@@ -479,8 +485,7 @@ DECLARE
   done   text := 'stale';
 BEGIN
   -- the connection is the one whose secret signed the event: it can speak only of its own workspace's calls
-  SELECT c.tenant_id INTO tenant FROM app.inbound_connection c
-  WHERE c.id = p_connection AND c.channel = 'voice' AND c.state = 'active';
+  tenant := app.voice_connection_tenant(p_connection, false);
   IF tenant IS NULL THEN
     RAISE EXCEPTION 'voice: no such connection' USING ERRCODE = '22023';
   END IF;
@@ -514,7 +519,7 @@ BEGIN
   IF (p_sequence IS NULL OR s.provider_sequence IS NULL OR p_sequence > s.provider_sequence)
      AND EXISTS (SELECT 1 FROM platform.voice_transition t WHERE t.from_state = s.state AND t.to_state = next) THEN
     UPDATE app.voice_session x SET state = next, provider_sequence = coalesce(p_sequence, x.provider_sequence),
-      end_reason = CASE WHEN next IN ('completed', 'failed') THEN 'provider_' || p_type ELSE x.end_reason END
+      end_reason = CASE WHEN next IN ('completed', 'failed') THEN 'provider_' || coalesce(p_detail, p_type) ELSE x.end_reason END
     WHERE x.tenant_id = s.tenant_id AND x.id = s.id;
     done := 'applied';
   END IF;
@@ -750,7 +755,7 @@ GRANT SELECT (code, category, capabilities, regions, state, health) ON platform.
 REVOKE ALL ON FUNCTION app.voice_policy(uuid), app.voice_admit(uuid, text, text, uuid, uuid), app.voice_replayed(uuid, text, text),
   app.voice_open_outbound(text, text, uuid, text), app.voice_open_inbound(uuid, text, text, text),
   app.voice_move(uuid, integer, text, text, text),
-  app.voice_apply_event(uuid, text, text, text, text, bigint, timestamptz, text, uuid),
+  app.voice_apply_event(uuid, text, text, text, text, bigint, timestamptz, text, uuid, text),
   app.voice_sweep(integer), app.voice_record_turn(uuid, text, text, text, text, text, boolean), app.voice_offerable_languages(),
   app.voice_record_language(uuid, text, text, text, jsonb, text, integer), app.voice_handover_step(uuid, text, text, text),
   app.voice_link_operation(uuid, uuid), app.voice_campaign_save(text, text, uuid, text),
@@ -762,7 +767,7 @@ GRANT EXECUTE ON FUNCTION app.voice_open_outbound(text, text, uuid, text), app.v
   app.voice_record_language(uuid, text, text, text, jsonb, text, integer), app.voice_handover_step(uuid, text, text, text),
   app.voice_link_operation(uuid, uuid), app.voice_campaign_save(text, text, uuid, text) TO mr_app;
 GRANT EXECUTE ON FUNCTION app.voice_open_inbound(uuid, text, text, text),
-  app.voice_apply_event(uuid, text, text, text, text, bigint, timestamptz, text, uuid) TO mr_ingress;
+  app.voice_apply_event(uuid, text, text, text, text, bigint, timestamptz, text, uuid, text) TO mr_ingress;
 GRANT EXECUTE ON FUNCTION app.voice_sweep(integer) TO mr_maintenance;
 GRANT EXECUTE ON FUNCTION platform.voice_enable(uuid, uuid, boolean, integer, boolean, text),
   platform.voice_set_provider(uuid, text, text, text, jsonb, text[], text, text),

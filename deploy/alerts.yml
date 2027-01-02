@@ -124,6 +124,31 @@ groups:
         for: 15m
         labels: { severity: high }
         annotations: { summary: "A provider no longer holds a resource the platform relies on.", runbook: "../docs/voice/phase-2/runbooks.md#resource-mismatch" }
+      - alert: VoiceCallOutcomeUnknown
+        expr: sum(mr_voice_sessions{state="unknown"}) > 0
+        for: 30m
+        labels: { severity: high }
+        annotations: { summary: "Calls whose outcome the platform does not know. Check the carrier before calling anyone again.", runbook: "../docs/voice/phase-3/runbooks.md#stuck-or-unknown-call" }
+      - alert: VoiceWebhookSignatureFailures
+        expr: sum(increase(mr_events_total{name="voice.webhook",result="bad_signature"}[15m])) > 20
+        labels: { severity: high }
+        annotations: { summary: "Forged webhooks, a rotated token or a wrong public address.", runbook: "../docs/voice/phase-3/runbooks.md#webhooks-failing" }
+      - alert: VoiceCallFailures
+        expr: sum(increase(mr_events_total{name=~"voice.dial_failed|voice.tend_failed|voice.webhook_failed"}[15m])) > 10
+        labels: { severity: high }
+        annotations: { summary: "Calls are failing to start, end or be recorded.", runbook: "../docs/voice/phase-3/runbooks.md#carrier-outage" }
+      - alert: VoiceSpeechFailing
+        expr: sum(increase(mr_events_total{name=~"voice.speech_failed|voice.media_open_failed|voice.media_record_failed"}[15m])) > 10
+        labels: { severity: high }
+        annotations: { summary: "Speech services or audio connections are failing.", runbook: "../docs/voice/phase-4/01-report-and-certification.md#operating" }
+      - alert: VoiceAudioUnauthorised
+        expr: sum(increase(mr_events_total{name="voice.media_closed",reason="unauthorised"}[15m])) > 5
+        labels: { severity: critical }
+        annotations: { summary: "Audio connections with a bad token or account: someone may be probing.", runbook: "../docs/voice/phase-4/01-report-and-certification.md#operating" }
+      - alert: VoiceOutboundSurge
+        expr: sum(increase(mr_events_total{name="voice.dialled"}[15m])) > 200
+        labels: { severity: critical }
+        annotations: { summary: "Unusual outbound volume: possible abuse of an account. Tune the threshold to real traffic.", runbook: "../docs/voice/phase-3/runbooks.md#toll-fraud" }
   - name: milesresolve-support
     rules:
       - alert: SupportIntakeSetAside

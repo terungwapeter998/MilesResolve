@@ -1,13 +1,13 @@
 // Configurations, their versions and where they are in force. The database checks every write again; these statements only
 // ask. What a publication changes elsewhere is done by the subsystem that owns it, through the Host, in this transaction.
 import { semanticDiff } from "../domain/diff.ts";
-import { compilePolicy, compileSla, compileVoice, type SlaTarget } from "../domain/kinds.ts";
+import { compilePolicy, compileSla, compileVoice, compileVoiceAgent, type SlaTarget } from "../domain/kinds.ts";
 import { SCHEMA_VERSION, VALIDATOR_VERSION, finding, type Catalog, type Finding } from "../domain/schema.ts";
 import { TEMPLATES } from "../domain/templates.ts";
 import { COMPILER_VERSION, compileWorkflow, runTests, simulate, type Compiled, type Machine, type Step, type Workflow } from "../domain/workflow.ts";
 
 export interface Tx { query(text: string, params?: unknown[]): Promise<unknown> }
-export type Kind = "workflow" | "sla_targets" | "policy_parameters" | "voice_policy";
+export type Kind = "workflow" | "sla_targets" | "policy_parameters" | "voice_policy" | "voice_agent";
 export type Environment = "testing" | "staging" | "production";
 
 /** The other subsystems, each through its own public interface. The console composes it; tests may substitute it. */
@@ -109,6 +109,10 @@ const EMPTY: Readonly<Record<Kind, unknown>> = {
   // both directions off: publishing an untouched draft allows nothing
   voice_policy: { inbound: false, outbound: false, timeZone: "Africa/Lagos", callingHours: { from: 9, to: 18 },
     defaultLanguage: "en", fallbackLanguages: ["en"], retentionDays: 90 },
+  voice_agent: { purpose: "Describe what this agent is for.", instructions: "Listen, ask what is needed, and hand over to a person.",
+    languages: ["en"], capabilities: [{ name: "gather_information" }, { name: "request_escalation" }], escalateWhen: ["customer_asks"],
+    knowledge: [], speech: { speechToText: "openai-stt", textToSpeech: "openai-tts" },
+    model: { provider: "openai", model: "not-chosen" }, scenarios: [] },
 };
 
 export async function create(tx: Tx, input: { kind: Kind; name: string; title: string; note: string; template?: string; content?: unknown }) {
@@ -159,6 +163,8 @@ export async function check(tx: Tx, host: Host, kind: Kind, name: string, conten
     ({ findings, compiled } = compileSla(content) as { findings: Finding[]; compiled: Record<string, unknown> | null });
   } else if (kind === "voice_policy") {
     ({ findings, compiled } = compileVoice(name, content) as unknown as { findings: Finding[]; compiled: Record<string, unknown> | null });
+  } else if (kind === "voice_agent") {
+    ({ findings, compiled } = compileVoiceAgent(content));
   } else {
     const built = compilePolicy(name, content);
     findings = built.findings;
@@ -239,7 +245,7 @@ export async function publish(tx: Tx, host: Host, p: Publication) {
     return { environment: p.environment, version: p.version };
   }
   // read where it is used (app.voice_policy): the deployment row is the publication
-  if (v.kind === "voice_policy") return { environment: p.environment, version: p.version };
+  if (v.kind === "voice_policy" || v.kind === "voice_agent") return { environment: p.environment, version: p.version };
   const policy = await host.createPolicyDraft(tx, (v.compiled as { document: unknown }).document);
   return { environment: p.environment, version: p.version, policyDraft: policy };
 }
@@ -248,14 +254,15 @@ export async function publish(tx: Tx, host: Host, p: Publication) {
 export async function suspend(tx: Tx, host: Host, configId: string, version: number, reason: string) {
   await demand(tx, "config.publish");
   const v = await versionOf(tx, configId, version);
-  if (v.kind !== "workflow") {
+  if (v.kind !== "workflow" && v.kind !== "voice_agent") {
     throw refuse(v.kind === "policy_parameters" ? "suspend the policy itself in Policies" : "service levels are replaced, not suspended: roll back instead");
   }
   await tx.query(
     `INSERT INTO app.config_deployment (tenant_id, config_id, version_id, version, environment, action, replaces, sha256, risk, actor, reason)
      VALUES (app.current_tenant(), $1, $2, 0, 'production', 'suspend', $3, '', 0, app.current_principal(), $4)`,
     [configId, v.id, version, reason]);
-  return { suspended: version, retiredWorkflowVersions: await host.retireWorkflow(tx, v.name) };
+  // a suspended agent is read as absent at once (app.voice_media_agent), including by calls already in progress
+  return { suspended: version, retiredWorkflowVersions: v.kind === "workflow" ? await host.retireWorkflow(tx, v.name) : 0 };
 }
 
 /** For the worker's metrics: counts across workspaces, with no names and no content. */

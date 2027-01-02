@@ -121,15 +121,33 @@ export interface Telephony {
   hangup(providerRef: string, signal: AbortSignal): Promise<void>;
 }
 
-// Speech ports. Declared for Phase 3; nothing implements them yet.
-export interface Transcript { text: string; language: string | null; final: boolean; latencyMs: number }
+// Speech ports (Phase 4). A transcript belongs to one turn: partial text may be revised, final text never is.
+export interface Transcript {
+  turn: string;
+  text: string;
+  final: boolean;
+  /** What the provider heard it as, when it says. */
+  language: string | null;
+}
+export interface SpeechSession {
+  /** 16-bit mono PCM at 8 kHz. Returns false when the audio was dropped because the provider is not keeping up. */
+  push(frame: Int16Array): boolean;
+  /** The speaker paused: finish this turn. */
+  commit(): void;
+  /** A hint for what comes next. */
+  language(code: string): void;
+  close(): void;
+}
 export interface SpeechToText {
   readonly code: string;
-  transcribe(audio: AsyncIterable<Uint8Array>, options: { language: string | null }, signal: AbortSignal): AsyncIterable<Transcript>;
+  readonly model: string;
+  open(options: { language: string | null }, on: { transcript(t: Transcript): void; failed(category: FailureCategory): void }): SpeechSession;
 }
 export interface TextToSpeech {
   readonly code: string;
-  synthesise(text: string, options: { language: string; voice: string }, signal: AbortSignal): AsyncIterable<Uint8Array>;
+  readonly model: string;
+  /** 16-bit mono PCM at 24 kHz, as it is made. Stops when the signal aborts. */
+  synthesise(text: string, options: { language: string }, signal: AbortSignal): AsyncIterable<Int16Array>;
 }
 export interface LanguageIdentification {
   readonly code: string;

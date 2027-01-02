@@ -40,7 +40,8 @@ import { continuityStats, purgeChatReplies } from "../../modules/continuity/api/
 import { integrationStats } from "../../modules/integration/api/index.ts";
 import { configurationStats } from "../../modules/configuration/api/index.ts";
 import { announce, announceProvisioning, maintain as maintainVoice, provisionOne, provisioningStats, provisioningTenants,
-  sweep as sweepVoice, unannouncedTenants, voiceStats } from "../../modules/voice/api/index.ts";
+  sweep as sweepVoice, unannouncedTenants, voiceStats, callingTenants, dispatchCall, tendCalls, twilioCarrier, twilioCredential,
+  twilioResources } from "../../modules/voice/api/index.ts";
 
 checkConfig({ required: ["PGHOST", "PGDATABASE"], tokenKey: true, numbers: ["PGPORT", "MR_POOL_SIZE", "MR_POLL_MS", "MR_HOUSEKEEPING_MS"] });
 const { metrics, log } = observability("worker");
@@ -148,8 +149,37 @@ async function runContinuity() {
   }
 }
 
-// Voice provisioning. No provider adapter exists until Phase 3, so an operation that needs one fails and says so; the
-// simulator is never wired in here. Held after a restore, because it creates and releases things outside.
+// Calls (MR-VCE Phase 3). Dialling is held after a restore; hanging up and asking are not. Nothing is dialled without
+// MR_VOICE_PUBLIC_URL, because the carrier could not report back.
+async function runVoiceCalls() {
+  const secrets = process.env.MR_VOICE_SECRETS_DIR ? fileSecrets(process.env.MR_VOICE_SECRETS_DIR) : async () => [];
+  const carrier = (provider: string, found: string[]) => {
+    const credential = provider === "twilio" ? twilioCredential(found[0]) : null;
+    return credential ? twilioCarrier(credential) : null;
+  };
+  beats.register("voice-calls", 600_000);
+  while (!stopping.signal.aborted) {
+    beats.beat("voice-calls");
+    let done = 0;
+    try {
+      const dialling = !await held();
+      for (const tenant of await callingTenants(maintenance)) {
+        const inTenant = <T>(work: Parameters<typeof withTenant<T>>[2]) => withTenant(appPool, mintToken(tenant), work);
+        const deps = { inTenant, log, carrier, secrets, mediaUrl: process.env.MR_VOICE_MEDIA_URL || undefined,
+          publicUrl: process.env.MR_VOICE_PUBLIC_URL?.replace(/\/+$/, "") || undefined };
+        if (dialling && await dispatchCall(deps)) done++;
+        await tendCalls(deps);
+      }
+    } catch (error) {
+      log("voice.calls_failed", { code: String((error as { code?: unknown }).code ?? "error").slice(0, 20) });
+    }
+    // someone is waiting for a call to start, so this looks again sooner than other work
+    if (done === 0) await sleep(Math.max(idle, 2000), undefined, { signal: stopping.signal }).catch(() => {});
+  }
+}
+
+// Voice provisioning. The simulator is never wired in here. Held after a restore, because it creates and releases things
+// outside.
 async function runVoiceProvisioning() {
   const secrets = process.env.MR_VOICE_SECRETS_DIR ? fileSecrets(process.env.MR_VOICE_SECRETS_DIR) : async () => [];
   beats.register("voice", 600_000);
@@ -160,7 +190,7 @@ async function runVoiceProvisioning() {
       if (!await held()) {
         for (const tenant of await provisioningTenants(maintenance)) {
           const inTenant = <T>(work: Parameters<typeof withTenant<T>>[2]) => withTenant(appPool, mintToken(tenant), work);
-          if (await provisionOne({ inTenant, log, providers: new Map(), secrets })) done++;
+          if (await provisionOne({ inTenant, log, providers: new Map([["twilio", twilioResources()]]), secrets })) done++;
           await inTenant((tx) => announceProvisioning(tx));
         }
       }
@@ -414,6 +444,7 @@ const scanner = runScanner();
 const analytics = runAnalytics();
 const commercial = runCommercial();
 const voiceProvisioning = runVoiceProvisioning();
+const voiceCalls = runVoiceCalls();
 const webhooks = runDeveloper();
 let nextHousekeeping = 0;
 beats.register("events", 600_000);
@@ -450,5 +481,6 @@ await scanner;
 await analytics;
 await commercial;
 await voiceProvisioning;
+await voiceCalls;
 await webhooks;
 await Promise.all([relayPool.end(), appPool.end(), maintenance.end(), contentPool?.end()]);

@@ -12,7 +12,8 @@
     return el;
   };
   const words = (v) => v.replaceAll("_", " ");
-  const KIND = { workflow: "Workflow", sla_targets: "Service levels", policy_parameters: "Policy parameters", voice_policy: "Voice settings" };
+  const KIND = { workflow: "Workflow", sla_targets: "Service levels", policy_parameters: "Policy parameters", voice_policy: "Voice settings",
+    voice_agent: "Voice agent" };
   const clone = (v) => JSON.parse(JSON.stringify(v));
   let schema = null;
   const base = (id, v, suffix = "") => `/api/configurations/${id}/versions/${v}${suffix}`;
@@ -82,8 +83,16 @@
       v.state === "submitted" && c.active.production !== v.version
         && c.deployments.some((d) => d.version === v.version && d.environment === "production" && d.action !== "suspend")
         ? [button("Request approval", requestApproval(v)), button("Roll back to this", publishTo(v, "production", "rollback"))] : null,
-      c.kind === "workflow" && c.active.production === v.version ? button("Suspend", async () => {
-        const reason = await ask("Suspend this workflow", "No new run can start. Runs already started continue.", "Suspend");
+      c.kind === "voice_agent" && v.state === "submitted" ? button("Run simulation", async () => {
+        const r = await api(`/api/voice/agents/${id}/versions/${v.version}/evaluate`, {});
+        out.replaceChildren(h("h3", null, `Version ${v.version}: ${r.passed ? "passed" : `${r.failed} of ${r.total} FAILED`}`),
+          h("p", { class: "tag" }, r.fidelity),
+          table(["Case", "Result", "What failed"], r.results.map((x) => [x.id, x.passed ? "passed" : h("strong", null, "FAILED"),
+            x.failures.join("; ")]), "No cases ran."));
+      }) : null,
+      (c.kind === "workflow" || c.kind === "voice_agent") && c.active.production === v.version ? button("Suspend", async () => {
+        const reason = await ask(c.kind === "workflow" ? "Suspend this workflow" : "Suspend this agent", c.kind === "workflow"
+          ? "No new run can start. Runs already started continue." : "It stops speaking, including on calls in progress.", "Suspend");
         if (!reason) return;
         await api(base(id, v.version, "/suspend"), { reason });
         await openOne(id);
@@ -118,7 +127,8 @@
     const results = h("div", { role: "status", "aria-live": "polite" });
     const note = input({ maxlength: 500, value: v.note });
     const editor = c.kind === "workflow" ? canvas(content, draft) : c.kind === "sla_targets" ? targets(content, draft)
-      : c.kind === "voice_policy" ? voiceSettings(content, draft) : parameters(content, draft);
+      : c.kind === "voice_policy" ? voiceSettings(content, draft) : c.kind === "voice_agent" ? document_(content, draft)
+      : parameters(content, draft);
     const save = async () => {
       const saved = await api(base(c.id, version), { revision, content: editor.read(), note: note.value });
       revision = saved.revision;
@@ -197,6 +207,13 @@
     return { node, read: () => content };
   }
 
+  // an agent is edited as its document; the server checks every field
+  function document_(content, enabled) {
+    const area = h("textarea", { rows: 24, spellcheck: "false", "aria-label": "Agent definition (JSON)", ...(enabled ? {} : { disabled: true }) },
+      JSON.stringify(content, null, 2));
+    return { node: h("div", null, field("Agent definition (JSON)", area)), read: () => JSON.parse(area.value) };
+  }
+
   function voiceSettings(content, enabled) {
     const off = enabled ? {} : { disabled: true };
     const text = (value) => input({ value: String(value), ...off });
@@ -212,6 +229,7 @@
     const node = h("div", null, h("p", { class: "tag" }, "Calls are never recorded. An operator also has to enable voice for this workspace."),
       ...Object.entries(fields).map(([name, control]) => field(labels[name], control)));
     const read = () => ({
+      ...content, // settings this form does not show (destinations, forwarding, agent) are kept
       inbound: fields.inbound.value === "true", outbound: fields.outbound.value === "true", timeZone: fields.timeZone.value.trim(),
       callingHours: { from: Number(fields.from.value), to: Number(fields.to.value) }, defaultLanguage: fields.defaultLanguage.value.trim(),
       fallbackLanguages: fields.fallbackLanguages.value.split(",").map((l) => l.trim()).filter(Boolean),

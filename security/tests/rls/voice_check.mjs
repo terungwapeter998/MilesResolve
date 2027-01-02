@@ -36,6 +36,8 @@ async function check(name, fn) {
   catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack?.split("\n").slice(0, 10).join(" | ")}`); }
 }
 
+// since 003 the application asks for a call through voice_request_call; these cases still exercise the function beneath it
+await sql("GRANT EXECUTE ON FUNCTION app.voice_open_outbound(text, text, uuid, text) TO mr_app");
 const operator = (await sql("INSERT INTO identity.principal (kind) VALUES ('human') RETURNING id"))[0].id;
 await seed(`INSERT INTO platform.voice_provider (code, category, adapter, capabilities, regions, state, changed_by, reason)
   VALUES ('simulator', 'telephony', 'simulator@1', '{}', '{ng-lagos-1}', 'enabled', $1, 'a provider for the tests')`, [operator]);

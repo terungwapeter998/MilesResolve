@@ -87,6 +87,21 @@ const commands: Record<string, () => Promise<unknown>> = {
     return write(async (q) => console.table(await q("SELECT platform.voice_allocate($1, $2, $3, $4, $5, $6) AS resource",
       [operator(), args[0], args[1], args[2], args[3], args[4]])));
   },
+  // voice-daily-limit <tenant> <calls a day> <reason>: the most a workspace may dial in 24 hours, whatever its settings
+  "voice-daily-limit": () => {
+    need(3);
+    return write((q) => q("SELECT platform.voice_set_daily_limit($1, $2, $3, $4)", [operator(), args[0], Number(args[1]), args[2]]));
+  },
+  // voice-countries: where calls may be placed, and when
+  "voice-countries": () => write(async (q) => console.table(await q(
+    "SELECT country, prefix, cleared, open_hour, close_hour, weekdays, holidays, reference FROM platform.voice_destination ORDER BY country"))),
+  // voice-country <code> <open> <close> <weekdays, 1=Monday> <holidays, comma list or -> <cleared|blocked> <review reference>
+  "voice-country": () => {
+    need(7);
+    return write((q) => q("SELECT platform.voice_set_destination($1, $2, $3, $4, $5, $6, $7, $8)", [operator(), args[0],
+      Number(args[1]), Number(args[2]), args[3]!.split(",").map(Number), args[4] === "-" ? [] : args[4]!.split(","),
+      args[5] === "cleared", args[6]]));
+  },
   // voice-problems: provisioning that failed, stopped or is not moving
   "voice-problems": () => write(async (q) => console.table(await q("SELECT * FROM platform.voice_problems($1)", [operator()]))),
   // analytics [days]: weekly totals across workspaces, only where at least five contributed

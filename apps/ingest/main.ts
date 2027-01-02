@@ -9,6 +9,7 @@ import { CALLBACKS, createCallbackHandler } from "./callbacks.ts";
 import { CHAT, createChatHandler } from "./chat.ts";
 import { createReceiptHandler, RECEIPTS } from "./receipts.ts";
 import { createPaymentHandler, PAYMENTS } from "./payments.ts";
+import { createVoiceHandler, VOICE } from "./voice.ts";
 import { instrument } from "../shared/telemetry.ts";
 import { adminServer, checkConfig, env, num, observability, pool, tokenMinter } from "../shared/runtime.ts";
 
@@ -53,7 +54,16 @@ const payments = createPaymentHandler({
   allow: createLimiter({ perMinute: num("MR_MAX_PER_IP_PER_MINUTE", 1200) }),
   maxInFlight: num("MR_MAX_IN_FLIGHT", 200),
 });
-const route: typeof handler = (req, res) => (req.url === CHAT || req.url?.startsWith(`${CHAT}/`) ? chat(req, res)
+// A telephone carrier's webhooks (MR-VCE Phase 3). Off unless both the public address and the credentials are named.
+const voice = createVoiceHandler({
+  ingress: ingressPool, log, publicUrl: process.env.MR_VOICE_PUBLIC_URL?.replace(/\/+$/, "") || undefined,
+  mediaUrl: process.env.MR_VOICE_MEDIA_URL || undefined,
+  secrets: process.env.MR_VOICE_SECRETS_DIR ? fileSecrets(process.env.MR_VOICE_SECRETS_DIR) : async () => [],
+  allow: createLimiter({ perMinute: num("MR_MAX_PER_IP_PER_MINUTE", 1200) }),
+  maxInFlight: num("MR_MAX_IN_FLIGHT", 200),
+});
+const route: typeof handler = (req, res) => (req.url?.startsWith(VOICE) ? voice(req, res)
+  : req.url === CHAT || req.url?.startsWith(`${CHAT}/`) ? chat(req, res)
   : req.url?.startsWith(RECEIPTS) ? receipts(req, res)
   : req.url?.startsWith(PAYMENTS) ? payments(req, res)
   : req.url?.startsWith(CALLBACKS) ? callbacks(req, res)

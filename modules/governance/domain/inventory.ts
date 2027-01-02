@@ -57,9 +57,10 @@ export const CLASSES = {
     "commercial.subscription", "commercial.subscription_event", "commercial.entitlement_grant", "commercial.request", "commercial.invoice", "commercial.invoice_line", "commercial.credit_note", "commercial.billing_exception", "commercial.account_tenant", "app.usage_event", "app.usage_counter", "app.usage_peak", "commercial.outbox", "commercial.notice", "commercial.revenue_entry", "app.usage_reservation",
     "app.api_window", "app.api_request", "app.webhook_delivery", "platform.region", "platform.residency_profile",
     "platform.deployment_region", "platform.tenant_region", "platform.tenant_move", "platform.sandbox", "ledger.retention",
-    "app.voice_campaign", "platform.voice_tenant", "app.voice_provider_config", "app.voice_resource"],
+    "app.voice_campaign", "platform.voice_tenant", "app.voice_provider_config", "app.voice_resource", "app.voice_media", "app.voice_rejection",
+    "app.voice_agent_evaluation", "app.ai_live_request", "app.voice_conversation", "app.voice_response"],
   /** the platform's own reference data and rules */
-  internal: ["platform.public_event", "platform.voice_provider", "platform.voice_language", "platform.voice_transition", "platform.voice_lifecycle","commercial.entitlement_kind","commercial.plan", "commercial.plan_limit", "commercial.plan_price", "commercial.invoice_counter", "commercial.tax_rate", "commercial.seller", "identity.permission", "identity.role", "identity.role_permission", "events.event_type", "identity_resolution.fact_attribute",
+  internal: ["platform.public_event", "platform.voice_provider", "platform.voice_language", "platform.voice_transition", "platform.voice_lifecycle", "platform.voice_destination","commercial.entitlement_kind","commercial.plan", "commercial.plan_limit", "commercial.plan_price", "commercial.invoice_counter", "commercial.tax_rate", "commercial.seller", "identity.permission", "identity.role", "identity.role_permission", "events.event_type", "identity_resolution.fact_attribute",
     "ai.provider", "ai.model", "ai.prompt", "ai.route", "ai.evaluation", "ai.change", "ai.tool_block", "ai.agent", "ai.agent_version",
     "ai.action_type", "ai.spend", "ai.provider_hour", "ai.spend_limit", "ai.reconciliation", "ai.evaluation_spend",
     "ai.usage_correction", "ai.two_person", "ai.publication_proposal", "ai.operation_type", "ai.workflow_switch",
